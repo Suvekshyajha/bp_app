@@ -22,6 +22,8 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Private memory:** search is filtered by your user id, so you only ever get your own messages.
 
+- **Sensitive topics:** each new message is classed as normal, sensitive, grief or risk, and the answer's tone follows. The system prompt also carries basic safety rules for risk to life. The app shows no helpline numbers, no person monitors the chats, and the classification can be wrong.
+
 - **Encrypted at rest:** message text and chat titles are encrypted before they are written to SQLite, and the message text stored in Qdrant is encrypted too. Only the retriever holds the key (see [Encryption at rest](#encryption-at-rest)).
 
 - **Saved chat history:** conversations and messages are stored by the retriever in its own SQLite database and loaded in pages, so long histories stay fast. Users and sessions live in the orchestrator's SQLite database.
@@ -304,7 +306,7 @@ There is no shared stream between users any more, so a slow answer never holds u
 
 5. Save the question, then index it in Qdrant in the background. It is saved **after** the search, so a question cannot find itself.
 
-6. Stream the answer from Groq.
+6. Stream the answer from Groq, in the tone chosen for the message. The tone is judged by a separate model call (`assess_care`) that runs at the same time as the two searches; if it fails, the answer is written as normal.
 
 7. Save the answer, then index it in the background.
 
@@ -328,7 +330,7 @@ Each saved message is turned into two kinds of vectors:
 
 - **Sparse** (`Qdrant/bm25`): captures **keywords**.
 
-A search runs both and merges the two ranked lists with **Reciprocal Rank Fusion (RRF)**. This is called hybrid search. Results are filtered by `user_id` and `conversation_id`, so a user only searches their own messages in that chat. Matches whose dense similarity is below a threshold (default 0.5, set with `RETRIEVAL_MIN_SIMILARITY`) are dropped, so unrelated messages are kept away from the AI. The default has not been tuned for this model yet: compare the `Retrieval:` log lines with real questions and adjust it.
+A search runs both and merges the two ranked lists with **Reciprocal Rank Fusion (RRF)**. This is called hybrid search. Chat results are filtered by `user_id`, so a user searches all of their own chats and nobody else's. Matches whose dense similarity is below a threshold (default 0.5, set with `RETRIEVAL_MIN_SIMILARITY`) are dropped, so unrelated messages are kept away from the AI. The default has not been tuned for this model yet: compare the `Retrieval:` log lines with real questions and adjust it.
 
 The vectors are always made from the plain text, **before** the text is encrypted for storage.
 
@@ -660,6 +662,7 @@ CHAT_SERVICE_TOKEN=the_token_you_made_for_the_chat_service
 | `CHAT_DB_PATH` | Optional. Keeps the retriever's `chat.db` somewhere other than `backend/retriever`. |
 | `RETRIEVAL_MIN_SIMILARITY` | Optional. Minimum similarity (0 to 1) for a related message, or a document part when no document is chosen, to be used. Default 0.5, not yet tuned: the scale belongs to the embedding model. |
 | `RETRIEVAL_SELECTED_MIN_SIMILARITY` | Optional. The lower floor used when the user ticked documents. Default 0.2. It is never stricter than `RETRIEVAL_MIN_SIMILARITY`. Set it to 0.5 or more to switch the relaxed floor off. |
+| `CARE_MODEL`, `CARE_TIMEOUT_SECONDS` | Optional. The model that judges how sensitive a message is (default: `GROQ_MODEL`) and how long to wait for it (default 5 seconds). |
 | `RETRIEVAL_SMALL_SELECTION_CHUNKS` | Optional. Ticked documents with this many parts or fewer are given to the AI whole. Default 4. |
 | `PROMPT_BUDGET_CHARS` | Optional. Size limit of the whole prompt. Default 24000. |
 | `DOC_BUDGET_CHARS` | Optional. How much document text goes into one prompt. Default 12000. |
