@@ -222,3 +222,17 @@ login_failure_limiter = SlidingWindowRateLimiter(
     max_events=LOGIN_FAILURE_LIMIT,
     window_seconds=LOGIN_FAILURE_WINDOW_SECONDS,
 )
+
+
+# Every API request: per IP address. A wide limit that only stops floods;
+# the limits above are the tight ones for the sensitive routes.
+API_IP_LIMIT = int(os.getenv("API_IP_LIMIT", "300"))
+API_IP_WINDOW_SECONDS = float(os.getenv("API_IP_WINDOW_SECONDS", "60"))
+
+api_ip_limiter = SlidingWindowRateLimiter(
+    max_events=API_IP_LIMIT,
+    window_seconds=API_IP_WINDOW_SECONDS,
+)
+
+# Never limited: health checks (Render's own probe) and CORS preflights
+API_LIMIT_EXEMPT_PATHS = {"/api/health"}

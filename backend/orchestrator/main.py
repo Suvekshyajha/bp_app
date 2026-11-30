@@ -1,6 +1,9 @@
 from contextlib import asynccontextmanager
 
+import math
+
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from history import router as history_router
 import models  # noqa: F401  (registers the tables)
@@ -10,6 +13,7 @@ import ingest_client
 import routes
 import websocket
 from auth import ALLOWED_ORIGINS
+from rate_limit import API_LIMIT_EXEMPT_PATHS, api_ip_limiter, client_ip
 from database import Base, engine
 from common.database import create_schema
 from common.log import set_request_id, setup_logging
@@ -52,6 +56,33 @@ async def trace_requests(request: Request, call_next):
                request.method, request.url.path, response.status_code, ms)
     response.headers["X-Request-ID"] = rid
     return response
+
+
+@app.middleware("http")
+async def limit_requests_per_address(request: Request, call_next):
+    """At most API_IP_LIMIT API requests per IP address per window. Added
+    before CORS, so a 429 still carries the CORS headers the browser needs
+    to read it."""
+
+    path = request.url.path
+
+    if (
+        path.startswith("/api/")
+        and path not in API_LIMIT_EXEMPT_PATHS
+        and request.method != "OPTIONS"
+    ):
+        allowed, retry_after = api_ip_limiter.allow(client_ip(request))
+
+        if not allowed:
+            wait = max(1, math.ceil(retry_after))
+            logger.warning("API rate limit reached")  # [log]
+            return JSONResponse(
+                status_code=429,
+                content={"detail": f"Too many requests. Please wait {wait} seconds and try again."},
+                headers={"Retry-After": str(wait)},
+            )
+
+    return await call_next(request)
 
 
 app.add_middleware(
