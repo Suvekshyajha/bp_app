@@ -2,7 +2,7 @@
 
 A chat app with a memory. You talk to an AI assistant, and it can remember what you said earlier, even in another chat. When you ask a question, the app searches your older messages from all your chats for anything relevant and gives it to the AI along with your question. Everything that is saved is **encrypted**, so a copy of the database or of Qdrant's storage is unreadable without the server's key.
 
-> **Status: work in progress.** The chat pipeline, sign up / login, saved chat history, rate limiting, encryption at rest, document upload with questions about your documents, service-to-service tokens (with optional TLS), request-traced logging, continuous integration and automated tests are built.
+> **Status: work in progress.** The chat pipeline, sign up / login, saved chat history, rate limiting, encryption at rest, document upload with questions about your documents, service-to-service tokens (with optional TLS), request-traced logging, continuous integration and automated tests are built. Also built: rolling chat summaries, long-term facts about the user that are saved only after the user approves them, cross-encoder reranking, a search retry when nothing is found, and per-IP and per-account rate limits.
 
 ## Features
 
@@ -22,6 +22,12 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Forget a message:** press **Forget** under your question, or send "forget this" to forget your last one. After you confirm, the AI no longer uses that question or its reply as history, memory or a source, in any chat. Both stay visible, marked as forgotten, and **Remember** undoes it. Replies elsewhere that already repeated the information, and the chat title, are not changed.
 
+- **Chat summaries:** when a chat gets long, its oldest turns are folded into a short encrypted summary in the background (after the answer, so replies are not slower). The AI gets the summary plus the recent messages, so it still knows how the chat started. Editing, regenerating or forgetting a message the summary covers resets it.
+
+- **Facts about you, with your approval:** after an answer, the app looks for short, lasting facts you stated about yourself (for example "Prefers Python" or "Lives in Pokhara") and shows them in a card under the answer: **Remember this about you?** Untick, edit or reject each one; **nothing is saved until you say yes**. A new fact that contradicts an old one replaces it. Sensitive facts (health, money, religion and similar) are only proposed when you ask the app to remember them, and nothing is taken from grief or crisis messages. Saved facts are used in every chat when they are relevant.
+
+- **Facts tab:** **What the AI remembers → Facts** lists every fact. Add, edit or delete any of them, or delete them all. Facts waiting for your approval are listed there too. A fact goes away when the messages it came from are forgotten or deleted, unless you edited it yourself.
+
 - **Light and dark mode:** the sun or moon button at the top switches between them. The choice is remembered in the browser; until you choose, the device setting is used.
 
 - **What the AI remembers:** the button in the sidebar lists your questions from all chats. You can search them by topic, use **Find related** to spot the same information elsewhere, and **Forget** or **Remember** each one.
@@ -40,11 +46,23 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Per-user rate limit:** each user may send 10 messages per 60 seconds (across all their tabs). Over the limit, the app shows a countdown and pauses sending.
 
+- **Login and API protection:** per IP address, at most 10 login attempts per 15 minutes, 5 sign-ups per hour and 300 API requests per minute. Per account, 5 failed logins per 15 minutes, whatever address they come from. On Render the real visitor address comes from Cloudflare (see [Rate limits](#rate-limits)).
+
+- **Clean chat list:** a "New chat" that never got a message leaves the list when you open another chat, and pressing "New chat" again reuses it.
+
 - **Connection heartbeat:** the browser pings the server every 25 seconds. A dead connection is detected within about 10 seconds and the app reconnects automatically.
 
 - **Live chat screen:** typing indicator, connection status, automatic reconnect, retry for failed messages, and the related past messages shown as context under each answer.
 
 - **Ask about your documents:** upload a PDF, DOCX, TXT or Markdown file (up to 10 MB), wait until it shows **Ready**, tick it, and ask questions about it. A tick applies to the question you send and then clears from the chat box; tick it again for the next question. Up to 5 documents can be ticked per question, and the answer is written from the best matching parts of them. If you tick nothing, the app searches all your ready documents instead (with a stricter relevance check) and tells the AI which documents you have.
+
+- **Attachments shown on your question:** the documents you sent with a question appear as file chips above your message, and stay there after a reload.
+
+- **Fair share for several documents:** when several short documents are given in full, their parts are taken in turn from each document, so the first one cannot fill the whole prompt.
+
+- **Better ranking:** the hybrid search (meaning + keywords) finds candidates, then a local cross-encoder re-orders them by how well each one answers the question (see [How search works](#how-search-works)).
+
+- **A second search when nothing is found:** if the documents give no matching part, the app searches once more with the other wording of the question (and, for the whole library, a looser cutoff). If that also finds nothing, the answer says it could not find related information instead of guessing.
 
 - **Short documents are never missed:** a document (or a selection of documents) that is only 4 parts long or less is given to the AI in full, so a short file is not dropped by the relevance check.
 
@@ -58,7 +76,7 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Traceable logs:** every log line shows the service and a request id that follows a question from the orchestrator into the retriever (see [Logging](#logging)).
 
-- **Continuous integration:** GitHub Actions lints, tests and builds the frontend and runs the orchestrator and retriever tests on every pull request (see [Tests](#tests)).
+- **Continuous integration:** GitHub Actions lints, tests and builds the frontend and runs the orchestrator, retriever, ingestion and shared-package tests on every pull request and on pushes to `dev` and `main` (see [Tests](#tests)).
 
 - **One command start (Windows):** `run-all.ps1` starts Qdrant, the retriever, the ingestion API, the ingestion worker, the orchestrator and the frontend.
 
@@ -177,10 +195,18 @@ All routes are under `/api`. Everything except `health`, `signup` and `login` ne
 | `GET /documents` | The user's documents with their status |
 | `GET /documents/{id}` | One document's status |
 | `DELETE /documents/{id}` | Delete the document and its chunks (`204`) |
+| `DELETE /conversations/{id}` | Delete a chat for good: messages, saved sources, search entries, its summary and the facts (and pending proposals) taken only from it (`204`) |
+| `PUT /conversations/{id}/messages/{message_id}/forgotten` | Forget a question and its answer, or remember them again (`{"forgotten": true/false}`) |
+| `GET /memories?limit=&cursor=`, `POST /memories/search` | The user's questions from all chats, or those related to a text |
+| `GET /facts` | `{"items": [...facts], "proposals": [...waiting for approval]}` |
+| `POST /facts`, `PUT /facts/{id}`, `DELETE /facts/{id}`, `DELETE /facts` | Add, edit, delete one, delete all (a fact is at most 300 characters; at most 200 per user) |
+| `POST /facts/proposals/{thread_id}` | Approve, reword or reject proposed facts: `{"decisions": [{"index": 0, "approve": true, "text": "optional new wording"}]}`. Items left out are rejected. Returns `{"remembered": [...]}`. `404` if it was already decided, or belongs to someone else |
 
 The two history routes are answered by the retriever; the orchestrator checks the session and forwards the request.
 
-Each assistant message in the messages route also has `results`: the sources (document parts and older messages) that answer was written with, in the same shape as the live `done` message.
+Each assistant message in the messages route also has `results`: the sources (document parts and older messages) that answer was written with, in the same shape as the live `done` message. A question has `attachments` (the documents sent with it), and an answer whose facts are still waiting for approval has `proposal`.
+
+**Rate limits.** Login, sign-up and every `/api` route are also limited per IP address, and login per account; over a limit the answer is `429` with a `Retry-After` header (see [Rate limits](#rate-limits)).
 
 **Documents.** The document routes are answered by the ingestion service. The orchestrator first checks the session, the size, the type and an upload rate limit (default 5 per 60 seconds, otherwise `429`). A document id that does not exist and one that belongs to someone else both return `404`. Other answers: `409` (too many documents), `413` (too large), `415` (wrong type or empty), `502` or `503` (the document service is down or refused the request). A document goes `pending`, then `processing`, then `ready`, or ends as `failed` with a short error code.
 
@@ -221,7 +247,8 @@ Messages are JSON.
 | Browser → server | `{"type": "ping"}` | Heartbeat |
 | Server → browser | `{"type": "pong"}` | Heartbeat reply |
 | Server → browser | `{"type": "token", "content": "...", "conversation_id": "..."}` | One piece of the answer |
-| Server → browser | `{"type": "done", "answer": "...", "results": [...], "cancelled": false, "conversation_id": "..."}` | The answer is complete (`cancelled: true` if you stopped it; `answer` then holds what was written so far) |
+| Server → browser | `{"type": "done", "answer": "...", "results": [...], "cancelled": false, "conversation_id": "...", "user_message_id": "...", "assistant_message_id": "..."}` | The answer is complete (`cancelled: true` if you stopped it; `answer` then holds what was written so far). Sent as soon as the answer is complete; the chat is then free for the next question |
+| Server → browser | `{"type": "facts_proposed", "conversation_id": "...", "proposal": {"thread_id": "...", "assistant_message_id": "...", "items": [{"index": 0, "op": "add", "text": "...", "previous": ""}]}}` | Optional, a few seconds after `done`: facts to approve. Answer it with `POST /api/facts/proposals/{thread_id}` |
 | Server → browser | `{"error": "...", "conversation_id": "..."}` | Something went wrong |
 | Server → browser | `{"error": "...", "conversation_id": "...", "retry_after": 7}` | Rate limit reached; wait `retry_after` seconds |
 
@@ -386,6 +413,26 @@ flowchart TD
 | `save_facts` | Runs when the graph resumes: saves only the approved facts. |
 
 **How the pause works.** The graph uses a checkpointer (`backend/retriever/graph_store.py`) with `durability="exit"`, so it writes once, when a run pauses or ends, never per node or per token. Each question runs on its own new thread. A paused thread is stored as one encrypted row in `graph_threads`, so it survives restarts. Any other thread is deleted when it finishes. The user's decision reaches `HistoryService.ResolveFactProposal` through `POST /api/facts/proposals/{thread_id}`, which resumes the graph with `Command(resume=...)`. Forgetting or deleting the question, or deleting the chat, removes its proposal and its paused thread.
+
+## Rate limits
+
+All limits are sliding windows kept in the orchestrator's memory. Over a limit the answer is `429` with a `Retry-After` header and a readable message (the login page shows it).
+
+| Limit | Default | Setting |
+|---|---|---|
+| Chat messages, per user | 10 per 60 s | `CHAT_RATE_LIMIT_MESSAGES`, `CHAT_RATE_LIMIT_WINDOW_SECONDS` |
+| Document uploads, per user | 5 per 60 s | `DOC_UPLOAD_RATE_LIMIT`, `DOC_UPLOAD_RATE_LIMIT_WINDOW_SECONDS` |
+| Memory searches, per user | 15 per 60 s | (fixed) |
+| Login attempts, per IP | 10 per 15 min | `LOGIN_IP_LIMIT`, `LOGIN_IP_WINDOW_SECONDS` |
+| Failed logins, per account (email) | 5 per 15 min | `LOGIN_FAILURE_LIMIT`, `LOGIN_FAILURE_WINDOW_SECONDS` |
+| Sign-ups, per IP | 5 per hour | `SIGNUP_IP_LIMIT`, `SIGNUP_IP_WINDOW_SECONDS` |
+| Every `/api` request, per IP | 300 per 60 s | `API_IP_LIMIT`, `API_IP_WINDOW_SECONDS` |
+
+- **The visitor's IP.** With `TRUST_CLOUDFLARE=true` the address comes from Cloudflare's `CF-Connecting-IP` header; otherwise it is the address of the connection. `X-Forwarded-For` is never trusted, because a visitor can put anything in it. Turn `TRUST_CLOUDFLARE` on **only** where Cloudflare is in front and the service cannot be reached around it. Render puts Cloudflare in front of every `*.onrender.com` service, so `render.yaml` turns it on.
+
+- **Failed logins per account** count wrong passwords and unknown emails alike (so the answer never shows which accounts exist). A correct password clears the count. Someone who knows an email can lock that account for up to 15 minutes; that is the usual price of this protection.
+
+- `/api/health` and browser preflight (`OPTIONS`) requests are never limited, and the WebSocket has only the chat limit.
 
 ## Encryption at rest
 
@@ -665,6 +712,8 @@ The settings other than the token have the defaults shown above. The orchestrato
 | `CORS_ORIGINS` | Website addresses allowed to call the API and open the chat WebSocket. |
 | `COOKIE_SECURE`, `COOKIE_SAMESITE` | Cookie settings. Local (http): `false` and `lax`. Deployed with the frontend and API on different sites: `true` and `none`. `none` requires `true`, or the orchestrator will not start. |
 | `CHAT_RATE_LIMIT_MESSAGES`, `CHAT_RATE_LIMIT_WINDOW_SECONDS` | Each user may send this many messages in any window of this many seconds. |
+| `TRUST_CLOUDFLARE` | Optional, default `false`. `true` reads the visitor's IP from Cloudflare's `CF-Connecting-IP` header (only when Cloudflare is in front, as on Render). |
+| `LOGIN_IP_LIMIT`, `LOGIN_FAILURE_LIMIT`, `SIGNUP_IP_LIMIT`, `API_IP_LIMIT` (and their `_WINDOW_SECONDS`) | Optional. See [Rate limits](#rate-limits). |
 | `LOG_LEVEL` | Optional. `INFO` by default. See [Logging](#logging). |
 
 > `SECRET_KEY` is no longer used. Login used to be a signed JWT, but it is now a server-side session, so you can remove `SECRET_KEY` from your `.env` and `.env.example` (and `PyJWT` from `requirements.txt`).
@@ -697,6 +746,10 @@ CHAT_SERVICE_TOKEN=the_token_you_made_for_the_chat_service
 | `RETRIEVAL_SELECTED_MIN_SIMILARITY` | Optional. The lower floor used when the user ticked documents. Default 0.2. It is never stricter than `RETRIEVAL_MIN_SIMILARITY`. Set it to 0.5 or more to switch the relaxed floor off. |
 | `CARE_MODEL`, `CARE_TIMEOUT_SECONDS` | Optional. The model that judges how sensitive a message is (default: `GROQ_MODEL`) and how long to wait for it (default 5 seconds). |
 | `CARE_GROQ_API_KEY` | Optional. A separate Groq key used only for that judgement. Without it `GROQ_API_KEY` is used. Groq applies rate limits per organization, so a key from the same organization shares the same limits. |
+| `SUMMARY_MODEL`, `SUMMARY_TRIGGER_FRACTION`, `SUMMARY_KEEP_FRACTION`, `SUMMARY_MAX_CHARS`, `SUMMARY_TIMEOUT_SECONDS` | Optional. Chat summaries: the model (default `GROQ_MODEL`; a small one is enough), when to summarize (default when the history passes 0.5 of `PROMPT_BUDGET_CHARS`), how much recent history to keep (0.25), the longest summary (2000 characters) and the timeout (30 s). |
+| `FACTS_ENABLED`, `FACTS_MODEL`, `FACTS_LIMIT`, `FACTS_MIN_SIMILARITY`, `FACTS_TIMEOUT_SECONDS` | Optional. Facts about the user: on or off (default `true`), the model that proposes them (default `GROQ_MODEL`), how many related facts go into a prompt (5) and how similar they must be (0.45), and the timeout (20 s). |
+| `RERANK_ENABLED`, `RERANK_MODEL`, `RERANK_MAX_CHARS` | Optional. The cross-encoder reranker: on or off (default `true`; set `false` on a small server, it needs about 150 MB of memory), the model (default `Xenova/ms-marco-MiniLM-L-6-v2`, English; try `jinaai/jina-reranker-v2-base-multilingual` for other languages) and how much of each text it reads (2000). |
+| `RETRY_MIN_SIMILARITY` | Optional. The looser cutoff of the second search of the whole library when the first found nothing. Default 0.35. |
 | `CRISIS_HELPLINE_TEXT` | Optional. Text the app adds under every reply to a message classed as a risk to life, for example local emergency and helpline numbers. Write `\n` for a new line. Verify every number yourself. Empty by default. |
 | `RETRIEVAL_SMALL_SELECTION_CHUNKS` | Optional. Ticked documents with this many parts or fewer are given to the AI whole. Default 4. |
 | `PROMPT_BUDGET_CHARS` | Optional. Size limit of the whole prompt. Default 24000. |
@@ -962,8 +1015,6 @@ Some modules read a secret when they are imported (for example the Groq key, or 
 
 ## Known limitations
 
-- **Deleting a chat only hides it in this browser.** There is no delete endpoint yet, so the chat (and its memory) stays on the server and shows up again in other browsers.
-
 - **Long documents are searched, not read whole.** A document with more than 4 parts only gives the AI its best matching parts, so a request like "summarize the whole document" only sees those. Shorter documents are given in full.
 
 - **The job queue is a database table** and the worker is a single process. For several workers, move claiming to Redis or a proper queue.
@@ -976,7 +1027,15 @@ Some modules read a secret when they are imported (for example the Groq key, or 
 
 - **No OCR, no web pages, no sharing:** scanned PDFs fail with "no readable text", URLs cannot be ingested, and documents cannot be shared between users.
 
-- **The rate limiter is in memory.** It resets when the server restarts and is not shared between workers (use Redis for that).
+- **The rate limiters are in memory.** They reset when the server restarts and are not shared between workers (use Redis for that). The same is true of the "question in progress" locks.
+
+- **Paused fact approvals need one process.** A run paused for approval is saved in the database, but the live part of a run is in memory, so the retriever must run as a single process (as it does today).
+
+- **A proposal can be lost.** Facts are proposed a few seconds after the answer. If the tab is closed (or the connection drops) before that, the turn is stopped and nothing is proposed for that question. Once a proposal has arrived it is kept until you decide, also after a reload.
+
+- **Search quality is not measured yet.** The similarity cutoffs are not tuned for the current embedding model, and the keyword search (BM25) and the default reranker are English models, so Nepali or mixed-language questions find less. A fixed evaluation set of real questions is the next step.
+
+- **No password reset, email verification or account deletion yet.**
 
 - **Encryption covers text at rest only.** Ids, roles, timestamps and the search vectors are not encrypted, and neither are user names and emails in the orchestrator's database. Use a locked-down Qdrant (API key, internal network) and disk encryption for the rest. The encryption key sits in a `.env` file; in production use a secrets manager.
 
@@ -984,7 +1043,6 @@ Some modules read a secret when they are imported (for example the Groq key, or 
 
 - **The ingestion service logs at `INFO` only** and does not carry the request id yet (see [Logging](#logging)).
 
-- **CI does not run the ingestion and shared-package tests.**
 
 ## Changing the gRPC contract
 
