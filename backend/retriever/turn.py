@@ -985,6 +985,14 @@ SAFETY_TEXT = (
 )
 
 
+# Sent when the answer model fails on a "risk" message
+RISK_FALLBACK_TEXT = (
+    "I'm sorry, I couldn't write a full reply just now, but your safety "
+    "matters. Are you safe right now? If you might be in danger, please "
+    "contact your local emergency services or someone you trust now."
+)
+
+
 @_logged("refuse")
 async def node_refuse(state: TurnState) -> dict:
     """Answer with a fixed refusal, or with a fixed safety message when the
@@ -1127,7 +1135,8 @@ async def node_generate(state: TurnState) -> dict:
     Streaming and saving are ONE node on purpose: if the user presses stop the
     graph is cancelled, and a node placed after this one would never run. The
     save sits in `finally`, shielded, so a stop still keeps what was written.
-    A failed model call saves nothing.
+    A failed model call saves nothing. For a "risk" message it does not end in
+    an error: a fixed safety reply (with the helplines) is sent instead.
     """
 
     write = _writer()
@@ -1174,10 +1183,25 @@ async def node_generate(state: TurnState) -> dict:
             parts.append(text)
             sender.add(text)
 
-    except Exception:
+    except Exception as error:
         # The model or the network failed: nothing half-written is saved
         failed = True
-        raise
+
+        if care_level != "risk":
+            raise
+
+        # Someone at risk must not be left with only an error. Not saved, so
+        # the question can be retried for a real answer.
+        logger.warning(
+            "Answer failed (%s); sending the fixed reply", type(error).__name__
+        )
+        fallback = _with_helplines(RISK_FALLBACK_TEXT)
+
+        if parts:
+            fallback = f"\n\n{fallback}"
+
+        parts.append(fallback)
+        sender.add(fallback)
 
     finally:
         # Added by the app, not the model; kept when the user pressed stop too

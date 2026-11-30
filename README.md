@@ -18,13 +18,13 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Edit, regenerate and retry:** edit a question you already sent, ask for a new answer to it, or press **Retry** if it failed or got no answer. Sending the same message id again returns the saved answer instead of asking the model a second time.
 
-- **Memory across chats:** the app searches the older messages of all your chats by meaning and keywords and gives the relevant ones to the AI, on top of the current chat's recent history. Tell it something in one chat, then ask about it in a new one. Deleting a chat removes its messages from this search.
+- **Memory across chats:** the app searches the older messages of all your chats by meaning and keywords and gives the relevant ones to the AI, on top of the current chat's recent history. Tell it something in one chat, then ask about it in a new one. Deleting a chat erases its messages, removes them from this search and from the saved sources of other answers. Replies elsewhere that already repeated the information are not changed.
 
 - **Forget a message:** press **Forget** under your question, or send "forget this" to forget your last one. After you confirm, the AI no longer uses that question or its reply as history, memory or a source, in any chat. Both stay visible, marked as forgotten, and **Remember** undoes it. Replies elsewhere that already repeated the information, and the chat title, are not changed.
 
 - **Private memory:** search is filtered by your user id, so you only ever get your own messages.
 
-- **Sensitive topics:** each new message is classed as normal, sensitive, grief or risk, and the answer's tone follows. The system prompt also carries basic safety rules for risk to life. If the classification fails, a short list of English risk phrases is used instead. A refused message that sounds like a risk gets a safety reply rather than the refusal. Helpline text is shown only if you set `CRISIS_HELPLINE_TEXT`. No person monitors the chats, and the classification can be wrong.
+- **Sensitive topics:** each new message is classed as normal, sensitive, grief or risk, and the answer's tone follows. The system prompt also carries basic safety rules for risk to life. If the classification fails, a short list of English risk phrases is used instead. A refused message that sounds like a risk gets a safety reply rather than the refusal. If the answer model fails on a risk message, a fixed safety reply is sent instead of an error. Helpline text is shown only if you set `CRISIS_HELPLINE_TEXT`. No person monitors the chats, and the classification can be wrong.
 
 - **Dated memories and privacy notice:** past messages reach the AI with the date they were written, and the chat screen says that messages go to outside AI services.
 
@@ -920,8 +920,6 @@ Some modules read a secret when they are imported (for example the Groq key, or 
 - `INGEST_SERVICE_TOKEN` and `CHAT_ENCRYPTION_KEYS` are both required. Use the same `CHAT_ENCRYPTION_KEYS` as the retriever, or document text cannot be read when you ask about it.
 
 ## Known limitations
-
-- **Deleting a chat only hides it in this browser.** There is no delete endpoint yet, so the chat (and its memory) stays on the server and shows up again in other browsers.
 
 - **Long documents are searched, not read whole.** A document with more than 4 parts only gives the AI its best matching parts, so a request like "summarize the whole document" only sees those. Shorter documents are given in full.
 
