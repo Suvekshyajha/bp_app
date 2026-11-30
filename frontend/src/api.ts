@@ -187,3 +187,17 @@ export async function setMessageForgotten(
   if (response.status === 404) throw new NotFoundError();
   if (!response.ok) throw new Error("HTTP " + response.status);
 }
+
+// Deletes a chat for good, including what the AI remembers from it.
+// A chat the server does not have (404) counts as already deleted.
+export async function deleteChat(conversationId: string): Promise<void> {
+  const response = await fetch(
+    API_BASE_URL + "/api/conversations/" + encodeURIComponent(conversationId),
+    { method: "DELETE", credentials: "include" },
+  );
+
+  if (response.status === 401) throw new UnauthorizedError();
+  if (!response.ok && response.status !== 404) {
+    throw new Error("HTTP " + response.status);
+  }
+}

@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Identity } from "../types";
-import { UnauthorizedError, getHealth, setMessageForgotten } from "../api";
+import {
+  UnauthorizedError,
+  deleteChat,
+  getHealth,
+  setMessageForgotten,
+} from "../api";
 import { isForgetCommand } from "../services/forgetCommand";
 import { RateLimitError, useChatSocket } from "../hooks/useChatSocket";
 import { useConversations } from "../hooks/useConversations";
@@ -718,16 +723,40 @@ export function ChatPage({
     }
   };
 
+  // The list may change while the server is deleting, so the newest version of
+  // deleteConversation is the one to call afterwards.
+  const deleteFromListRef = useRef(deleteConversation);
+
+  useEffect(() => {
+    deleteFromListRef.current = deleteConversation;
+  }, [deleteConversation]);
+
   const handleDelete = (id: string) => {
     const confirmed = window.confirm(
-      "Remove this chat from your list in this browser? Your saved memory on the server is kept.",
+      "Delete this chat permanently?\n\n" +
+        "Its messages are erased and the AI will no longer remember them. " +
+        "This cannot be undone. Replies in other chats that already repeated " +
+        "the information are not changed.",
     );
 
-    if (confirmed) {
-      cancel(id);
-      removeChat(id);
-      deleteConversation(id);
-    }
+    if (!confirmed) return;
+
+    cancel(id);
+
+    deleteChat(id)
+      .then(() => {
+        removeChat(id);
+        deleteFromListRef.current(id);
+        showMemoryNotice("success", "Chat deleted.");
+      })
+      .catch((error: unknown) => {
+        if (error instanceof UnauthorizedError) {
+          onLogout();
+          return;
+        }
+
+        showMemoryNotice("error", "Could not delete the chat. Please try again.");
+      });
   };
 
   const handleSelect = (id: string) => {

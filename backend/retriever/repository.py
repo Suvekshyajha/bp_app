@@ -296,7 +296,8 @@ def conversation_exists(conversation_id: str) -> bool:
 
 
 def delete_conversation(user_id: str, conversation_id: str) -> None:
-    """Delete one of the user's chats and all its messages.
+    """Delete one of the user's chats and all its messages, including the
+    copies of them saved as sources of answers in the user's other chats.
 
     Raises ConversationNotFound if there is no such chat for this user.
     (The search index is cleaned separately, see qdrant_store.)
@@ -308,9 +309,39 @@ def delete_conversation(user_id: str, conversation_id: str) -> None:
         if conversation is None or conversation.user_id != user_id:
             raise ConversationNotFound(conversation_id)
 
+        deleted = {
+            row.id for row in
+            db.query(Message.id).filter(Message.conversation_id == conversation_id)
+        }
+
         # The relationship cascades: the messages go with the chat
         db.delete(conversation)
+        _erase_sources(db, user_id, deleted)
         db.commit()
+
+
+def _erase_sources(db, user_id: str, message_ids: set[str]) -> None:
+    """Remove copies of these messages from the saved sources of the user's
+    answers. Unlike _without_forgotten this is permanent."""
+
+    if not message_ids:
+        return
+
+    answers = (
+        db.query(Message)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .filter(Conversation.user_id == user_id, Message.context.isnot(None))
+    )
+
+    for answer in answers:
+        context = parse_context(answer.context)
+        kept = [
+            item for item in context
+            if not (isinstance(item, dict) and item.get("id") in message_ids)
+        ]
+
+        if len(kept) != len(context):
+            answer.context = json.dumps(kept) if kept else None
 
 
 def owns_conversation(user_id: str, conversation_id: str) -> bool:
