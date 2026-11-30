@@ -88,49 +88,7 @@ The **retriever** (folder `backend/retriever`, also called the chat service) is 
 
 <img width="1800" height="1490" alt="architecture_diagram_v3_final" src="https://github.com/user-attachments/assets/345e3ba6-96a6-4828-9d96-2a906603cdef" />
 
-```text
-                           ┌──────────────────────┐
-                           │       Browser        │
-                           │  React + TypeScript  │
-                           └──────────────────────┘
-                                       │  REST + WebSocket (session cookie)
-                                       ▼
-                  ┌────────────────────────────────────────┐
-                  │              Orchestrator              │
-                  │     login · sessions · rate limit      │
-                  │                                        │
-                  │     ┌────────────────────────────┐     │
-                  │     │ SQLite chat.db             │     │
-                  │     │ users and sessions only    │     │
-                  │     └────────────────────────────┘     │
-                  └────────────────────────────────────────┘
-                                       │  gRPC + service token (optional TLS),
-                                       │  internal network only
-                                       ▼
-      ┌───────────────────────────────────────────────────────────┐
-      │  Retriever  (chat service, folder backend/retriever)      │
-      │  one chat turn · history · search · encryption            │
-      │                                                           │
-      │  ┌─────────────────────────────────────────────────────┐  │
-      │  │ Encryption (crypto.py): the key lives only here     │  │
-      │  └─────────────────────────────────────────────────────┘  │
-      │                                                           │
-      │  ┌───────────────┐  ┌───────────────┐  ┌───────────────┐  │
-      │  │ SQLite        │  │ LLM client    │  │ Search        │  │
-      │  │ chat.db       │  │ llm.py        │  │ embeddings +  │  │
-      │  │ chats and     │  │ streams the   │  │ hybrid        │  │
-      │  │ messages      │  │ answer        │  │ retrieval     │  │
-      │  │ (encrypted)   │  │               │  │               │  │
-      │  └───────────────┘  └───────┬───────┘  └───────┬───────┘  │
-      └─────────────────────────────┬──────────────────┬──────────┘
-                                    │ HTTPS            │ database client
-                                    ▼                  ▼
-                              ┌───────────┐   ┌─────────────────┐
-                              │  Groq LLM │   │      Qdrant     │
-                              │ (AI model)│   │  vectors + text │
-                              └───────────┘   │ (text encrypted)│
-                                              └─────────────────┘
-```
+
 
 ### Documents and the ingestion service
 
