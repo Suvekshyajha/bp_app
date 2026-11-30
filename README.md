@@ -1,6 +1,6 @@
 # INFO MATE
 
-A chat app with a memory. You talk to an AI assistant, and it can remember what you said earlier in the conversation. When you ask a question, the app searches your older messages for anything relevant and gives it to the AI along with your question. Everything that is saved is **encrypted**, so a copy of the database or of Qdrant's storage is unreadable without the server's key.
+A chat app with a memory. You talk to an AI assistant, and it can remember what you said earlier, even in another chat. When you ask a question, the app searches your older messages from all your chats for anything relevant and gives it to the AI along with your question. Everything that is saved is **encrypted**, so a copy of the database or of Qdrant's storage is unreadable without the server's key.
 
 > **Status: work in progress.** The chat pipeline, sign up / login, saved chat history, rate limiting, encryption at rest, document upload with questions about your documents, service-to-service tokens (with optional TLS), request-traced logging, continuous integration and automated tests are built.
 
@@ -18,9 +18,9 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Edit and regenerate:** edit a question you already sent, or ask for a new answer to it. Sending the same message id again returns the saved answer instead of asking the model a second time.
 
-- **Memory inside a chat:** the app searches the older messages of your chat by meaning and keywords and gives the relevant ones to the AI, on top of the recent history.
+- **Memory across chats:** the app searches the older messages of all your chats by meaning and keywords and gives the relevant ones to the AI, on top of the current chat's recent history. Tell it something in one chat, then ask about it in a new one. Deleting a chat removes its messages from this search.
 
-- **Private memory:** search is filtered by your user id and the chat id, so you only ever get your own messages.
+- **Private memory:** search is filtered by your user id, so you only ever get your own messages.
 
 - **Encrypted at rest:** message text and chat titles are encrypted before they are written to SQLite, and the message text stored in Qdrant is encrypted too. Only the retriever holds the key (see [Encryption at rest](#encryption-at-rest)).
 
@@ -62,7 +62,7 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 3. You type a message. It travels over a WebSocket to the **orchestrator**, which checks your session and the rate limit.
 
-4. The orchestrator passes the question to the **retriever**, which searches the **older messages of this chat** for ones related to what you just asked.
+4. The orchestrator passes the question to the **retriever**, which searches the **older messages of all your chats** for ones related to what you just asked.
 
 5. Your question, the recent history and those related messages are sent to an AI model.
 

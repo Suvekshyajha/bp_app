@@ -29,7 +29,7 @@ A chat app with a memory:
 - Sign up and log in.
 - Ask questions; the answer streams in word by word, and can be stopped.
 - Edit a question or regenerate an answer.
-- The app searches older messages of the same chat and adds the relevant ones.
+- The app searches older messages of all the user's chats and adds the relevant ones.
 - Upload PDF, DOCX, TXT or MD files and ask about them.
 - Answers cite the file excerpts as clickable `[C1]` labels.
 - Chat text and document text are encrypted where they are stored.
@@ -279,7 +279,7 @@ Events (`Context`, `Token`, `Done`) are sent through LangGraph's custom stream, 
 
 **`node_plan_search`** — Lists the user's documents if none were chosen (reusing the list from the rewrite node), then embeds the search query once. No documents at all: no embedding here (the chat search embeds on its own).
 
-**`node_retrieve_chat`** — Hybrid search over this user's messages in this chat. Asks for extra results, drops those already in the history, keeps 5.
+**`node_retrieve_chat`** — Hybrid search over this user's messages in all of their chats. Asks for extra results, drops those already in the history, keeps 5.
 
 **`node_retrieve_docs`** — Excerpts of the chosen documents, or of all documents. Asks for 6 plus neighbouring chunks. Runs at the same time as the chat search.
 
@@ -390,7 +390,7 @@ Events (`Context`, `Token`, `Done`) are sent through LangGraph's custom stream, 
 | | `_strip_past_messages_tags`, `_strip_citation_labels` | Remove tags, and labels from older answers |
 | | `stream_response`, `generate_response` | Call Groq (temperature 0.3) |
 | `prompt_budget.py` | `trim_history` | Newest messages that fit `PROMPT_BUDGET_CHARS` (24000) |
-| `retrieval.py` | `retrieve_messages` | Dense + keyword search fused by rank, filtered by user and chat, minimum similarity `RETRIEVAL_MIN_SIMILARITY` |
+| `retrieval.py` | `retrieve_messages` | Dense + keyword search fused by rank, across all chats of one user (filtered by user id), minimum similarity `RETRIEVAL_MIN_SIMILARITY` |
 | `doc_retrieval.py` | `retrieve_document_chunks` | Document search (below) |
 | | `build_filter`, `document_states`, `list_documents` | User-scoped filters and listings |
 | | `_whole_selection` | Chosen documents with 4 chunks or fewer are sent whole |
