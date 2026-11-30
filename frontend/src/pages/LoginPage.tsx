@@ -3,6 +3,7 @@ import type { Identity } from "../types";
 import { setIdentity } from "../services/identity";
 import { API_BASE_URL } from "../config";
 import { ArrowRightIcon, EyeIcon, EyeOffIcon } from "../components/Icons";
+import { ThemeToggle } from "../components/ThemeToggle";
 
 export function LoginPage({
   onAuthenticated,
@@ -82,6 +83,7 @@ export function LoginPage({
 
   return (
     <main className="login-page">
+      <ThemeToggle className="theme-toggle--corner" />
       <section className="login-card" aria-labelledby="login-title">
         <div className="login-brand">
           <div className="brand-mark brand-mark--large" aria-hidden="true">

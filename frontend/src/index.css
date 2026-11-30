@@ -602,3 +602,101 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   .memory-header { margin-inline: -16px; padding-inline: 16px; }
   .message-bubble { padding: 11px 14px 9px; }
 }
+
+/* ---- 16. Theme switch and dark mode -----------------------------------------
+   The same purple scheme on dark surfaces. Set by data-theme on <html>. */
+.theme-toggle { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--primary); cursor: pointer; transition: background-color 0.15s; }
+.theme-toggle:hover { background: var(--lavender); }
+.theme-toggle svg { width: 17px; height: 17px; }
+.theme-toggle--corner { position: fixed; z-index: 5; top: 16px; right: 16px; }
+.topbar-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 10px; margin-left: auto; }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --primary: #aea4ff; /* light enough to read as text; filled buttons keep the gradient */
+  --primary-hover: #c3bbff;
+  --accent: #9386f5;
+  --lavender: #2f2a55;
+  --lavender-soft: #26233f;
+  --bg: #14131f;
+  --surface: #1e1c2e;
+  --text: #ecebf7;
+  --text-secondary: #8f8ba8;
+  --text-muted: #b0acc8;
+  --border: #38345a;
+  --border-soft: #2c2946;
+  --success: #2fbf93;
+  --success-ink: #6fddb8;
+  --success-soft: #15352d;
+  --error: #e5656f;
+  --error-ink: #ff9aa2;
+  --error-soft: #3a1f29;
+  --warning-ink: #e8c768;
+  --warning-soft: #352d17;
+  --glass: rgba(30, 28, 46, 0.78);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.38);
+  --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.5);
+}
+
+/* Logo tiles keep the deep gradient, so the white letter stays readable */
+[data-theme="dark"] :is(.brand-mark, .assistant-avatar) { background: var(--gradient-primary); }
+[data-theme="dark"] :is(.message-list-scroll, .conversation-nav, .memory-panel) { scrollbar-color: #45407a transparent; }
+
+/* Sign in / sign up */
+[data-theme="dark"] .login-page { background: radial-gradient(60% 55% at 12% 8%, rgba(106, 92, 224, 0.3), transparent 70%), radial-gradient(55% 55% at 92% 90%, rgba(81, 70, 200, 0.28), transparent 70%), linear-gradient(160deg, #171528 0%, #14131f 60%, #121120 100%); }
+[data-theme="dark"] .login-card { border-color: rgba(147, 134, 245, 0.22); background: rgba(30, 28, 46, 0.72); box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5); }
+[data-theme="dark"] .login-card h1 { background-image: linear-gradient(120deg, #ecebf7 40%, #aea4ff); }
+[data-theme="dark"] :is(.login-description, .field-hint, .privacy-footnote, .signup-privacy) { color: var(--text-muted); }
+[data-theme="dark"] :is(.login-form input, .login-form input:hover, .login-form input:focus) { background: rgba(20, 19, 31, 0.7); }
+[data-theme="dark"] .login-form input:not(:focus):not(:user-invalid) { border-color: var(--border); }
+[data-theme="dark"] .login-form input::placeholder { color: var(--text-secondary); }
+[data-theme="dark"] .signup-privacy { border-color: var(--border); background: rgba(38, 35, 63, 0.6); }
+[data-theme="dark"] .privacy-footnote button:hover { background: var(--lavender); }
+[data-theme="dark"] .error-message { background: var(--error-soft); }
+
+/* Sidebar */
+[data-theme="dark"] .sidebar { border-right-color: var(--border-soft); background: linear-gradient(185deg, #1b1930 0%, #181628 100%); }
+[data-theme="dark"] .conversation-heading span { background: var(--lavender); }
+[data-theme="dark"] .conversation-item:not(.is-active):hover { background: rgba(147, 134, 245, 0.12); }
+[data-theme="dark"] .conversation-item.is-active { border-color: var(--border); background: var(--lavender); }
+[data-theme="dark"] .conversation-title { color: #cbc8e0; }
+[data-theme="dark"] .is-active .conversation-title { color: #fff; }
+[data-theme="dark"] .delete-chat-button:hover:not(:disabled) { background: var(--surface); }
+[data-theme="dark"] .sidebar-bottom { border-top-color: var(--border-soft); }
+[data-theme="dark"] .demo-note { background: transparent; }
+[data-theme="dark"] :is(.account-row, .memory-button) { border-color: var(--border); background: var(--surface); }
+[data-theme="dark"] .memory-button:hover { background: var(--lavender); }
+
+/* Chat */
+[data-theme="dark"] .chat-main { background: radial-gradient(55% 40% at 100% 0%, rgba(106, 92, 224, 0.16), transparent 70%), radial-gradient(45% 40% at 0% 100%, rgba(81, 70, 200, 0.14), transparent 70%), var(--bg); }
+[data-theme="dark"] .chat-topbar { border-bottom-color: var(--border-soft); }
+[data-theme="dark"] .connection-status--connected { border-color: #245246; }
+[data-theme="dark"] .connection-status--reconnecting { border-color: #5a4b22; }
+[data-theme="dark"] :is(.connection-status--offline, .error-banner, .doc-chip.is-error, .doc-error, .toast.is-error, .message-error button) { border-color: #66313f; }
+[data-theme="dark"] :is(.message-bubble--assistant, .action-button:hover:not(:disabled), .prompt-chip:hover) { border-color: var(--border); }
+[data-theme="dark"] .action-button:hover:not(:disabled) { background: var(--lavender); }
+[data-theme="dark"] .markdown-content code { color: #cfc8ff; }
+[data-theme="dark"] .markdown-content pre code { color: inherit; }
+[data-theme="dark"] .empty-state h1 { background-image: linear-gradient(120deg, #ecebf7 35%, #aea4ff); }
+[data-theme="dark"] .prompt-chip { border-color: var(--border); color: #d3d0e8; }
+[data-theme="dark"] .prompt-chip:hover { background: var(--lavender-soft); }
+[data-theme="dark"] .composer-badge, [data-theme="dark"] .edit-save, [data-theme="dark"] .citation-marker:is(:hover, [aria-expanded="true"]) { border-color: #5146c8; background: #5146c8; color: #fff; }
+
+/* Documents, sources, memory */
+[data-theme="dark"] .doc-drop { background: rgba(38, 35, 63, 0.94); }
+[data-theme="dark"] :is(.doc-chip, .context-item--document, .citation-marker) { border-color: #4a4383; }
+[data-theme="dark"] .doc-chip { color: #d5d0ff; }
+[data-theme="dark"] .doc-chip.is-busy { border-color: #5a4b22; color: var(--warning-ink); }
+[data-theme="dark"] .doc-chip.is-error { color: var(--error-ink); }
+[data-theme="dark"] :is(.citation-popover blockquote, .context-item p) { color: #cfcce4; }
+[data-theme="dark"] .citation-popover mark { background: #4a4383; }
+[data-theme="dark"] .context-item-meta strong { color: #c3bbff; }
+[data-theme="dark"] .toast.is-success { border-color: #245246; }
+[data-theme="dark"] .memory-overlay { background: rgba(6, 5, 14, 0.66); }
+[data-theme="dark"] .memory-panel { border-color: var(--border); background: var(--surface); }
+[data-theme="dark"] .memory-header { background: var(--surface); }
+[data-theme="dark"] :is(.memory-search input, .memory-list li) { background: var(--bg); }
+[data-theme="dark"] .memory-list li.is-forgotten { background: transparent; }
+[data-theme="dark"] :is(.memory-list li:hover, .memory-search button[type="button"]:hover, .memory-actions button:hover:not(:disabled)) { border-color: #5a5298; }
