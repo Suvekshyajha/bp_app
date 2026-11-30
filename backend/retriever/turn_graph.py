@@ -23,6 +23,9 @@ nodes; `sys.modules["turn"]` can point somewhere else by then).
                               retrieve_chat       retrieve_docs        assess_care
                                     +-------------------+-------------------+
                                                         v
+                                  review_search --no excerpt--> retry_search
+                                                        |                |
+                                                        v                v
                               emit_context -> save_question -> generate
                                                                     |
                                                               propose_facts --none--> END
@@ -45,6 +48,7 @@ from langgraph.graph import END, START, StateGraph
 BEFORE_SEARCH = ["cut_old", "load_history", "rewrite_question", "plan_search"]
 PARALLEL = ["retrieve_chat", "retrieve_docs", "assess_care"]
 AFTER_SEARCH = ["emit_context", "save_question", "generate"]
+JOIN = "review_search"  # waits for the parallel steps, then may retry once
 
 
 def build(turn=None):
@@ -72,6 +76,8 @@ def build(turn=None):
     g.add_node("retrieve_chat", turn.node_retrieve_chat)
     g.add_node("retrieve_docs", turn.node_retrieve_docs)
     g.add_node("assess_care", turn.node_assess_care)
+    g.add_node("review_search", turn.node_review_search)
+    g.add_node("retry_search", turn.node_retry_search)
     g.add_node("emit_context", turn.node_emit_context)
     g.add_node("save_question", turn.node_save_question)
     g.add_node("generate", turn.node_generate)
@@ -101,9 +107,16 @@ def build(turn=None):
     for step in PARALLEL:
         g.add_edge(BEFORE_SEARCH[-1], step)
 
-    # ...and emit_context starts only when ALL have finished (a list of
-    # sources means "wait for all of them").
-    g.add_edge(PARALLEL, AFTER_SEARCH[0])
+    # ...and review_search starts only when ALL have finished (a list of
+    # sources means "wait for all of them"). If the documents gave nothing,
+    # the search runs once more before the context is sent.
+    g.add_edge(PARALLEL, JOIN)
+    g.add_conditional_edges(
+        JOIN,
+        turn.route_after_search,
+        {"retry": "retry_search", "ok": AFTER_SEARCH[0]},
+    )
+    g.add_edge("retry_search", AFTER_SEARCH[0])
 
     for first, second in zip(AFTER_SEARCH, AFTER_SEARCH[1:]):
         g.add_edge(first, second)

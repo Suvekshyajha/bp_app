@@ -140,7 +140,9 @@ def test_search_uses_the_rewrite_but_answer_and_saved_chat_use_the_original(
 
     asyncio.run(scenario())
 
-    assert doc_search.embeds == ["what does the Pro plan cost?"]
+    # The rewrite is searched first; the documents gave nothing, so the
+    # retry searches once more with the original words
+    assert doc_search.embeds == ["what does the Pro plan cost?", "what does it cost?"]
     assert retrieved.calls[0]["query"] == "what does the Pro plan cost?"
     assert model.calls[0]["query"] == "what does it cost?"
     assert repository.load_chat_history(CHAT)[-2] == {

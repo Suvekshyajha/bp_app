@@ -406,6 +406,22 @@ def build_available_documents_block(names: list[str]) -> str:
     )
 
 
+# Added when the documents were searched twice and nothing matched
+NO_MATCH_CHOSEN = (
+    "The documents the user selected were searched twice and no part of them "
+    "matched this question. Start your reply by saying clearly that you could "
+    "not find related information in the selected documents. Do not guess "
+    "what they say. You may suggest rephrasing the question or choosing "
+    "another document."
+)
+NO_MATCH_LIBRARY = (
+    "The user's documents were searched twice and no part of them matched "
+    "this question. If the question is about their documents, say clearly "
+    "that you could not find related information in them and do not guess "
+    "their content. Otherwise answer normally."
+)
+
+
 def build_messages(
     query: str,
     context: list[dict],
@@ -416,6 +432,8 @@ def build_messages(
     size: float = 1.0,
     summary: str | None = None,
     facts: list[str] | None = None,
+    no_document_match: bool = False,
+    documents_chosen: bool = False,
 ) -> list[dict]:
     """System prompt, then this chat's earlier turns, then the new question.
 
@@ -505,6 +523,11 @@ def build_messages(
             f"\n\nFor this reply:\n{CARE_GUIDANCE[care_level]}"
         )
 
+    if no_document_match:
+        system_content += "\n\n" + (
+            NO_MATCH_CHOSEN if documents_chosen else NO_MATCH_LIBRARY
+        )
+
     # Without today's date the model can not tell how old a dated message is
     if context_text and any(_date_of(item.get("payload", {})) for item in context):
         today = datetime.now(timezone.utc).date().isoformat()
@@ -569,6 +592,8 @@ async def stream_response(
     care_level: str = "normal",
     summary: str | None = None,
     facts: list[str] | None = None,
+    no_document_match: bool = False,
+    documents_chosen: bool = False,
 ):
     """Yield the answer piece by piece as the model writes it."""
 
@@ -579,6 +604,7 @@ async def stream_response(
                 messages=build_messages(
                     query, context, history, documents, available_documents,
                     care_level, size, summary, facts,
+                    no_document_match, documents_chosen,
                 ),
                 temperature=0.3,
                 stream=True,

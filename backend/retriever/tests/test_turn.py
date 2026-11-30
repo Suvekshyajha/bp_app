@@ -722,3 +722,79 @@ def test_a_question_without_documents_has_no_attachments(session_factory, model,
     items, _ = repository.list_messages(ALICE, CHAT, 10, None)
 
     assert all(item["attachments"] == [] for item in items)
+
+
+# ---------- a second search when the first found nothing ----------
+
+def _results_in_turn(doc_search, *per_call):
+    """The document search returns these lists, one per call."""
+
+    answers = list(per_call)
+
+    def search(**kwargs):
+        doc_search.calls.append(kwargs)
+        return list(answers.pop(0)) if answers else []
+
+    doc_search.retrieve_document_chunks = search
+    import turn
+    turn.doc_retrieval.retrieve_document_chunks = search
+
+
+def test_chosen_documents_with_no_excerpt_are_searched_once_more(session_factory, model, indexed, retrieved, doc_search, monkeypatch):
+    import turn
+
+    monkeypatch.setattr(turn.doc_retrieval, "retrieve_document_chunks", doc_search.retrieve_document_chunks)
+    _results_in_turn(doc_search, [], [doc_hit()])
+
+    events = asyncio.run(collect_docs([DOC]))
+
+    assert len(doc_search.calls) == 2                  # once more, and only once
+    assert model.calls[0]["documents"] == [doc_hit()]  # the retry's excerpt is used
+    assert "no_document_match" not in model.calls[0]
+    assert events[-1].answer == "Hello"
+
+
+def test_nothing_found_twice_tells_the_model_to_say_so(session_factory, model, indexed, retrieved, doc_search, monkeypatch):
+    import turn
+
+    monkeypatch.setattr(turn.doc_retrieval, "retrieve_document_chunks", doc_search.retrieve_document_chunks)
+    _results_in_turn(doc_search, [], [])
+
+    asyncio.run(collect_docs([DOC]))
+
+    assert len(doc_search.calls) == 2                  # never a third time
+    assert model.calls[0]["no_document_match"] is True
+    assert model.calls[0]["documents_chosen"] is True
+
+
+def test_the_library_retry_uses_a_looser_cutoff(session_factory, model, indexed, retrieved, doc_search, monkeypatch):
+    import turn
+
+    doc_search.library = LIBRARY
+    monkeypatch.setattr(turn.doc_retrieval, "retrieve_document_chunks", doc_search.retrieve_document_chunks)
+    _results_in_turn(doc_search, [], [])
+
+    asyncio.run(collect())
+
+    assert "min_similarity" not in doc_search.calls[0]
+    assert doc_search.calls[1]["min_similarity"] == turn.RETRY_MIN_SIMILARITY
+    assert model.calls[0]["documents_chosen"] is False
+
+
+def test_no_documents_means_no_retry(session_factory, model, indexed, retrieved, doc_search):
+    asyncio.run(collect())
+
+    assert doc_search.calls == []
+    assert "no_document_match" not in model.calls[0]
+
+
+def test_the_no_match_rule_reaches_the_prompt():
+    import llm
+
+    chosen = llm.build_messages("q", [], [], no_document_match=True, documents_chosen=True)[0]["content"]
+    library = llm.build_messages("q", [], [], no_document_match=True)[0]["content"]
+    normal = llm.build_messages("q", [], [])[0]["content"]
+
+    assert llm.NO_MATCH_CHOSEN in chosen
+    assert llm.NO_MATCH_LIBRARY in library
+    assert llm.NO_MATCH_CHOSEN not in normal and llm.NO_MATCH_LIBRARY not in normal

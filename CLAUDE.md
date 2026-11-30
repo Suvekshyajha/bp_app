@@ -64,7 +64,8 @@ A new field or action in chat history usually spans `chat.proto`, `retriever/rep
 
 ```
 check_input -> check_replay -> cut_old -> load_history -> rewrite_question -> plan_search
-  -> [retrieve_chat | retrieve_docs | assess_care] -> emit_context -> save_question -> generate
+  -> [retrieve_chat | retrieve_docs | assess_care] -> review_search -> (retry_search, once, if documents gave nothing)
+  -> emit_context -> save_question -> generate
   -> propose_facts -> approve_facts (pauses) -> save_facts
 ```
 

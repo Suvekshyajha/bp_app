@@ -346,9 +346,13 @@ flowchart TD
     plan_search --> retrieve_docs
     plan_search --> assess_care
 
-    retrieve_chat --> emit_context
-    retrieve_docs --> emit_context
-    assess_care --> emit_context
+    retrieve_chat --> review_search
+    retrieve_docs --> review_search
+    assess_care --> review_search
+
+    review_search -->|found excerpts, or no documents| emit_context
+    review_search -->|documents but no excerpt| retry_search
+    retry_search -->|once only| emit_context
 
     emit_context --> save_question --> generate --> propose_facts
 
@@ -372,6 +376,8 @@ flowchart TD
 | `retrieve_chat` | Searches past messages from all chats (hybrid search, then reranked by a cross-encoder), plus related facts about the user. Runs in parallel with the next two. |
 | `retrieve_docs` | Finds excerpts from the chosen documents, or from the whole library (hybrid search, then reranked by a cross-encoder). |
 | `assess_care` | Picks the tone: `normal`, `sensitive`, `grief` or `risk` (LLM call 2). |
+| `review_search` | Waits for the three parallel steps. If documents were searched and nothing was found, it sends the flow to `retry_search`. |
+| `retry_search` | Searches the documents **once more**, using the other wording of the question (the original words if the rewrite found nothing). In library mode it also uses a looser cutoff (`RETRY_MIN_SIMILARITY`, default 0.35). If that also finds nothing, the answer says it could not find related information instead of guessing. |
 | `emit_context` | Sends the sources to the browser before the answer starts. |
 | `save_question` | Saves the question. It runs after the searches, so a question can't find itself. |
 | `generate` | Streams the answer and saves it; a stopped answer is kept (LLM call 3). It also starts the background chat summary. |

@@ -277,9 +277,11 @@ async def _retrieve_documents(
     document_ids: list[str] | None,
     limit: int,
     query: str | None = None,
+    min_similarity: float | None = None,
 ) -> list[dict]:
     """The best excerpts of the chosen documents, or of ALL the user's documents
-    when `document_ids` is None. A failing search must not stop the chat, so it
+    when `document_ids` is None. `min_similarity` overrides the cutoff (only
+    the retry of a whole-library search uses it). A failing search must not stop the chat, so it
     is logged and the answer is written without it."""
 
     if vectors is None:
@@ -294,6 +296,7 @@ async def _retrieve_documents(
                 document_ids=document_ids,
                 limit=limit,
                 query=query,
+                **({"min_similarity": min_similarity} if min_similarity is not None else {}),
             )
     except Exception:
         logger.exception("Document search failed; answering without it")
@@ -601,6 +604,8 @@ class TurnState(TypedDict, total=False):
     facts: list[str]  # what is known about the user, related to the question
     doc_results: list[dict]
     results: list[dict]  # chat_results + doc_results
+    search_retried: bool  # retry_search has run (it runs at most once)
+    no_document_match: bool  # documents were searched twice and nothing matched
     thread_id: str  # this run's checkpointer thread (graph_store)
     fact_changes: list[dict]  # facts proposed from the question, not saved yet
     fact_decisions: list[dict]  # the user's answer to the proposal
@@ -855,6 +860,66 @@ async def node_retrieve_docs(state: TurnState) -> dict:
         )
 
     return {"doc_results": doc_results}
+
+
+# ---------- A second search when the first found nothing ----------
+#
+# [retrieve_chat | retrieve_docs | assess_care] -> review_search
+#     --found something, or no documents to search--> emit_context
+#     --documents but no excerpt--> retry_search -> emit_context
+
+# The looser cutoff of the retry of a whole-library search (the first search
+# uses doc_retrieval.MIN_SIMILARITY). Chosen documents have no cutoff anyway.
+RETRY_MIN_SIMILARITY = float(os.getenv("RETRY_MIN_SIMILARITY", "0.35"))
+
+
+@_logged("review_search")
+async def node_review_search(state: TurnState) -> dict:
+    """Waits for the three parallel steps; route_after_search decides."""
+
+    return {}
+
+
+def route_after_search(state: TurnState) -> str:
+    wanted = bool(state.get("document_ids") or state.get("library"))
+
+    if wanted and not state.get("doc_results") and not state.get("search_retried"):
+        return "retry"
+
+    return "ok"
+
+
+@_logged("retry_search")
+async def node_retry_search(state: TurnState) -> dict:
+    """Search the documents once more, with the other wording of the
+    question (the original if the rewrite was used, else the rewrite) and,
+    for the whole library, a looser cutoff. If this finds nothing too, the
+    model is told so (no_document_match) and says it instead of guessing."""
+
+    query = state["query"]
+    first = state.get("search_query") or query
+    again = query if first != query else first
+
+    vectors = state.get("vectors") if again == first else await _embed(again)
+    document_ids = state.get("document_ids") or []
+
+    if document_ids:
+        found = await _retrieve_documents(
+            vectors, state["user_id"], list(document_ids), DOCUMENT_CONTEXT_LIMIT, again
+        )
+    else:
+        found = await _retrieve_documents(
+            vectors, state["user_id"], None, DOCUMENT_CONTEXT_LIMIT, again,
+            min_similarity=RETRY_MIN_SIMILARITY,
+        )
+
+    logger.info("Search retry: %d excerpt(s)", len(found))  # a count, never the text
+
+    return {
+        "doc_results": found,
+        "search_retried": True,
+        "no_document_match": not found,
+    }
 
 
 # ---------- How carefully to answer ----------
@@ -1257,6 +1322,10 @@ async def node_generate(state: TurnState) -> dict:
     if state.get("facts"):
         extra_args["facts"] = state["facts"]
 
+    if state.get("no_document_match"):
+        extra_args["no_document_match"] = True
+        extra_args["documents_chosen"] = bool(state.get("document_ids"))
+
 
     # Chat messages and document excerpts go in separate arguments
     tokens = stream_response(
@@ -1524,6 +1593,7 @@ def _graph_nodes() -> types.SimpleNamespace:
         route_after_check=names["route_after_check"],
         route_after_input=names["route_after_input"],
         route_after_propose=names["route_after_propose"],
+        route_after_search=names["route_after_search"],
         **{name: fn for name, fn in names.items() if name.startswith("node_")},
     )
 

@@ -85,8 +85,9 @@ class FakeModel:
         self.calls = []
         self.closed = False
 
-    async def stream(self, query, context, history=None, documents=None, available_documents=None):
+    async def stream(self, query, context, history=None, documents=None, available_documents=None, **extra):
         self.calls.append({
+            **extra,
             "query": query,
             "context": context,
             "history": history,
