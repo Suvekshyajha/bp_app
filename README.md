@@ -833,7 +833,7 @@ npx vitest run src/api.test.ts        # one frontend file
 
 ### Checking reply quality and search tuning
 
-Two scripts in `backendetriever` use the real AI services (your keys and quota) with invented messages only. They are not part of the tests.
+Two scripts in `backend/retriever` use the real AI services (your keys and quota) with invented messages only. They are not part of the tests.
 
 ```powershell
 python evaluate_replies.py --care-only   # does each sample get the right care level?
