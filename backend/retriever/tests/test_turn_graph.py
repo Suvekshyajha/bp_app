@@ -25,7 +25,7 @@ QUESTION_ID = "question-0001"
 NODES = {
     "check_input", "refuse", "check_replay", "replay", "cut_old", "load_history", "rewrite_question",
     "plan_search",
-    "retrieve_chat", "retrieve_docs", "emit_context", "save_question", "generate",
+    "retrieve_chat", "retrieve_docs", "assess_care", "emit_context", "save_question", "generate",
 }
 
 
@@ -53,10 +53,12 @@ def test_the_graph_has_exactly_the_expected_edges():
         ("cut_old", "load_history", False),
         ("load_history", "rewrite_question", False),
         ("rewrite_question", "plan_search", False),
-        ("plan_search", "retrieve_chat", False),   # fan out: both searches start together
+        ("plan_search", "retrieve_chat", False),   # fan out: all three start together
         ("plan_search", "retrieve_docs", False),
-        ("retrieve_chat", "emit_context", False),  # join: emit_context waits for both
+        ("plan_search", "assess_care", False),
+        ("retrieve_chat", "emit_context", False),  # join: emit_context waits for all three
         ("retrieve_docs", "emit_context", False),
+        ("assess_care", "emit_context", False),
         ("emit_context", "save_question", False),
         ("save_question", "generate", False),
         ("generate", "__end__", False),
@@ -459,8 +461,9 @@ def test_a_fresh_turn_logs_one_line_per_node(session_factory, model, indexed, re
     assert names[:6] == [
         "check_input", "check_replay", "cut_old", "load_history", "rewrite_question", "plan_search",
     ]
-    assert set(names[6:8]) == {"retrieve_chat", "retrieve_docs"}  # either order: they run together
-    assert names[8:] == ["emit_context", "save_question", "generate"]
+    # any order: they run together
+    assert set(names[6:9]) == {"retrieve_chat", "retrieve_docs", "assess_care"}
+    assert names[9:] == ["emit_context", "save_question", "generate"]
 
 
 def test_a_replayed_turn_logs_only_the_check_and_the_replay(session_factory, model, indexed, retrieved, node_logs):
@@ -484,7 +487,7 @@ def test_the_request_id_reaches_every_node(session_factory, model, indexed, retr
 
     asyncio.run(scenario())
 
-    assert len(node_logs.lines) == 11
+    assert len(node_logs.lines) == 12
     assert {rid for _, rid in node_logs.lines} == {"req-abc123"}
 
 
@@ -497,7 +500,7 @@ def test_node_logs_have_milliseconds_and_never_the_question_or_the_answer(
 
     asyncio.run(scenario())
 
-    assert len(node_logs.lines) == 11  # a loop over nothing would pass without checking anything
+    assert len(node_logs.lines) == 12  # a loop over nothing would pass without checking anything
 
     for line, _ in node_logs.lines:
         assert " ms=" in line and line.split(" ms=")[1].isdigit()
