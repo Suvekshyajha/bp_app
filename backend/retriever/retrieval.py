@@ -53,12 +53,14 @@ def dense_vector_of(point) -> list[float] | None:
 def retrieve_messages(
     query: str,
     user_id: str,
-    conversation_id: str,
     limit: int = 5,
     min_similarity: float | None = None,
     vectors: dict | None = None,
 ) -> list[dict]:
-    """Retrieve relevant messages of ONE chat of ONE user (hybrid search).
+    """Retrieve relevant messages from ALL chats of ONE user (hybrid search).
+
+    Searching every chat is what gives the assistant its memory across
+    sessions: a new chat can use what the user said in an earlier one.
 
     Candidates are ranked by hybrid search (best match first). Those whose
     dense similarity to the question is below the threshold are dropped.
@@ -69,9 +71,9 @@ def retrieve_messages(
     embedded only once. Without it the question is embedded here.
     """
 
-    # Without both ids the filter would be too wide: refuse instead of leaking
-    if not user_id or not conversation_id:
-        raise ValueError("user_id and conversation_id are required")
+    # Without the user id the search would cover everybody: refuse instead of leaking
+    if not user_id:
+        raise ValueError("user_id is required")
 
     threshold = MIN_SIMILARITY if min_similarity is None else min_similarity
     candidates = limit * CANDIDATE_FACTOR
@@ -86,16 +88,12 @@ def retrieve_messages(
         values=vectors["sparse"]["values"],
     )
 
-    # Restrict retrieval to this user's messages in this one chat
+    # Restrict retrieval to this user's own messages
     query_filter = models.Filter(
         must=[
             models.FieldCondition(
                 key="user_id",
                 match=models.MatchValue(value=user_id),
-            ),
-            models.FieldCondition(
-                key="conversation_id",
-                match=models.MatchValue(value=conversation_id),
             ),
         ]
     )

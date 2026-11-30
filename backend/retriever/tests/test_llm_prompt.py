@@ -198,3 +198,11 @@ def test_a_user_message_in_history_is_not_changed():
     messages = build_messages("hi", [], history)
 
     assert messages[1]["content"] == "What is [C1] in my notes?"
+
+
+def test_the_model_is_told_it_may_remember_earlier_chats():
+    lowered = SYSTEM_PROMPT.lower()
+
+    assert "this user's earlier chats" in lowered
+    # the old wording told the model to hold back what came from other chats
+    assert "unrelated users, sessions" not in lowered

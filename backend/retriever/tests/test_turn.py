@@ -103,12 +103,12 @@ def test_the_question_cannot_retrieve_itself(session_factory, model, indexed, re
     assert order[0] == "search"
 
 
-def test_search_is_limited_to_this_user_and_chat(session_factory, model, indexed, retrieved):
+def test_search_covers_all_chats_of_this_user_only(session_factory, model, indexed, retrieved):
     asyncio.run(collect())
 
     call = retrieved.calls[0]
     assert call["user_id"] == ALICE
-    assert call["conversation_id"] == CHAT
+    assert "conversation_id" not in call  # earlier chats are searched too
     assert call["query"] == "hello"
 
 

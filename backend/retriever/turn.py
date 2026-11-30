@@ -35,7 +35,8 @@ from retrieval import retrieve_messages
 
 logger = logging.getLogger(__name__)
 
-# How many related older messages of this chat to add on top of the history
+# How many related older messages (from any of the user's chats) to add on top
+# of this chat's history
 RETRIEVAL_LIMIT = 5
 
 # How many document excerpts one question may use. The chunks next to the best
@@ -106,8 +107,8 @@ def drop_messages_already_in_history(
 ) -> list[dict]:
     """Remove retrieved messages the model already gets as chat history.
 
-    Retrieval searches the same chat as the history, so the most similar
-    messages are often the recent ones. Sending them twice wastes context.
+    Retrieval also searches the chat the history comes from, so the most
+    similar messages are often the recent ones. Sending them twice wastes context.
     """
     seen = {(turn["role"], turn["content"]) for turn in history}
 
@@ -162,12 +163,12 @@ async def _index(
 async def _retrieve(
     query: str,
     user_id: str,
-    conversation_id: str,
     limit: int,
     vectors: dict | None = None,
 ) -> list[dict]:
-    """Related older messages. If the search is down the chat still works
-    from its history, just without the extra context."""
+    """Related older messages from all of the user's chats. If the search is
+    down the chat still works from its history, just without the extra
+    context."""
 
     # Only passed when the question was already embedded for the document search
     shared = {"vectors": vectors} if vectors is not None else {}
@@ -178,7 +179,6 @@ async def _retrieve(
                 retrieve_messages,
                 query=query,
                 user_id=user_id,
-                conversation_id=conversation_id,
                 limit=limit,
                 **shared,
             )
@@ -683,14 +683,13 @@ async def node_plan_search(state: TurnState) -> dict:
 
 @_logged("retrieve_chat")
 async def node_retrieve_chat(state: TurnState) -> dict:
-    """Related older messages of this chat, without the ones already in the history."""
+    """Related older messages of any chat, without the ones already in the history."""
 
     history = state.get("history") or []
 
     found = await _retrieve(
         state.get("search_query") or state["query"],
         state["user_id"],
-        state["conversation_id"],
         RETRIEVAL_LIMIT + len(history),
         state.get("vectors"),
     )
