@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 
@@ -10,6 +11,8 @@ from prompt_budget import trim_history
 
 load_dotenv()
 
+logger = logging.getLogger(__name__)
+
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 
@@ -18,6 +21,15 @@ if not GROQ_API_KEY:
 
 client = Groq(api_key=GROQ_API_KEY, timeout=30.0)
 async_client = AsyncGroq(api_key=GROQ_API_KEY, timeout=30.0)
+
+# Optional second key, used only by the care assessment (turn.assess_care).
+# None = that step uses the main client above.
+CARE_GROQ_API_KEY = os.getenv("CARE_GROQ_API_KEY")
+care_client = (
+    AsyncGroq(api_key=CARE_GROQ_API_KEY, timeout=30.0)
+    if CARE_GROQ_API_KEY
+    else None
+)
 
 # The whole prompt (system + history + retrieved excerpts + question) must
 # stay under this many characters. History gets whatever the other parts
@@ -28,6 +40,18 @@ PROMPT_BUDGET_CHARS = int(os.getenv("PROMPT_BUDGET_CHARS", "24000"))
 # are taken in rank order (best first). The history gets what is left of
 # PROMPT_BUDGET_CHARS after the excerpts.
 DOC_BUDGET_CHARS = int(os.getenv("DOC_BUDGET_CHARS", "12000"))
+
+# Past messages (found by search, from any chat) are cut to this many
+# characters each, and the whole block to PAST_BUDGET_CHARS.
+MAX_PAST_MESSAGE_CHARS = int(os.getenv("MAX_PAST_MESSAGE_CHARS", "600"))
+PAST_BUDGET_CHARS = int(os.getenv("PAST_BUDGET_CHARS", "3000"))
+
+# The longest single message of this chat's history that is sent in full
+MAX_HISTORY_MESSAGE_CHARS = int(os.getenv("MAX_HISTORY_MESSAGE_CHARS", "3000"))
+
+# If the API says the request is too large, it is sent again with this share of
+# the history, document excerpts and past messages. The first is the normal one.
+SIZE_STEPS = (1.0, 0.5, 0.2)
 
 # Most document names listed to the model when the user chose no document, and
 # the longest name kept (a file name can be anything the user typed).
@@ -250,10 +274,26 @@ def _strip_citation_labels(text: str) -> str:
     return _CITATION_LABEL.sub("", text)
 
 
-def build_context_block(context: list[dict]) -> str:
-    """Format retrieved messages as a delimited block of reference data."""
+def _cut(text: str, limit: int) -> str:
+    """`text` shortened to at most `limit` characters, marked with "..."."""
 
-    lines = []
+    if len(text) <= limit:
+        return text
+
+    return text[:max(limit - 3, 0)] + "..."
+
+
+def build_context_block(context: list[dict], budget_chars: int | None = None) -> str:
+    """Format retrieved messages as a delimited block of reference data.
+
+    `context` is best match first. Each message is cut to
+    MAX_PAST_MESSAGE_CHARS, and the weakest matches are left out once
+    `budget_chars` is used up.
+    """
+
+    budget = PAST_BUDGET_CHARS if budget_chars is None else budget_chars
+    lines: list[str] = []
+    used = 0
 
     for item in context:
         payload = item.get("payload", {})
@@ -266,7 +306,13 @@ def build_context_block(context: list[dict]) -> str:
         if role == "assistant":
             content = _strip_citation_labels(content)
 
-        lines.append(f"[{role}] {content}")
+        line = f"[{role}] {_cut(content, MAX_PAST_MESSAGE_CHARS)}"
+
+        if used + len(line) > budget:
+            break
+
+        lines.append(line)
+        used += len(line) + 2  # the blank line between messages
 
     return "\n\n".join(lines)
 
@@ -348,6 +394,7 @@ def build_messages(
     documents: list[dict] | None = None,
     available_documents: list[str] | None = None,
     care_level: str = "normal",
+    size: float = 1.0,
 ) -> list[dict]:
     """System prompt, then this chat's earlier turns, then the new question.
 
@@ -364,6 +411,9 @@ def build_messages(
 
     `care_level` adds the matching tone rules (see CARE_GUIDANCE) to the
     system prompt.
+
+    `size` (up to 1) shrinks what can be shrunk: history, document excerpts
+    and past messages. The system prompt and the question are never cut.
     """
 
     user_content = query
@@ -371,7 +421,10 @@ def build_messages(
     blocks: list[str] = []
     tag_names: list[str] = []
 
-    document_text = build_document_block(documents) if documents else ""
+    document_text = (
+        build_document_block(documents, int(DOC_BUDGET_CHARS * size))
+        if documents else ""
+    )
 
     if document_text:
         blocks.append(f"<document_excerpts>\n{document_text}\n</document_excerpts>")
@@ -383,8 +436,12 @@ def build_messages(
         blocks.append(f"<available_documents>\n{names_text}\n</available_documents>")
         tag_names.append("<available_documents>")
 
-    if context:
-        context_text = build_context_block(context)
+    context_text = (
+        build_context_block(context, int(PAST_BUDGET_CHARS * size))
+        if context else ""
+    )
+
+    if context_text:
         blocks.append(f"<past_messages>\n{context_text}\n</past_messages>")
         tag_names.append("<past_messages>")
 
@@ -418,7 +475,12 @@ def build_messages(
     # mean less history, a short one means more.
     remaining = PROMPT_BUDGET_CHARS - len(system_content) - len(user_content)
 
-    for turn in trim_history(usable, remaining):
+    usable = [
+        {**turn, "content": _cut(turn["content"], MAX_HISTORY_MESSAGE_CHARS)}
+        for turn in usable
+    ]
+
+    for turn in trim_history(usable, int(max(remaining, 0) * size)):
         content = turn["content"]
 
         if turn["role"] == "assistant":
@@ -460,14 +522,29 @@ async def stream_response(
 ):
     """Yield the answer piece by piece as the model writes it."""
 
-    stream = await async_client.chat.completions.create(
-        model=GROQ_MODEL,
-        messages=build_messages(
-            query, context, history, documents, available_documents, care_level
-        ),
-        temperature=0.3,
-        stream=True,
-    )
+    for attempt, size in enumerate(SIZE_STEPS, start=1):
+        try:
+            stream = await async_client.chat.completions.create(
+                model=GROQ_MODEL,
+                messages=build_messages(
+                    query, context, history, documents, available_documents,
+                    care_level, size,
+                ),
+                temperature=0.3,
+                stream=True,
+            )
+            break
+        except Exception as error:
+            # 413 = this one request is too large. Anything else, or still too
+            # large at the smallest size, goes to the caller.
+            too_large = getattr(error, "status_code", None) == 413
+
+            if not too_large or attempt == len(SIZE_STEPS):
+                raise
+
+            logger.warning(
+                "Request too large (attempt %d); sending less context", attempt
+            )
 
     async for chunk in stream:
         if not chunk.choices:

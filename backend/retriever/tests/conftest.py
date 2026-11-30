@@ -16,6 +16,7 @@ os.environ["DATABASE_URL"] = ""
 os.environ["CHAT_DB_PATH"] = os.path.join(tempfile.mkdtemp(), "test_chat.db")
 os.environ.setdefault("QDRANT_URL", "http://localhost:6333")
 os.environ.setdefault("GROQ_API_KEY", "test-key")
+os.environ["CARE_GROQ_API_KEY"] = ""  # the care step uses the faked main client
 
 
 # ---------------------------------------------------------------------------

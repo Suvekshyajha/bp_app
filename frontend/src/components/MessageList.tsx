@@ -128,6 +128,7 @@ export function MessageList({
               onRegenerate={onRegenerate}
               actionsDisabled={actionsDisabled}
               canRegenerate={message.role === "assistant" && messages[index - 1]?.role === "user"}
+              isLast={index === messages.length - 1}
             />
           ))
         )}

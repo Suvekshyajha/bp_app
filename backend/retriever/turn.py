@@ -784,7 +784,10 @@ async def _ask_care_level(query: str, history: list[dict]) -> str:
     model = CARE_MODEL or getattr(llm, "GROQ_MODEL", "openai/gpt-oss-120b")
     extra = {"reasoning_effort": "low"} if "gpt-oss" in model else {}
 
-    response = await llm.async_client.chat.completions.create(
+    # The separate care key when one is set, otherwise the main client
+    client = getattr(llm, "care_client", None) or llm.async_client
+
+    response = await client.chat.completions.create(
         model=model,
         messages=_care_messages(query, history),
         temperature=0,
