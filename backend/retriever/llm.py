@@ -1,6 +1,7 @@
 import logging
 import os
 import re
+from datetime import datetime, timezone
 
 from dotenv import load_dotenv
 from groq import AsyncGroq, Groq
@@ -192,7 +193,9 @@ SYSTEM_PROMPT = (
     "a therapist or doctor.\n"
     "- Never answer with only a suggestion to see a professional.\n"
     "- Mention a loss or struggle from past messages only when it is relevant "
-    "to the current message.\n\n"
+    "to the current message.\n"
+    "- Past messages may show the date they were written. Do not treat an old "
+    "event as if it happened today.\n\n"
 
     "Safety of life (always applies):\n"
     "- If the user may be at risk (thoughts of suicide or self-harm, abuse, "
@@ -283,6 +286,14 @@ def _cut(text: str, limit: int) -> str:
     return text[:max(limit - 3, 0)] + "..."
 
 
+def _date_of(payload: dict) -> str:
+    """The day a stored message was written (YYYY-MM-DD), or "" if unknown."""
+
+    found = re.match(r"\d{4}-\d{2}-\d{2}", str(payload.get("timestamp") or ""))
+
+    return found.group(0) if found else ""
+
+
 def build_context_block(context: list[dict], budget_chars: int | None = None) -> str:
     """Format retrieved messages as a delimited block of reference data.
 
@@ -306,7 +317,9 @@ def build_context_block(context: list[dict], budget_chars: int | None = None) ->
         if role == "assistant":
             content = _strip_citation_labels(content)
 
-        line = f"[{role}] {_cut(content, MAX_PAST_MESSAGE_CHARS)}"
+        date = _date_of(payload)
+        label = f"{role}, {date}" if date else role
+        line = f"[{label}] {_cut(content, MAX_PAST_MESSAGE_CHARS)}"
 
         if used + len(line) > budget:
             break
@@ -461,6 +474,11 @@ def build_messages(
         system_content += (
             f"\n\nFor this reply:\n{CARE_GUIDANCE[care_level]}"
         )
+
+    # Without today's date the model can not tell how old a dated message is
+    if context_text and any(_date_of(item.get("payload", {})) for item in context):
+        today = datetime.now(timezone.utc).date().isoformat()
+        system_content += f"\n\nToday's date is {today}."
 
     messages = [{"role": "system", "content": system_content}]
 
