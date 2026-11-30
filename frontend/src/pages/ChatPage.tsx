@@ -288,6 +288,7 @@ export function ChatPage({
             ...message,
             content: response.answer,
             context: response.results,
+            remembered: response.remembered,
           }));
         } else if (response.answer) {
           addMessage(conversationId, {
@@ -296,6 +297,7 @@ export function ChatPage({
             content: response.answer,
             createdAt: new Date().toISOString(),
             context: response.results,
+            remembered: response.remembered,
           });
         }
       } catch (error) {

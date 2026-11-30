@@ -213,6 +213,7 @@ async def chat(
                     "answer": event.done.answer,
                     "user_message_id": event.done.user_message_id,
                     "assistant_message_id": event.done.assistant_message_id,
+                    "remembered": list(event.done.remembered),
                 }
 
     except grpc.aio.AioRpcError as error:
@@ -384,6 +385,63 @@ async def set_message_forgotten(
         raise ChatServiceError(error.code(), error.details() or "") from error
 
     return list(response.message_ids)
+
+
+# ---------- Facts ----------
+
+def _fact(item) -> dict:
+    return {
+        "id": item.id,
+        "content": item.content,
+        "user_edited": item.user_edited,
+        "created_at": _iso(item.created_at),
+        "updated_at": _iso(item.updated_at),
+        "conversation_id": item.conversation_id or None,
+        "message_id": item.message_id or None,
+    }
+
+
+async def _history_call(method: str, request):
+    _, history_stub = _stubs()
+
+    try:
+        return await getattr(history_stub, method)(
+            request, timeout=HISTORY_TIMEOUT_SECONDS, metadata=_metadata()
+        )
+    except grpc.aio.AioRpcError as error:
+        raise ChatServiceError(error.code(), error.details() or "") from error
+
+
+async def list_facts(user_id: str) -> list[dict]:
+    response = await _history_call("ListFacts", chat_pb2.ListFactsRequest(user_id=user_id))
+    return [_fact(item) for item in response.facts]
+
+
+async def create_fact(user_id: str, content: str) -> dict:
+    response = await _history_call(
+        "CreateFact", chat_pb2.CreateFactRequest(user_id=user_id, content=content)
+    )
+    return _fact(response.fact)
+
+
+async def update_fact(user_id: str, fact_id: str, content: str) -> dict:
+    response = await _history_call(
+        "UpdateFact",
+        chat_pb2.UpdateFactRequest(user_id=user_id, fact_id=fact_id, content=content),
+    )
+    return _fact(response.fact)
+
+
+async def delete_facts(user_id: str, fact_ids: list[str] | None) -> list[str]:
+    """None = every fact of the user."""
+
+    response = await _history_call(
+        "DeleteFacts",
+        chat_pb2.DeleteFactsRequest(
+            user_id=user_id, fact_ids=list(fact_ids or []), all=fact_ids is None
+        ),
+    )
+    return list(response.fact_ids)
 
 
 async def close() -> None:

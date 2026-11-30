@@ -7,6 +7,7 @@ import {
   setMessageForgotten,
 } from "../api";
 import { CloseIcon } from "./Icons";
+import { FactsTab } from "./FactsTab";
 
 const SHOWN_CHARS = 220;
 
@@ -29,6 +30,7 @@ export function MemoryPanel({
   onChanged: (conversationId: string, messageId: string, forgotten: boolean) => void;
   onAuthError: () => void;
 }) {
+  const [tab, setTab] = useState<"facts" | "messages">("facts");
   const [items, setItems] = useState<Memory[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [text, setText] = useState("");
@@ -140,6 +142,19 @@ export function MemoryPanel({
           </button>
         </header>
 
+        <div className="memory-tabs" role="tablist" aria-label="Memory">
+          <button type="button" role="tab" aria-selected={tab === "facts"} onClick={() => setTab("facts")}>
+            Facts
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "messages"} onClick={() => setTab("messages")}>
+            Messages
+          </button>
+        </div>
+
+        {tab === "facts" ? (
+          <FactsTab onAuthError={onAuthError} />
+        ) : (
+        <>
         <p className="memory-intro">
           Your questions from all chats. If the same information appears in
           several places, use <strong>Find related</strong> and forget each one.
@@ -205,6 +220,8 @@ export function MemoryPanel({
           >
             Load more
           </button>
+        )}
+        </>
         )}
       </section>
     </div>

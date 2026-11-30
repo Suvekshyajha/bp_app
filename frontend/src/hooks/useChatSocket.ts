@@ -189,6 +189,9 @@ export function useChatSocket(onAuthError?: () => void): {
                 answer: value.answer,
                 conversation_id: conversationId,
                 results: Array.isArray(value.results) ? value.results : [],
+                remembered: Array.isArray(value.remembered)
+                  ? value.remembered.filter((item: unknown): item is string => typeof item === "string")
+                  : [],
               });
             } catch (error) {
               if (!pending) return;

@@ -178,3 +178,95 @@ async def search_memories(
         return await chat_client.list_memories(user.id, MAX_PAGE_SIZE, None, data.text)
     except ChatServiceError as error:
         raise to_http_error(error)
+
+
+# ---------- Facts: what the assistant knows about the user ----------
+
+# A fact id is a UUID
+FACT_ID_PATTERN = re.compile(r"^[0-9a-fA-F-]{36}$")
+MAX_FACT_CHARS = 300
+
+
+class FactRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=MAX_FACT_CHARS)
+
+
+def _fact_error(error: ChatServiceError) -> HTTPException:
+    if error.code == grpc.StatusCode.NOT_FOUND:
+        return HTTPException(status_code=404, detail="Fact not found.")
+
+    if error.code == grpc.StatusCode.INVALID_ARGUMENT:
+        return HTTPException(status_code=400, detail="The fact is empty or too long.")
+
+    if error.code == grpc.StatusCode.RESOURCE_EXHAUSTED:
+        return HTTPException(status_code=409, detail=error.message or "Too many facts.")
+
+    return to_http_error(error)
+
+
+@router.get("/facts")
+async def list_facts(user: User = Depends(get_current_user)):
+    """Everything the assistant knows about the user, newest change first."""
+
+    try:
+        return {"items": await chat_client.list_facts(user.id)}
+    except ChatServiceError as error:
+        raise _fact_error(error)
+
+
+@router.post("/facts", status_code=201)
+async def create_fact(data: FactRequest, user: User = Depends(get_current_user)):
+    """A fact the user writes themselves."""
+
+    try:
+        return await chat_client.create_fact(user.id, data.content)
+    except ChatServiceError as error:
+        raise _fact_error(error)
+
+
+@router.put("/facts/{fact_id}")
+async def update_fact(
+    fact_id: str,
+    data: FactRequest,
+    user: User = Depends(get_current_user),
+):
+    """Change a fact. It then belongs to the user: forgetting the messages it
+    came from no longer removes it."""
+
+    if not FACT_ID_PATTERN.match(fact_id):
+        raise HTTPException(status_code=404, detail="Fact not found.")
+
+    try:
+        return await chat_client.update_fact(user.id, fact_id, data.content)
+    except ChatServiceError as error:
+        raise _fact_error(error)
+
+
+@router.delete("/facts/{fact_id}", status_code=204)
+async def delete_fact(fact_id: str, user: User = Depends(get_current_user)):
+    if not FACT_ID_PATTERN.match(fact_id):
+        raise HTTPException(status_code=404, detail="Fact not found.")
+
+    try:
+        ids = await chat_client.delete_facts(user.id, [fact_id])
+    except ChatServiceError as error:
+        raise _fact_error(error)
+
+    if not ids:
+        raise HTTPException(status_code=404, detail="Fact not found.")
+
+    return Response(status_code=204)
+
+
+@router.delete("/facts", status_code=204)
+async def delete_all_facts(user: User = Depends(get_current_user)):
+    """Forget every fact about the user."""
+
+    logger.info("Delete all facts: user=%s", user.id)  # [log]
+
+    try:
+        await chat_client.delete_facts(user.id, None)
+    except ChatServiceError as error:
+        raise _fact_error(error)
+
+    return Response(status_code=204)

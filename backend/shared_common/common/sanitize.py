@@ -42,7 +42,7 @@ HIDDEN_CHARACTERS = re.compile(
 )
 
 DELIMITER_TAG = re.compile(
-    r"<\s*/?\s*(?:past_messages|document_excerpts|available_documents|document_sample|document_outline|document_stats)\b[^>]*>?",
+    r"<\s*/?\s*(?:past_messages|conversation_summary|user_facts|document_excerpts|available_documents|document_sample|document_outline|document_stats)\b[^>]*>?",
     re.IGNORECASE,
 )
 

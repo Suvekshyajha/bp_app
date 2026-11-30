@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, ForeignKey, Index, String
+from sqlalchemy import Boolean, Column, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import relationship
 
 from common.database import UTCDateTime
@@ -20,6 +20,15 @@ class Conversation(Base):
 
     # Encrypted at rest (see crypto.py)
     title = Column(EncryptedText, nullable=True)
+
+    # Rolling summary of the oldest part of the chat (see summary.py).
+    # Encrypted: it is made from message text. `summary_until` is the id of
+    # the last message it covers; only messages after it are sent as history.
+    # `summary_version` goes up on every write or reset, so a background
+    # summary that was started before an edit or a forget cannot be saved.
+    summary = Column(EncryptedText, nullable=True)
+    summary_until = Column(String, nullable=True)
+    summary_version = Column(Integer, nullable=True)
     created_at = Column(
         UTCDateTime,
         default=lambda: datetime.now(timezone.utc),
@@ -75,4 +84,48 @@ class Message(Base):
             "created_at",
             "id",
         ),
+    )
+
+
+class Fact(Base):
+    """A short, durable statement about the user ("prefers Python"),
+    distilled from their messages (see facts.py) or written by the user."""
+
+    __tablename__ = "facts"
+
+    id = Column(String, primary_key=True)
+    user_id = Column(String, nullable=False)
+
+    # Encrypted at rest: it is made from message text
+    content = Column(EncryptedText, nullable=False)
+
+    # True = written or edited by the user. Such a fact belongs to the user:
+    # forgetting or deleting its source messages does not remove it.
+    user_edited = Column(Boolean, nullable=False, default=False)
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+
+    sources = relationship(
+        "FactSource", back_populates="fact", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (Index("ix_facts_user", "user_id"),)
+
+
+class FactSource(Base):
+    """A message a fact was taken from. A fact the user has not edited lives
+    only as long as at least one of its source messages is remembered."""
+
+    __tablename__ = "fact_sources"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    fact_id = Column(String, ForeignKey("facts.id"), nullable=False)
+    message_id = Column(String, nullable=False)
+    conversation_id = Column(String, nullable=False)
+
+    fact = relationship("Fact", back_populates="sources")
+
+    __table_args__ = (
+        UniqueConstraint("fact_id", "message_id", name="uq_fact_source"),
+        Index("ix_fact_sources_message", "message_id"),
     )

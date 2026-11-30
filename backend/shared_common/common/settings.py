@@ -15,6 +15,7 @@ DENSE_MAX_CHARS = 8000
 # (see retriever/reembed_collections.py).
 MESSAGES_COLLECTION = "chat_messages_v3"
 CHUNKS_COLLECTION = "document_chunks_v3"
+FACTS_COLLECTION = "user_facts_v1"  # long-term facts about the user (retriever only)
 
 # Used to build document and chunk ids (uuid5). NEVER change it: every stored
 # id would change and old documents could no longer be found or replaced.

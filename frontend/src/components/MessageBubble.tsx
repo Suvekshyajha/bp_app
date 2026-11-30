@@ -231,6 +231,11 @@ export function MessageBubble({
             {message.forgotten && (
               <p className="forgotten-note">Forgotten: the AI no longer uses this.</p>
             )}
+            {!isUser && message.remembered && message.remembered.length > 0 && (
+              <p className="remembered-note" title="See and change these in Memory → Facts">
+                Remembered: {message.remembered.join(" · ")}
+              </p>
+            )}
             <div className="message-meta">
               <time dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>
               {isUser && message.status === "pending" && <span>Sending</span>}

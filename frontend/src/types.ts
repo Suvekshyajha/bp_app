@@ -32,6 +32,7 @@ export interface ChatMessage {
   context?: RetrievedMessage[];
   error?: string;
   forgotten?: boolean; // the AI no longer uses it; still shown here
+  remembered?: string[]; // facts about the user saved from the question before
 }
 
 export interface Conversation {
@@ -80,6 +81,7 @@ export interface ChatResponse {
   answer: string;
   conversation_id?: string;
   results: RetrievedMessage[];
+  remembered?: string[]; // facts about the user saved from this question
 }
 
 export interface Identity {
@@ -115,6 +117,17 @@ export interface ServerDocument {
   error?: string | null;
   chunk_count?: number | null;
   created_at: string | null;
+}
+
+// A short, long-term fact about the user (the Facts tab)
+export interface Fact {
+  id: string;
+  content: string;
+  user_edited: boolean; // written or edited by the user: kept even if its messages are forgotten
+  created_at: string;
+  updated_at: string;
+  conversation_id: string | null; // where it was first said
+  message_id: string | null;
 }
 
 // One question from any chat, as listed in the memory panel
