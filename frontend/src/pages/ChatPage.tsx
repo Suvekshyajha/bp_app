@@ -18,6 +18,7 @@ import { MessageList } from "../components/MessageList";
 import { ChatInput } from "../components/ChatInput";
 import { DocumentPanel } from "../components/DocumentPanel";
 import { Toasts } from "../components/toasts";
+import { MemoryPanel } from "../components/MemoryPanel";
 import {
   CloseIcon,
   FileIcon,
@@ -66,6 +67,7 @@ export function ChatPage({
     removeMessage,
     removeAfter,
     removeChat,
+    setExchangeForgotten,
   } = useChatMessages(selectedId, selectedIsLocal, onLogout);
 
   const { status, send, cancel } = useChatSocket(onLogout);
@@ -322,6 +324,9 @@ export function ChatPage({
       updateMessage,
     ],
   );
+
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const closeMemory = useCallback(() => setMemoryOpen(false), []);
 
   // Messages about forgetting. Negative ids never clash with document notices.
   const [memoryNotices, setMemoryNotices] = useState<Notice[]>([]);
@@ -796,8 +801,20 @@ export function ChatPage({
           onSelect={handleSelect}
           onDelete={handleDelete}
           onLogout={handleLogout}
+          onOpenMemory={() => {
+            setMemoryOpen(true);
+            setSidebarOpen(false);
+          }}
         />
       </div>
+
+      {memoryOpen && (
+        <MemoryPanel
+          onClose={closeMemory}
+          onChanged={setExchangeForgotten}
+          onAuthError={onLogout}
+        />
+      )}
 
       <section className="chat-main" aria-label="Chat workspace">
         <header className="chat-topbar">

@@ -317,6 +317,47 @@ async def delete_conversation(user_id: str, conversation_id: str) -> None:
         raise ChatServiceError(error.code(), error.details() or "") from error
 
 
+async def list_memories(
+    user_id: str,
+    limit: int,
+    cursor: str | None,
+    search: str = "",
+) -> dict:
+    """The user's questions from all chats, or those related to `search`."""
+
+    _, history_stub = _stubs()
+
+    try:
+        response = await history_stub.ListMemories(
+            chat_pb2.ListMemoriesRequest(
+                user_id=user_id,
+                page_size=limit,
+                page_token=cursor or "",
+                search=search,
+            ),
+            timeout=HISTORY_TIMEOUT_SECONDS,
+            metadata=_metadata(),
+        )
+    except grpc.aio.AioRpcError as error:
+        raise ChatServiceError(error.code(), error.details() or "") from error
+
+    return {
+        "items": [
+            {
+                "conversation_id": item.conversation_id,
+                "conversation_title": item.conversation_title,
+                "message_id": item.message_id,
+                "question": item.question,
+                "answer": item.answer,
+                "created_at": _iso(item.created_at),
+                "forgotten": item.forgotten,
+            }
+            for item in response.memories
+        ],
+        "next_cursor": response.next_page_token or None,
+    }
+
+
 async def set_message_forgotten(
     user_id: str,
     conversation_id: str,

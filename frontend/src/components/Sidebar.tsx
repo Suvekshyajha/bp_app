@@ -16,6 +16,7 @@ export function Sidebar({
   onLoadMore,
   onReload,
   onLogout,
+  onOpenMemory,
 }: {
   conversations: Conversation[];
   selectedId: string;
@@ -30,6 +31,7 @@ export function Sidebar({
   onLoadMore: () => void;
   onReload: () => void;
   onLogout: () => void;
+  onOpenMemory?: () => void;
 }) {
   return (
     <aside className="sidebar" aria-label="Conversations">
@@ -75,6 +77,11 @@ export function Sidebar({
         )}
       </nav>
       <div className="sidebar-bottom">
+        {onOpenMemory && (
+          <button type="button" className="memory-button" onClick={onOpenMemory}>
+            What the AI remembers
+          </button>
+        )}
         <div className="demo-note"><InfoIcon /><p>Your chats are saved on the server and load as you scroll.</p></div>
         <div className="account-row">
           <div className="account-avatar" aria-hidden="true">{displayName.slice(0, 1).toUpperCase()}</div>

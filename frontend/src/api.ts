@@ -1,6 +1,7 @@
 import { API_BASE_URL } from "./config";
 import type {
   DocumentInfo,
+  Memory,
   Page,
   ServerConversation,
   ServerDocument,
@@ -200,4 +201,23 @@ export async function deleteChat(conversationId: string): Promise<void> {
   if (!response.ok && response.status !== 404) {
     throw new Error("HTTP " + response.status);
   }
+}
+
+// One page of what the AI can remember, newest first
+export function getMemories(cursor?: string | null): Promise<Page<Memory>> {
+  return getJson("/api/memories" + pageQuery(cursor));
+}
+
+// The remembered exchanges related to a text
+export async function searchMemories(text: string): Promise<Page<Memory>> {
+  const response = await fetch(API_BASE_URL + "/api/memories/search", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: text.slice(0, 4000) }),
+  });
+
+  if (response.status === 401) throw new UnauthorizedError();
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  return (await response.json()) as Page<Memory>;
 }

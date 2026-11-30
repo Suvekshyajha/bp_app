@@ -111,3 +111,7 @@ doc_upload_limiter = SlidingWindowRateLimiter(
     max_events=DOC_UPLOAD_RATE_LIMIT,
     window_seconds=DOC_UPLOAD_RATE_LIMIT_WINDOW_SECONDS,
 )
+
+
+# Memory searches (each one calls the embedding API): per user, per minute
+memory_search_limiter = SlidingWindowRateLimiter(max_events=15, window_seconds=60)
