@@ -453,12 +453,18 @@ export function ChatPage({
       const messageId = crypto.randomUUID();
       const conversationId = selectedId;
 
+      const attachments = selectedDocIds
+        .map((id) => documents.find((item) => item.id === id))
+        .filter((item): item is NonNullable<typeof item> => item !== undefined)
+        .map((item) => ({ document_id: item.id, filename: item.filename }));
+
       addMessage(conversationId, {
         id: messageId,
         role: "user",
         content: query,
         createdAt: new Date().toISOString(),
         status: "pending",
+        ...(attachments.length > 0 ? { attachments } : {}),
       });
 
       touchConversation(conversationId, query);
@@ -475,6 +481,7 @@ export function ChatPage({
     [
       addMessage,
       cooldownSeconds,
+      documents,
       draft,
       handleForget,
       historyStatus,

@@ -33,6 +33,13 @@ export interface ChatMessage {
   error?: string;
   forgotten?: boolean; // the AI no longer uses it; still shown here
   remembered?: string[]; // facts about the user saved from the question before
+  attachments?: Attachment[]; // documents sent with a question
+}
+
+// A document sent with a question, shown on the question
+export interface Attachment {
+  document_id: string;
+  filename: string;
 }
 
 export interface Conversation {
@@ -66,6 +73,7 @@ export interface ServerMessage {
   // messages). Saved with the answer, so they come back with the history.
   results?: RetrievedMessage[];
   forgotten?: boolean;
+  attachments?: Attachment[];
 }
 
 export interface ChatRequest {

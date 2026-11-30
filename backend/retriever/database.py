@@ -38,6 +38,7 @@ NEW_COLUMNS = [
     # (table, column, SQL type)
     ("messages", "context", "TEXT"),
     ("messages", "forgotten", "BOOLEAN"),
+    ("messages", "attachments", "TEXT"),
     ("conversations", "summary", "TEXT"),
     ("conversations", "summary_until", "VARCHAR"),
     ("conversations", "summary_version", "INTEGER"),

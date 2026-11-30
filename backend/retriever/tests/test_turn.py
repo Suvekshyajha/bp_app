@@ -696,3 +696,29 @@ def test_library_excerpts_are_saved_with_the_answer_and_come_back_on_replay(sess
     assert replayed["document_id"] == DOC
     assert replayed["filename"] == "report.pdf"
     assert again[-1].answer == first[-1].answer
+
+
+def test_attached_documents_are_saved_with_the_question(session_factory, model, indexed, retrieved, doc_search):
+    import repository
+
+    doc_search.library = LIBRARY
+    doc_search.results = [doc_hit()]
+
+    asyncio.run(collect_docs([DOC]))
+
+    items, _ = repository.list_messages(ALICE, CHAT, 10, None)
+    question = next(item for item in items if item["role"] == "user")
+    names = {d["document_id"]: d["filename"] for d in LIBRARY}
+
+    assert question["attachments"] == [{"document_id": DOC, "filename": names[DOC]}]
+    assert doc_search.library_calls == []  # only the chosen documents are read
+
+
+def test_a_question_without_documents_has_no_attachments(session_factory, model, indexed, retrieved, doc_search):
+    import repository
+
+    asyncio.run(collect())
+
+    items, _ = repository.list_messages(ALICE, CHAT, 10, None)
+
+    assert all(item["attachments"] == [] for item in items)

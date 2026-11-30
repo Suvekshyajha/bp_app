@@ -292,6 +292,10 @@ async def list_messages(
                 # in the same shape the live "done" message uses
                 "results": [_result_for_frontend(m) for m in message.context],
                 "forgotten": message.forgotten,
+                "attachments": [
+                    {"document_id": a.document_id, "filename": a.filename}
+                    for a in message.attachments
+                ],
             }
             for message in response.messages
         ],

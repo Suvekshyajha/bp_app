@@ -50,3 +50,42 @@ describe("assistant Markdown is safe", () => {
     expect(html).toContain("https://evil.test/page");
   });
 });
+describe("attached documents", () => {
+  function renderUser(attachments?: { document_id: string; filename: string }[]): string {
+    const message: ChatMessage = {
+      id: "u1",
+      role: "user",
+      content: "summarize these",
+      createdAt: new Date().toISOString(),
+      status: "sent",
+      attachments,
+    };
+
+    return renderToStaticMarkup(
+      <MessageBubble
+        message={message}
+        onRetry={() => {}}
+        onEdit={() => true}
+        onRegenerate={() => {}}
+        actionsDisabled={false}
+        canRegenerate={false}
+      />,
+    );
+  }
+
+  it("shows a chip with the name and type of each document", () => {
+    const html = renderUser([
+      { document_id: "d1", filename: "lease.pdf" },
+      { document_id: "d2", filename: "notes" },
+    ]);
+
+    expect(html).toContain("lease.pdf");
+    expect(html).toContain(">PDF<");
+    expect(html).toContain(">Document<");
+    expect(html.match(/attachment-chip/g)).toHaveLength(2);
+  });
+
+  it("shows no chips without documents", () => {
+    expect(renderUser()).not.toContain("attachment-chip");
+  });
+});

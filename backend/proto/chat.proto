@@ -123,6 +123,12 @@ message Message {
     google.protobuf.Timestamp created_at = 4;
     repeated RetrievedMessage context = 5;   // the related messages an answer used
     bool forgotten = 6;                      // not used as memory or history
+    repeated Attachment attachments = 7;     // documents sent with a question
+}
+
+message Attachment {
+    string document_id = 1;
+    string filename = 2;
 }
 
 message ListMessagesResponse {

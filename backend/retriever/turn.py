@@ -1095,6 +1095,30 @@ async def node_emit_context(state: TurnState) -> dict:
     return {"results": results}
 
 
+async def _attachments(user_id: str, document_ids: list[str]) -> list[dict]:
+    """The chosen documents with their file names, to show with the question.
+    The names come from the user's own documents, never from the browser.
+    A failure only means the question is shown without them."""
+
+    if not document_ids:
+        return []
+
+    try:
+        async with _jobs:
+            names = await asyncio.to_thread(
+                doc_retrieval.document_names, user_id, list(document_ids)
+            )
+    except Exception as error:
+        logger.warning("Could not read the attached document names (%s)", type(error).__name__)
+        return []
+
+    return [
+        {"document_id": document_id, "filename": names[document_id]}
+        for document_id in document_ids
+        if document_id in names
+    ]
+
+
 @_logged("save_question")
 async def node_save_question(state: TurnState) -> dict:
     """Save the question, then index it in the background.
@@ -1104,6 +1128,11 @@ async def node_save_question(state: TurnState) -> dict:
 
     user_message_id = state.get("user_message_id")
     extra = {"message_id": user_message_id} if user_message_id else {}
+
+    attachments = await _attachments(state["user_id"], state.get("document_ids") or [])
+
+    if attachments:
+        extra["attachments"] = attachments
 
     user_message_id = await asyncio.to_thread(
         repository.add_message,

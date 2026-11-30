@@ -817,3 +817,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .fact-content { margin: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .fact-edit { display: flex; gap: 8px; }
 .fact-edit input { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid var(--control-border, var(--border)); border-radius: var(--radius-sm); background: var(--surface); color: inherit; font: inherit; }
+
+/* Documents sent with a question: file chips above the user's bubble */
+.message-attachments { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 100%; margin: 0 0 6px; padding: 0; list-style: none; }
+.attachment-chip { display: flex; align-items: center; gap: 9px; max-width: 240px; padding: 7px 12px 7px 7px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.attachment-icon { display: grid; place-items: center; width: 32px; height: 32px; flex: 0 0 auto; border-radius: var(--radius-sm); background: var(--lavender); color: var(--primary); }
+.attachment-icon .icon { width: 17px; height: 17px; }
+.attachment-text { display: flex; min-width: 0; flex-direction: column; }
+.attachment-name { overflow: hidden; color: var(--text); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.attachment-type { color: var(--text-muted); font-size: 11px; letter-spacing: 0.03em; }

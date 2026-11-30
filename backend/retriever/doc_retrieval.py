@@ -567,3 +567,32 @@ def list_documents(user_id: str, limit: int = MAX_LISTED_DOCUMENTS) -> list[dict
     documents.sort(key=lambda document: document["filename"].lower())
 
     return documents
+
+def document_names(user_id: str, document_ids: list[str]) -> dict[str, str]:
+    """{document_id: filename} for these documents of this user (finished
+    ones only). Reads one chunk per document, filtered by the user id."""
+
+    if not user_id:
+        raise ValueError("user_id is required")
+
+    if not document_ids or not _collection_exists():
+        return {}
+
+    query_filter = build_filter(user_id, list(document_ids), ready_only=True)
+    query_filter.must.append(
+        models.FieldCondition(key="chunk_index", match=models.MatchValue(value=0))
+    )
+
+    points, _offset = client.scroll(
+        collection_name=CHUNKS_COLLECTION,
+        scroll_filter=query_filter,
+        limit=len(document_ids),
+        with_payload=["document_id", "filename"],
+        with_vectors=False,
+    )
+
+    return {
+        (point.payload or {}).get("document_id"): _plain((point.payload or {}).get("filename")) or "document"
+        for point in points
+        if (point.payload or {}).get("document_id")
+    }

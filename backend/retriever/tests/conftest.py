@@ -241,6 +241,10 @@ class FakeDocSearch:
 
         return list(self.library)
 
+    def document_names(self, user_id, document_ids):
+        names = {d["document_id"]: d["filename"] for d in self.library}
+        return {d: names[d] for d in document_ids if d in names}
+
     def retrieve_document_chunks(self, **kwargs):
         self.calls.append(kwargs)
 
@@ -258,6 +262,7 @@ def doc_search(monkeypatch):
     monkeypatch.setattr(turn, "embed_query", fake.embed_query)
     monkeypatch.setattr(turn.doc_retrieval, "document_states", fake.document_states)
     monkeypatch.setattr(turn.doc_retrieval, "list_documents", fake.list_documents)
+    monkeypatch.setattr(turn.doc_retrieval, "document_names", fake.document_names)
     monkeypatch.setattr(turn.doc_retrieval, "retrieve_document_chunks", fake.retrieve_document_chunks)
     return fake
 

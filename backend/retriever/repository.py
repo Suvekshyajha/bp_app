@@ -126,8 +126,11 @@ def add_message(
     content: str,
     context: list[dict] | None = None,
     message_id: str | None = None,
+    attachments: list[dict] | None = None,
 ) -> str:
-    """Save a message. `context` is the list of related past messages an
+    """Save a message. `attachments` are the documents sent with a question
+    ([{"document_id", "filename"}]), shown with it in the chat.
+ `context` is the list of related past messages an
     answer was written with, kept so the chat can show them again later.
 
     `message_id` lets the caller choose the id (the browser does this for the
@@ -147,6 +150,7 @@ def add_message(
             role=role,
             content=content,
             context=json.dumps(context) if context else None,
+            attachments=json.dumps(attachments) if attachments else None,
         ))
 
         try:
@@ -733,6 +737,7 @@ def list_messages(
                 "created_at": row.created_at,
                 "context": _without_forgotten(db, parse_context(row.context)),
                 "forgotten": bool(row.forgotten),
+                "attachments": parse_context(row.attachments),
             }
             for row in rows
         ]

@@ -69,6 +69,11 @@ class Message(Base):
     # True = the user asked the assistant to forget it. Still shown in the
     # chat, but never used as history, memory or a source. NULL = remembered.
     forgotten = Column(Boolean, nullable=True)
+
+    # User messages only: the documents attached to the question, as JSON
+    # [{"document_id", "filename"}], encrypted (file names are user text).
+    # NULL = no documents.
+    attachments = Column(EncryptedText, nullable=True)
     created_at = Column(
         UTCDateTime,
         default=lambda: datetime.now(timezone.utc),

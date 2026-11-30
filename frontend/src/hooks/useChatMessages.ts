@@ -31,6 +31,7 @@ function fromServer(item: ServerMessage): ChatMessage {
     // Without this the Sources panel would be empty after every reload
     context: item.results?.length ? item.results : undefined,
     forgotten: item.forgotten || undefined,
+    attachments: item.attachments?.length ? item.attachments : undefined,
   };
 }
 

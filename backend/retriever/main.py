@@ -442,6 +442,14 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
                         for saved_item in saved_context(item["context"])
                     ],
                     forgotten=item["forgotten"],
+                    attachments=[
+                        chat_pb2.Attachment(
+                            document_id=str(entry.get("document_id", "")),
+                            filename=str(entry.get("filename", "")),
+                        )
+                        for entry in item.get("attachments") or []
+                        if isinstance(entry, dict)
+                    ],
                 )
                 for item in items
             ],

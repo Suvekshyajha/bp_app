@@ -4,7 +4,15 @@ import remarkGfm from "remark-gfm";
 import type { ChatMessage, RetrievedMessage } from "../types";
 import { Citation } from "./Citation";
 import { ContextPanel } from "./ContextPanel";
+import { FileIcon } from "./Icons";
 import { documentSources, hasOldStyleCitations, remarkCitations } from "./citations";
+
+// "report.final.PDF" -> "PDF"; a name without an extension -> "Document"
+function fileType(filename: string): string {
+  const dot = filename.lastIndexOf(".");
+  const extension = dot > 0 ? filename.slice(dot + 1) : "";
+  return extension && extension.length <= 5 ? extension.toUpperCase() : "Document";
+}
 
 function formatTime(value: string): string {
   const date = new Date(value);
@@ -213,6 +221,22 @@ export function MessageBubble({
             </div>
           </div>
         ) : (
+          <>
+          {isUser && message.attachments && message.attachments.length > 0 && (
+            <ul className="message-attachments" aria-label="Attached documents">
+              {message.attachments.map((item) => (
+                <li key={item.document_id} className="attachment-chip" title={item.filename}>
+                  <span className="attachment-icon" aria-hidden="true">
+                    <FileIcon />
+                  </span>
+                  <span className="attachment-text">
+                    <span className="attachment-name">{item.filename}</span>
+                    <span className="attachment-type">{fileType(item.filename)}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className={"message-bubble " + (isUser ? "message-bubble--user" : "message-bubble--assistant")}>
             {isUser ? (
               <p className="plain-message">{message.content}</p>
@@ -243,6 +267,7 @@ export function MessageBubble({
               {isUser && message.status === "failed" && <span className="failed-label">Not sent</span>}
             </div>
           </div>
+          </>
         )}
         {isUser && message.status === "failed" && !editing && (
           <div className="message-error">
