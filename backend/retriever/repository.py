@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from sqlalchemy import func, or_, tuple_
 from sqlalchemy.exc import IntegrityError
 
+import facts_repo
 from database import SessionLocal
 from models import Conversation, Message
 
@@ -284,6 +285,9 @@ def delete_messages(conversation_id: str, message_ids: list[str]) -> None:
         return
 
     with SessionLocal() as db:
+        _invalidate_summary(db, conversation_id, message_ids)
+        # Facts taken only from these messages go with them
+        facts_repo.drop_sources(db, message_ids)
         db.query(Message).filter(
             Message.conversation_id == conversation_id,
             Message.id.in_(message_ids),
@@ -314,10 +318,27 @@ def delete_conversation(user_id: str, conversation_id: str) -> None:
             db.query(Message.id).filter(Message.conversation_id == conversation_id)
         }
 
+        facts_repo.drop_sources(db, list(deleted))
+
         # The relationship cascades: the messages go with the chat
         db.delete(conversation)
         _erase_sources(db, user_id, deleted)
         db.commit()
+
+
+def conversation_message_ids(user_id: str, conversation_id: str) -> list[str]:
+    """Every message id of one of the user's chats ([] if it is not theirs)."""
+
+    with SessionLocal() as db:
+        return [
+            row.id
+            for row in db.query(Message.id)
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .filter(
+                Message.conversation_id == conversation_id,
+                Conversation.user_id == user_id,
+            )
+        ]
 
 
 def _erase_sources(db, user_id: str, message_ids: set[str]) -> None:
@@ -420,6 +441,15 @@ def exchange_of(user_id: str, conversation_id: str, message_id: str) -> list[dic
 
 def set_forgotten(conversation_id: str, message_ids: list[str], forgotten: bool) -> None:
     with SessionLocal() as db:
+        # Forgotten text must not live on in the summary; text remembered
+        # again was left out of it, so the summary is rebuilt either way
+        _invalidate_summary(db, conversation_id, message_ids)
+
+        if forgotten:
+            # Facts taken only from forgotten messages are deleted. They are
+            # not brought back by "remember again".
+            facts_repo.drop_sources(db, message_ids)
+
         db.query(Message).filter(
             Message.conversation_id == conversation_id,
             Message.id.in_(message_ids),
@@ -716,3 +746,175 @@ def list_messages(
     items.reverse()  # oldest first, the order the chat is read in
 
     return items, next_cursor
+
+
+# ---------- Rolling chat summary ----------
+
+def _summary_marker(db, conversation: Conversation) -> Message | None:
+    if not conversation.summary_until:
+        return None
+
+    return db.get(Message, conversation.summary_until)
+
+
+def _reset_summary(conversation: Conversation) -> None:
+    conversation.summary = None
+    conversation.summary_until = None
+    conversation.summary_version = (conversation.summary_version or 0) + 1
+
+
+def _invalidate_summary(db, conversation_id: str, message_ids: list[str]) -> None:
+    """Drop the summary if any of these messages is inside the part it covers.
+
+    Called in the same session as the delete or forget, before the change,
+    and committed with it. The version always goes up, so a summary being
+    written in the background (which may include these messages) is refused.
+    """
+
+    conversation = db.get(Conversation, conversation_id)
+
+    if conversation is None:
+        return
+
+    marker = _summary_marker(db, conversation)
+
+    if not conversation.summary_until or marker is None or marker.id in message_ids:
+        _reset_summary(conversation)
+        return
+
+    covered = (
+        db.query(Message.id)
+        .filter(
+            Message.conversation_id == conversation_id,
+            Message.id.in_(message_ids),
+            tuple_(Message.created_at, Message.id)
+            <= tuple_(marker.created_at, marker.id),
+        )
+        .first()
+    )
+
+    if covered is not None:
+        _reset_summary(conversation)
+    else:
+        conversation.summary_version = (conversation.summary_version or 0) + 1
+
+
+def _after_summary(db, conversation_id: str, marker: Message | None):
+    """Remembered messages of the chat that the summary does not cover."""
+
+    query = db.query(Message).filter(
+        Message.conversation_id == conversation_id, _REMEMBERED
+    )
+
+    if marker is not None:
+        query = query.filter(
+            tuple_(Message.created_at, Message.id)
+            > tuple_(marker.created_at, marker.id)
+        )
+
+    return query
+
+
+def load_history_with_summary(conversation_id: str) -> tuple[str, list[dict]]:
+    """(summary, history): the summary of the oldest part of the chat ("" when
+    there is none) and the latest messages after it, oldest first, like
+    load_chat_history."""
+
+    with SessionLocal() as db:
+        conversation = db.get(Conversation, conversation_id)
+
+        if conversation is None:
+            return "", []
+
+        marker = _summary_marker(db, conversation)
+        summary = (conversation.summary or "") if marker is not None else ""
+
+        rows = (
+            _after_summary(db, conversation_id, marker)
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(HISTORY_MAX_MESSAGES)
+            .all()
+        )
+
+    return summary, [
+        {"role": row.role, "content": row.content} for row in reversed(rows)
+    ]
+
+
+def summary_state(conversation_id: str) -> dict | None:
+    """What the summarizer needs: the current summary, its version, and every
+    remembered message after it, oldest first. None if the chat is gone."""
+
+    with SessionLocal() as db:
+        conversation = db.get(Conversation, conversation_id)
+
+        if conversation is None:
+            return None
+
+        marker = _summary_marker(db, conversation)
+        rows = (
+            _after_summary(db, conversation_id, marker)
+            .order_by(Message.created_at.asc(), Message.id.asc())
+            .all()
+        )
+
+        return {
+            "summary": (conversation.summary or "") if marker is not None else "",
+            "version": conversation.summary_version or 0,
+            "messages": [
+                {"id": row.id, "role": row.role, "content": row.content}
+                for row in rows
+            ],
+        }
+
+
+def save_summary(
+    conversation_id: str,
+    expected_version: int,
+    summary: str,
+    folded_ids: list[str],
+) -> bool:
+    """Store a new summary that covers up to the last of `folded_ids`.
+
+    Refused (False) when the summary changed since it was read (an edit,
+    forget or another summary bumped the version), or when a folded message
+    was deleted or forgotten in the meantime: that text must not be saved.
+    """
+
+    if not folded_ids:
+        return False
+
+    with SessionLocal() as db:
+        still_there = (
+            db.query(func.count(Message.id))
+            .filter(
+                Message.conversation_id == conversation_id,
+                Message.id.in_(folded_ids),
+                _REMEMBERED,
+            )
+            .scalar()
+        )
+
+        if still_there != len(set(folded_ids)):
+            return False
+
+        # One conditional UPDATE: a forget or edit that commits in between
+        # bumps the version, and then nothing is written
+        written = (
+            db.query(Conversation)
+            .filter(
+                Conversation.id == conversation_id,
+                func.coalesce(Conversation.summary_version, 0) == expected_version,
+            )
+            .update(
+                {
+                    Conversation.summary: summary,
+                    Conversation.summary_until: folded_ids[-1],
+                    Conversation.summary_version: expected_version + 1,
+                },
+                synchronize_session=False,
+            )
+        )
+        db.commit()
+
+    return written == 1

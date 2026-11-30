@@ -1,6 +1,7 @@
 import { API_BASE_URL } from "./config";
 import type {
   DocumentInfo,
+  Fact,
   Memory,
   Page,
   ServerConversation,
@@ -220,4 +221,48 @@ export async function searchMemories(text: string): Promise<Page<Memory>> {
   if (response.status === 401) throw new UnauthorizedError();
   if (!response.ok) throw new Error("HTTP " + response.status);
   return (await response.json()) as Page<Memory>;
+}
+
+// ---------- Facts: what the AI knows about the user ----------
+
+async function sendJson<T>(method: string, path: string, body?: unknown): Promise<T | null> {
+  const response = await fetch(API_BASE_URL + path, {
+    method,
+    credentials: "include",
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+  if (response.status === 401) throw new UnauthorizedError();
+  if (response.status === 404) throw new NotFoundError();
+  if (!response.ok) {
+    let detail = "";
+    try {
+      detail = ((await response.json()) as { detail?: string }).detail ?? "";
+    } catch {
+      // not JSON
+    }
+    throw new Error(typeof detail === "string" && detail ? detail : "HTTP " + response.status);
+  }
+  return response.status === 204 ? null : ((await response.json()) as T);
+}
+
+export async function getFacts(): Promise<Fact[]> {
+  return (await getJson<{ items: Fact[] }>("/api/facts")).items;
+}
+
+export async function createFact(content: string): Promise<Fact> {
+  return (await sendJson<Fact>("POST", "/api/facts", { content }))!;
+}
+
+export async function updateFact(id: string, content: string): Promise<Fact> {
+  return (await sendJson<Fact>("PUT", "/api/facts/" + encodeURIComponent(id), { content }))!;
+}
+
+export async function deleteFact(id: string): Promise<void> {
+  await sendJson("DELETE", "/api/facts/" + encodeURIComponent(id));
+}
+
+export async function deleteAllFacts(): Promise<void> {
+  await sendJson("DELETE", "/api/facts");
 }

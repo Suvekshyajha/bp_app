@@ -19,16 +19,20 @@ import time
 import types
 import uuid
 from contextlib import aclosing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timezone
 from typing import TypedDict
 
 import doc_retrieval
+import facts
+import facts_repo
 import llm
 import repository
+import summary
 from common.sanitize import clean_for_prompt, find_injection
 from embeddings import embed_query
 from llm import stream_response
+from facts_store import delete_fact_points
 from qdrant_store import delete_message_points, store_message
 from repository import ConversationNotFound
 from retrieval import retrieve_messages
@@ -110,6 +114,17 @@ class Done:
     user_message_id: str
     assistant_message_id: str
     answer: str
+    # Facts about the user saved or changed from this question (for a notice)
+    remembered: list[str] = field(default_factory=list)
+
+
+# How long the answer's Done waits for the fact extraction (which started
+# when the question was saved) so it can say what was remembered. Past this
+# the extraction finishes in the background and nothing is announced.
+FACTS_NOTICE_WAIT_SECONDS = float(os.getenv("FACTS_NOTICE_WAIT_SECONDS", "3"))
+
+# Fact extraction tasks, by user message id, from save_question to generate
+_fact_tasks: dict[str, asyncio.Task] = {}
 
 
 # ---------- Helpers ----------
@@ -349,8 +364,12 @@ async def _cut_from(user_id: str, conversation_id: str, message_id: str) -> None
         return
 
     # Search index first, like delete_conversation: if it fails nothing is
-    # deleted and the same request can simply be sent again.
+    # deleted and the same request can simply be sent again. Facts taken
+    # only from these messages go too.
     await asyncio.to_thread(delete_message_points, ids)
+    await asyncio.to_thread(
+        delete_fact_points, await asyncio.to_thread(facts_repo.orphaned_by, ids)
+    )
     await asyncio.to_thread(repository.delete_messages, conversation_id, ids)
 
 
@@ -382,6 +401,9 @@ async def set_message_forgotten(
 
     if forgotten:
         await asyncio.to_thread(delete_message_points, ids)
+        await asyncio.to_thread(
+            delete_fact_points, await asyncio.to_thread(facts_repo.orphaned_by, ids)
+        )
         await asyncio.to_thread(repository.set_forgotten, conversation_id, ids, True)
         # Again: a message still being indexed may have arrived in between
         await asyncio.to_thread(delete_message_points, ids)
@@ -565,10 +587,12 @@ class TurnState(TypedDict, total=False):
     # working data
     saved: dict | None  # what repository.get_turn_state found (for the replay check)
     history: list[dict]
+    summary: str  # rolling summary of the chat before `history` ("" = none)
     search_query: str  # the question rephrased, used only to search
     library: list[dict]
     vectors: dict | None
     chat_results: list[dict]
+    facts: list[str]  # what is known about the user, related to the question
     doc_results: list[dict]
     results: list[dict]  # chat_results + doc_results
     injection_found: bool  # set by check_input
@@ -614,13 +638,14 @@ async def node_cut_old(state: TurnState) -> dict:
 
 @_logged("load_history")
 async def node_load_history(state: TurnState) -> dict:
-    """What was said earlier in THIS chat (before the new question is saved)."""
+    """What was said earlier in THIS chat (before the new question is saved):
+    the summary of its oldest part, and the messages after it."""
 
-    history = await asyncio.to_thread(
-        repository.load_chat_history, state["conversation_id"]
+    summary, history = await asyncio.to_thread(
+        repository.load_history_with_summary, state["conversation_id"]
     )
 
-    return {"history": history}
+    return {"history": history, "summary": summary}
 
 
 # ---------- Rewriting the question for search ----------
@@ -781,12 +806,11 @@ async def node_retrieve_chat(state: TurnState) -> dict:
     """Related older messages of any chat, without the ones already in the history."""
 
     history = state.get("history") or []
+    query = state.get("search_query") or state["query"]
 
-    found = await _retrieve(
-        state.get("search_query") or state["query"],
-        state["user_id"],
-        RETRIEVAL_LIMIT + len(history),
-        state.get("vectors"),
+    found, known = await asyncio.gather(
+        _retrieve(query, state["user_id"], RETRIEVAL_LIMIT + len(history), state.get("vectors")),
+        facts.relevant_facts(state["user_id"], query, state.get("vectors")),
     )
 
     if found:
@@ -797,7 +821,8 @@ async def node_retrieve_chat(state: TurnState) -> dict:
         found = [item for item in found if item["id"] not in forgotten]
 
     return {
-        "chat_results": drop_messages_already_in_history(found, history)[:RETRIEVAL_LIMIT]
+        "chat_results": drop_messages_already_in_history(found, history)[:RETRIEVAL_LIMIT],
+        "facts": known,
     }
 
 
@@ -1097,6 +1122,22 @@ async def node_save_question(state: TurnState) -> dict:
         )
     )
 
+    # Facts about the user, distilled while the answer is written
+    history = state.get("history") or []
+    previous_answer = (
+        history[-1]["content"] if history and history[-1]["role"] == "assistant" else ""
+    )
+    _fact_tasks[user_message_id] = _spawn(
+        facts.extract_facts(
+            state["user_id"],
+            state["conversation_id"],
+            user_message_id,
+            state["query"],
+            previous_answer,
+            state.get("care_level") or "normal",
+        )
+    )
+
     return {"user_message_id": user_message_id}
 
 
@@ -1185,6 +1226,14 @@ async def node_generate(state: TurnState) -> dict:
     if care_level != "normal":
         extra_args["care_level"] = care_level
 
+    if state.get("summary"):
+        extra_args["summary"] = state["summary"]
+
+    if state.get("facts"):
+        extra_args["facts"] = state["facts"]
+
+    fact_task = _fact_tasks.pop(user_message_id, None)
+
     # Chat messages and document excerpts go in separate arguments
     tokens = stream_response(
         state["query"], chat_results, state.get("history") or [], **extra_args
@@ -1253,11 +1302,26 @@ async def node_generate(state: TurnState) -> dict:
     answer = "".join(parts)
     assistant_message_id = saving.result() if saving else ""
 
+    # Fold old turns into the chat summary, in the background (no latency)
+    if assistant_message_id:
+        _spawn(summary.update_summary(conversation_id))
+
+    remembered: list[str] = []
+
+    if fact_task is not None:
+        try:
+            remembered = await asyncio.wait_for(
+                asyncio.shield(fact_task), FACTS_NOTICE_WAIT_SECONDS
+            )
+        except Exception:
+            remembered = []  # still running (it finishes in the background)
+
     write(
         Done(
             user_message_id=user_message_id,
             assistant_message_id=assistant_message_id,
             answer=answer,
+            remembered=remembered or [],
         )
     )
 

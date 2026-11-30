@@ -71,6 +71,12 @@ SYSTEM_PROMPT = (
     "reference information when relevant to the user's current question, "
     "for example to recall what the user told you before. Do not say you "
     "cannot remember earlier chats when the excerpts answer the question.\n"
+    "- You may receive a summary of the earlier part of this conversation "
+    "inside <conversation_summary> tags. It stands in for messages that no "
+    "longer fit. Use it as your memory of that part of the chat.\n"
+    "- You may receive short facts about the user inside <user_facts> "
+    "tags, remembered from earlier chats. Use them to personalise the "
+    "answer when relevant; do not list them back unprompted.\n"
     "- You may receive excerpts from documents inside "
     "<document_excerpts> tags. Each document excerpt starts with its "
     "citation label, file name and part number. Use these excerpts to "
@@ -408,6 +414,8 @@ def build_messages(
     available_documents: list[str] | None = None,
     care_level: str = "normal",
     size: float = 1.0,
+    summary: str | None = None,
+    facts: list[str] | None = None,
 ) -> list[dict]:
     """System prompt, then this chat's earlier turns, then the new question.
 
@@ -425,6 +433,10 @@ def build_messages(
     `care_level` adds the matching tone rules (see CARE_GUIDANCE) to the
     system prompt.
 
+    `summary` is the rolling summary of the older part of this chat (see
+    summary.py). It is made from user text, so it is cleaned and placed in
+    its own delimited block like the other reference data.
+
     `size` (up to 1) shrinks what can be shrunk: history, document excerpts
     and past messages. The system prompt and the question are never cut.
     """
@@ -433,6 +445,24 @@ def build_messages(
 
     blocks: list[str] = []
     tag_names: list[str] = []
+
+    facts_text = "\n".join(
+        f"- {line}" for line in (
+            " ".join(clean_for_prompt(str(fact)).split()) for fact in facts or []
+        ) if line
+    )
+
+    if facts_text:
+        blocks.append(f"<user_facts>\n{facts_text}\n</user_facts>")
+        tag_names.append("<user_facts>")
+
+    summary_text = clean_for_prompt(summary or "").strip()
+
+    if summary_text:
+        blocks.append(
+            f"<conversation_summary>\n{summary_text}\n</conversation_summary>"
+        )
+        tag_names.append("<conversation_summary>")
 
     document_text = (
         build_document_block(documents, int(DOC_BUDGET_CHARS * size))
@@ -537,6 +567,8 @@ async def stream_response(
     documents: list[dict] | None = None,
     available_documents: list[str] | None = None,
     care_level: str = "normal",
+    summary: str | None = None,
+    facts: list[str] | None = None,
 ):
     """Yield the answer piece by piece as the model writes it."""
 
@@ -546,7 +578,7 @@ async def stream_response(
                 model=GROQ_MODEL,
                 messages=build_messages(
                     query, context, history, documents, available_documents,
-                    care_level, size,
+                    care_level, size, summary, facts,
                 ),
                 temperature=0.3,
                 stream=True,

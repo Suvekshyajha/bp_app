@@ -13,11 +13,14 @@ from google.protobuf.timestamp_pb2 import Timestamp
 import chat_pb2
 import chat_pb2_grpc
 
+import facts
+import facts_repo
 import repository
 from crypto import check_configured
 from database import Base, engine, migrate_schema
 from common.database import create_schema
 from embeddings import warm_up
+from facts_store import create_facts_collection, delete_fact_points
 from qdrant_store import create_collection, delete_conversation_points
 from repository import ConversationNotFound, InvalidCursor
 from retrieval import strip_hidden_characters
@@ -311,6 +314,7 @@ class ChatServicer(chat_pb2_grpc.ChatServiceServicer):
                                 user_message_id=event.user_message_id,
                                 assistant_message_id=event.assistant_message_id,
                                 answer=event.answer,
+                                remembered=event.remembered,
                             )
                         )
 
@@ -472,6 +476,16 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
                     request.user_id,
                     request.conversation_id,
                 )
+                # Facts taken only from this chat go with it
+                message_ids = await asyncio.to_thread(
+                    repository.conversation_message_ids,
+                    request.user_id,
+                    request.conversation_id,
+                )
+                await asyncio.to_thread(
+                    delete_fact_points,
+                    await asyncio.to_thread(facts_repo.orphaned_by, message_ids),
+                )
             except Exception:
                 logger.exception("Could not delete the chat from the search index")
                 logger.warning("DeleteConversation refused: %s: %s", grpc.StatusCode.UNAVAILABLE.name, "Could not reach the search index.")  # [log]
@@ -564,6 +578,97 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
 
         return chat_pb2.SetMessageForgottenResponse(message_ids=ids)
 
+    # ---------- Facts ----------
+
+    async def ListFacts(self, request, context):
+        _trace(context)  # [log]
+        if not request.user_id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required")
+
+        items = await asyncio.to_thread(facts_repo.list_facts, request.user_id)
+
+        return chat_pb2.ListFactsResponse(facts=[to_fact(item) for item in items])
+
+    async def CreateFact(self, request, context):
+        _trace(context)  # [log]
+        content = _fact_text(request.content)
+
+        if not request.user_id or not content:
+            await context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT,
+                f"user_id and a fact of 1 to {facts_repo.MAX_FACT_CHARS} characters are required",
+            )
+
+        try:
+            item = await facts.add_user_fact(request.user_id, content)
+        except facts_repo.TooManyFacts:
+            await context.abort(
+                grpc.StatusCode.RESOURCE_EXHAUSTED,
+                f"You can keep at most {facts_repo.MAX_FACTS_PER_USER} facts.",
+            )
+        except Exception:
+            logger.exception("Could not add the fact")
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "Could not save the fact.")
+
+        return chat_pb2.FactResponse(fact=to_fact(item))
+
+    async def UpdateFact(self, request, context):
+        _trace(context)  # [log]
+        content = _fact_text(request.content)
+
+        if not request.user_id or not request.fact_id or not content:
+            await context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT,
+                f"user_id, fact_id and a fact of 1 to {facts_repo.MAX_FACT_CHARS} characters are required",
+            )
+
+        try:
+            item = await facts.edit_user_fact(request.user_id, request.fact_id, content)
+        except facts_repo.FactNotFound:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Fact not found.")
+        except Exception:
+            logger.exception("Could not change the fact")
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "Could not save the fact.")
+
+        return chat_pb2.FactResponse(fact=to_fact(item))
+
+    async def DeleteFacts(self, request, context):
+        _trace(context)  # [log]
+        if not request.user_id or (not request.all and not request.fact_ids):
+            await context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT, "user_id and fact_ids (or all) are required"
+            )
+
+        try:
+            ids = await facts.delete_user_facts(
+                request.user_id, None if request.all else list(request.fact_ids)
+            )
+        except Exception:
+            logger.exception("Could not delete the facts")
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "Could not delete the facts.")
+
+        return chat_pb2.DeleteFactsResponse(fact_ids=ids)
+
+
+def _fact_text(text: str) -> str:
+    """The fact as it will be saved, or "" when it is empty or too long."""
+
+    text = " ".join(strip_hidden_characters(text or "").split())
+
+    return text if 0 < len(text) <= facts_repo.MAX_FACT_CHARS else ""
+
+
+def to_fact(item: dict):
+    return chat_pb2.Fact(
+        id=item["id"],
+        content=item["content"],
+        user_edited=item["user_edited"],
+        created_at=to_timestamp(item["created_at"]),
+        updated_at=to_timestamp(item["updated_at"]),
+        conversation_id=item["conversation_id"],
+        message_id=item["message_id"],
+    )
+
 
 # ---------- Start up ----------
 
@@ -579,6 +684,7 @@ async def serve():
     create_schema(engine, Base.metadata)
     migrate_schema()
     await asyncio.to_thread(create_collection)
+    await asyncio.to_thread(create_facts_collection)
 
     # Load the embedding models now, so the first chat turn is not slow
     await asyncio.to_thread(warm_up)

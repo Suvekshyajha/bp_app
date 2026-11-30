@@ -805,3 +805,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
   .memory-header { margin-inline: -16px; padding-inline: 16px; }
 }
 .login-page .primary-button .icon { color: currentColor; }
+
+/* Facts about the user: the notice under an answer, and the Facts tab */
+.remembered-note { display: inline-block; margin: 8px 0 0; padding: 2px 8px; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); color: var(--text-muted); font-size: 12px; }
+.memory-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border-soft); }
+.memory-tabs button { padding: 8px 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-muted); cursor: pointer; font-size: 13px; font-weight: 650; }
+.memory-tabs button[aria-selected="true"] { border-bottom-color: var(--primary); color: var(--primary); }
+.fact-content { margin: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.fact-edit { display: flex; gap: 8px; }
+.fact-edit input { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid var(--control-border, var(--border)); border-radius: var(--radius-sm); background: var(--surface); color: inherit; font: inherit; }

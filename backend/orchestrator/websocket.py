@@ -146,6 +146,7 @@ async def answer_question(
     results: list[dict] = []
     parts: list[str] = []
     final_answer: str | None = None
+    remembered: list[str] = []  # facts about the user saved from this question
     cancelled = False
 
      # The idempotency key. Only passed when the browser sent one.
@@ -177,6 +178,7 @@ async def answer_question(
 
             elif kind == "done":
                 final_answer = value["answer"]
+                remembered = value.get("remembered") or []
 
     except asyncio.CancelledError:
         if not turn.streaming:
@@ -218,6 +220,7 @@ async def answer_question(
         "conversation_id": conversation_id,
         "results": results,
         "cancelled": cancelled,
+        "remembered": remembered,
     })
 
 

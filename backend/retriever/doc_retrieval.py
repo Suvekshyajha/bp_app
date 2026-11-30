@@ -308,7 +308,8 @@ def _whole_selection(
 
     Same filter as every other read here (user id + document ids + ready), so
     nothing of another user can come back. Chunks are returned in reading
-    order: by document, then by chunk number.
+    order within each document, with the documents interleaved so every one
+    is represented when the prompt budget cuts the list short.
     """
 
     query_filter = build_filter(user_id, document_ids, ready_only=True)
@@ -331,6 +332,22 @@ def _whole_selection(
             (p.payload or {}).get("chunk_index", 0),
         ),
     )
+
+    # Interleave the documents (chunk 0 of each, then chunk 1 of each, ...).
+    # The prompt keeps excerpts in list order until its budget runs out, so
+    # document-by-document order would let the first document fill it alone.
+    by_document: dict[str, list] = {}
+
+    for point in points:
+        by_document.setdefault((point.payload or {}).get("document_id", ""), []).append(point)
+
+    columns = list(by_document.values())
+    points = [
+        column[row]
+        for row in range(max((len(column) for column in columns), default=0))
+        for column in columns
+        if row < len(column)
+    ]
 
     items = []
 

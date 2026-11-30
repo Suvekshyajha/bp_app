@@ -18,6 +18,11 @@ service HistoryService {
     rpc SetMessageForgotten (SetMessageForgottenRequest) returns (SetMessageForgottenResponse);
     // The user's questions from all chats: what the assistant can remember
     rpc ListMemories (ListMemoriesRequest) returns (ListMemoriesResponse);
+    // Long-term facts about the user: list, add, edit, delete
+    rpc ListFacts (ListFactsRequest) returns (ListFactsResponse);
+    rpc CreateFact (CreateFactRequest) returns (FactResponse);
+    rpc UpdateFact (UpdateFactRequest) returns (FactResponse);
+    rpc DeleteFacts (DeleteFactsRequest) returns (DeleteFactsResponse);
 }
 
 enum Role {
@@ -81,6 +86,7 @@ message Done {
     string user_message_id = 1;
     string assistant_message_id = 2;
     string answer = 3;          // the full text that was saved
+    repeated string remembered = 4;   // facts about the user saved from this question
 }
 
 // ---------- History ----------
@@ -163,4 +169,49 @@ message Memory {
 message ListMemoriesResponse {
     repeated Memory memories = 1;
     string next_page_token = 2;
+}
+
+// ---------- Facts ----------
+
+message Fact {
+    string id = 1;
+    string content = 2;
+    bool user_edited = 3;       // written or edited by the user
+    google.protobuf.Timestamp created_at = 4;
+    google.protobuf.Timestamp updated_at = 5;
+    string conversation_id = 6; // where it was first said (empty = written by the user)
+    string message_id = 7;
+}
+
+message ListFactsRequest {
+    string user_id = 1;
+}
+
+message ListFactsResponse {
+    repeated Fact facts = 1;
+}
+
+message CreateFactRequest {
+    string user_id = 1;
+    string content = 2;
+}
+
+message UpdateFactRequest {
+    string user_id = 1;
+    string fact_id = 2;
+    string content = 3;
+}
+
+message FactResponse {
+    Fact fact = 1;
+}
+
+message DeleteFactsRequest {
+    string user_id = 1;
+    repeated string fact_ids = 2;
+    bool all = 3;               // true = every fact of the user (fact_ids ignored)
+}
+
+message DeleteFactsResponse {
+    repeated string fact_ids = 1;
 }

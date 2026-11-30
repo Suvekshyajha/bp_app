@@ -88,7 +88,49 @@ The **retriever** (folder `backend/retriever`, also called the chat service) is 
 
 <img width="1800" height="1490" alt="architecture_diagram_v3_final" src="https://github.com/user-attachments/assets/345e3ba6-96a6-4828-9d96-2a906603cdef" />
 
-
+```text
+                           ┌──────────────────────┐
+                           │       Browser        │
+                           │  React + TypeScript  │
+                           └──────────────────────┘
+                                       │  REST + WebSocket (session cookie)
+                                       ▼
+                  ┌────────────────────────────────────────┐
+                  │              Orchestrator              │
+                  │     login · sessions · rate limit      │
+                  │                                        │
+                  │     ┌────────────────────────────┐     │
+                  │     │ SQLite chat.db             │     │
+                  │     │ users and sessions only    │     │
+                  │     └────────────────────────────┘     │
+                  └────────────────────────────────────────┘
+                                       │  gRPC + service token (optional TLS),
+                                       │  internal network only
+                                       ▼
+      ┌───────────────────────────────────────────────────────────┐
+      │  Retriever  (chat service, folder backend/retriever)      │
+      │  one chat turn · history · search · encryption            │
+      │                                                           │
+      │  ┌─────────────────────────────────────────────────────┐  │
+      │  │ Encryption (crypto.py): the key lives only here     │  │
+      │  └─────────────────────────────────────────────────────┘  │
+      │                                                           │
+      │  ┌───────────────┐  ┌───────────────┐  ┌───────────────┐  │
+      │  │ SQLite        │  │ LLM client    │  │ Search        │  │
+      │  │ chat.db       │  │ llm.py        │  │ embeddings +  │  │
+      │  │ chats and     │  │ streams the   │  │ hybrid        │  │
+      │  │ messages      │  │ answer        │  │ retrieval     │  │
+      │  │ (encrypted)   │  │               │  │               │  │
+      │  └───────────────┘  └───────┬───────┘  └───────┬───────┘  │
+      └─────────────────────────────┬──────────────────┬──────────┘
+                                    │ HTTPS            │ database client
+                                    ▼                  ▼
+                              ┌───────────┐   ┌─────────────────┐
+                              │  Groq LLM │   │      Qdrant     │
+                              │ (AI model)│   │  vectors + text │
+                              └───────────┘   │ (text encrypted)│
+                                              └─────────────────┘
+```
 
 ### Documents and the ingestion service
 
@@ -791,8 +833,7 @@ npx vitest run src/api.test.ts        # one frontend file
 
 ### Checking reply quality and search tuning
 
-Two scripts in `backend
-etriever` use the real AI services (your keys and quota) with invented messages only. They are not part of the tests.
+Two scripts in `backend/retriever` use the real AI services (your keys and quota) with invented messages only. They are not part of the tests.
 
 ```powershell
 python evaluate_replies.py --care-only   # does each sample get the right care level?
@@ -898,6 +939,8 @@ Some modules read a secret when they are imported (for example the Groq key, or 
 
 ## Known limitations
 
+- **Deleting a chat only hides it in this browser.** There is no delete endpoint yet, so the chat (and its memory) stays on the server and shows up again in other browsers.
+
 - **Long documents are searched, not read whole.** A document with more than 4 parts only gives the AI its best matching parts, so a request like "summarize the whole document" only sees those. Shorter documents are given in full.
 
 - **The job queue is a database table** and the worker is a single process. For several workers, move claiming to Redis or a proper queue.
@@ -954,4 +997,3 @@ doc ingestion feature:
 doc attachment:
 
 <img width="1783" height="849" alt="image" src="https://github.com/user-attachments/assets/25672914-1c16-4fbc-af99-485d45ddfa52" />
-
