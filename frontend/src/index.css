@@ -245,6 +245,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .markdown-content th, .markdown-content td { padding: 8px 11px; border: 1px solid var(--border-soft); text-align: left; }
 .markdown-content th { background: var(--lavender-soft); font-weight: 650; }
 
+.forgotten-note { margin: 8px 0 0; font-size: 11px; font-style: italic; opacity: 0.8; }
 .message-meta { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; color: var(--text-muted); font-size: 10.5px; }
 .message-bubble--user .message-meta { color: #dedbff; }
 .failed-label { color: var(--error-ink); font-weight: 700; }

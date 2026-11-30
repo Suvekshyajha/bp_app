@@ -30,6 +30,7 @@ function fromServer(item: ServerMessage): ChatMessage {
     status: item.role === "user" ? "sent" : undefined,
     // Without this the Sources panel would be empty after every reload
     context: item.results?.length ? item.results : undefined,
+    forgotten: item.forgotten || undefined,
   };
 }
 

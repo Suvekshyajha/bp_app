@@ -160,3 +160,30 @@ export async function deleteDocument(id: string): Promise<void> {
 
   if (!response.ok) throw await documentError(response);
 }
+
+// Makes the AI forget a question and its answer, or remember them again.
+// They stay in the chat either way.
+export async function setMessageForgotten(
+  conversationId: string,
+  messageId: string,
+  forgotten: boolean,
+): Promise<void> {
+  const response = await fetch(
+    API_BASE_URL +
+      "/api/conversations/" +
+      encodeURIComponent(conversationId) +
+      "/messages/" +
+      encodeURIComponent(messageId) +
+      "/forgotten",
+    {
+      method: "PUT",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ forgotten }),
+    },
+  );
+
+  if (response.status === 401) throw new UnauthorizedError();
+  if (response.status === 404) throw new NotFoundError();
+  if (!response.ok) throw new Error("HTTP " + response.status);
+}

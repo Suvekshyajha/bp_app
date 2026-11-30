@@ -31,6 +31,7 @@ export interface ChatMessage {
   status?: MessageStatus;
   context?: RetrievedMessage[];
   error?: string;
+  forgotten?: boolean; // the AI no longer uses it; still shown here
 }
 
 export interface Conversation {
@@ -63,6 +64,7 @@ export interface ServerMessage {
   // The sources an answer was written with (document parts and older
   // messages). Saved with the answer, so they come back with the history.
   results?: RetrievedMessage[];
+  forgotten?: boolean;
 }
 
 export interface ChatRequest {

@@ -8,6 +8,7 @@ import re
 
 import grpc
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel
 
 import chat_client
 from auth import get_current_user
@@ -100,3 +101,37 @@ async def delete_conversation(
         raise to_http_error(error)
 
     return Response(status_code=204)
+
+
+class ForgottenRequest(BaseModel):
+    forgotten: bool  # false = remember it again
+
+
+@router.put("/conversations/{conversation_id}/messages/{message_id}/forgotten")
+async def set_message_forgotten(
+    conversation_id: str,
+    message_id: str,
+    data: ForgottenRequest,
+    user: User = Depends(get_current_user),
+):
+    """Make the assistant forget a question and its answer, or remember them
+    again. They stay in the chat either way.
+
+    404 if there is no such question in one of the user's chats.
+    """
+
+    logger.info("Set forgotten=%s: user=%s conversation=%s", data.forgotten, user.id, conversation_id)  # [log]
+    if not CONVERSATION_ID_PATTERN.match(conversation_id) or not CONVERSATION_ID_PATTERN.match(message_id):
+        raise HTTPException(status_code=404, detail="Message not found.")
+
+    try:
+        ids = await chat_client.set_message_forgotten(
+            user.id, conversation_id, message_id, data.forgotten
+        )
+    except ChatServiceError as error:
+        if error.code == grpc.StatusCode.NOT_FOUND:
+            raise HTTPException(status_code=404, detail="Message not found.")
+
+        raise to_http_error(error)
+
+    return {"message_ids": ids}

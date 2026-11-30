@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Identity } from "../types";
-import { getHealth } from "../api";
+import { UnauthorizedError, getHealth, setMessageForgotten } from "../api";
+import { isForgetCommand } from "../services/forgetCommand";
 import { RateLimitError, useChatSocket } from "../hooks/useChatSocket";
 import { useConversations } from "../hooks/useConversations";
 import { useChatMessages } from "../hooks/useChatMessages";
-import { useDocuments } from "../hooks/useDocuments";
+import { useDocuments, type Notice } from "../hooks/useDocuments";
 import { Sidebar } from "../components/Sidebar";
 import { ConnectionStatus } from "../components/ConnectionStatus";
 import { ErrorBanner } from "../components/ErrorBanner";
@@ -317,12 +318,108 @@ export function ChatPage({
     ],
   );
 
+  // Messages about forgetting. Negative ids never clash with document notices.
+  const [memoryNotices, setMemoryNotices] = useState<Notice[]>([]);
+  const memoryNoticeId = useRef(0);
+
+  const showMemoryNotice = useCallback((kind: Notice["kind"], message: string) => {
+    memoryNoticeId.current -= 1;
+    const id = memoryNoticeId.current;
+
+    setMemoryNotices((current) => [...current, { id, kind, message }]);
+  }, []);
+
+  const dismissNotice = useCallback(
+    (id: number) => {
+      if (id < 0) {
+        setMemoryNotices((current) => current.filter((item) => item.id !== id));
+      } else {
+        dismissDocumentNotice(id);
+      }
+    },
+    [dismissDocumentNotice],
+  );
+
+  // Forget a question and its answer, or remember them again.
+  // Returns false if the user said no or it can not be done now.
+  const handleForget = useCallback(
+    (messageId: string, forgotten: boolean): boolean => {
+      const conversationId = selectedId;
+      const index = messages.findIndex((message) => message.id === messageId);
+
+      if (index === -1 || sendingRef.current.has(conversationId)) return false;
+
+      if (
+        forgotten &&
+        !window.confirm(
+          "Forget this message and its reply?\n\n" +
+            "The AI will no longer use them in this chat or any other chat. " +
+            "They stay visible here, and you can undo this with Remember.\n\n" +
+            "Other replies that already repeated this information are not changed.",
+        )
+      ) {
+        return false;
+      }
+
+      const reply = messages[index + 1];
+      const ids = reply?.role === "assistant" ? [messageId, reply.id] : [messageId];
+
+      setMessageForgotten(conversationId, messageId, forgotten)
+        .then(() => {
+          ids.forEach((id) =>
+            updateMessage(conversationId, id, (message) => ({ ...message, forgotten })),
+          );
+          showMemoryNotice(
+            "success",
+            forgotten
+              ? "Forgotten. The AI will no longer use that message or its reply."
+              : "The AI can use that message and its reply again.",
+          );
+        })
+        .catch((error: unknown) => {
+          if (error instanceof UnauthorizedError) {
+            onLogout();
+            return;
+          }
+
+          showMemoryNotice(
+            "error",
+            "Could not change what the AI remembers. Nothing was changed on screen; please try again.",
+          );
+        });
+
+      return true;
+    },
+    [messages, onLogout, selectedId, showMemoryNotice, updateMessage],
+  );
+
   // Send a brand-new message.
   const handleSend = useCallback(
     (rawText?: string) => {
       const query = (rawText ?? draft).trim().slice(0, 4000);
 
       if (!query || sendingRef.current.has(selectedId) || !selectedId) {
+        return;
+      }
+
+      // "forget this" is not sent to the AI: it forgets the last question
+      if (historyStatus === "ready" && isForgetCommand(query)) {
+        const target = [...messages]
+          .reverse()
+          .find(
+            (message) =>
+              message.role === "user" &&
+              !message.forgotten &&
+              message.status !== "failed",
+          );
+
+        if (!target) {
+          showMemoryNotice("info", "There is no earlier message in this chat to forget.");
+          setDraft("");
+        } else if (handleForget(target.id, true)) {
+          setDraft("");
+        }
+
         return;
       }
 
@@ -353,9 +450,12 @@ export function ChatPage({
       addMessage,
       cooldownSeconds,
       draft,
+      handleForget,
       historyStatus,
+      messages,
       selectedId,
       sendExistingMessage,
+      showMemoryNotice,
       touchConversation,
     ],
   );
@@ -713,7 +813,10 @@ export function ChatPage({
           </ErrorBanner>
         )}
 
-        <Toasts notices={documentNotices} onDismiss={dismissDocumentNotice} />
+        <Toasts
+          notices={[...documentNotices, ...memoryNotices]}
+          onDismiss={dismissNotice}
+        />
 
         <MessageList
           key={selectedId}
@@ -727,6 +830,7 @@ export function ChatPage({
           onRetry={handleRetry}
           onEdit={handleEdit}
           onRegenerate={handleRegenerate}
+          onForget={handleForget}
           actionsDisabled={isSending || cooldownSeconds > 0}
           onPrompt={(prompt) => {
             setDraft(prompt);

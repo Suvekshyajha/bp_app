@@ -20,6 +20,7 @@ import types
 import uuid
 from contextlib import aclosing
 from dataclasses import dataclass
+from datetime import timezone
 from typing import TypedDict
 
 import doc_retrieval
@@ -158,6 +159,9 @@ async def _index(
             if not await asyncio.to_thread(
                 repository.conversation_exists, conversation_id
             ):
+                return
+
+            if await asyncio.to_thread(repository.forgotten_ids, [message_id]):
                 return
 
             await asyncio.to_thread(
@@ -348,6 +352,61 @@ async def _cut_from(user_id: str, conversation_id: str, message_id: str) -> None
     # deleted and the same request can simply be sent again.
     await asyncio.to_thread(delete_message_points, ids)
     await asyncio.to_thread(repository.delete_messages, conversation_id, ids)
+
+
+class MessageNotFound(Exception):
+    """There is no such question in the chat (for example it was never saved)."""
+
+
+async def set_message_forgotten(
+    user_id: str,
+    conversation_id: str,
+    message_id: str,
+    forgotten: bool,
+) -> list[str]:
+    """Forget a question and its answer, or remember them again. Returns the ids.
+
+    Forgotten messages leave the search index and are no longer used as history
+    or sources. They stay in the chat. Safe to run twice. If the search index
+    fails, nothing changes and the same request can be sent again.
+    """
+
+    messages = await asyncio.to_thread(
+        repository.exchange_of, user_id, conversation_id, message_id
+    )
+
+    if not messages:
+        raise MessageNotFound(message_id)
+
+    ids = [message["id"] for message in messages]
+
+    if forgotten:
+        await asyncio.to_thread(delete_message_points, ids)
+        await asyncio.to_thread(repository.set_forgotten, conversation_id, ids, True)
+        # Again: a message still being indexed may have arrived in between
+        await asyncio.to_thread(delete_message_points, ids)
+        return ids
+
+    # Index first: until the flag is cleared these results are filtered out
+    for message in messages:
+        written = message["created_at"]
+
+        async with _jobs:
+            await asyncio.to_thread(
+                store_message,
+                user_id=user_id,
+                conversation_id=conversation_id,
+                role=message["role"],
+                content=message["content"],
+                message_id=message["id"],
+                timestamp=(
+                    written if written.tzinfo else written.replace(tzinfo=timezone.utc)
+                ),
+            )
+
+    await asyncio.to_thread(repository.set_forgotten, conversation_id, ids, False)
+
+    return ids
 
 
 class TurnInProgress(Exception):
@@ -706,6 +765,13 @@ async def node_retrieve_chat(state: TurnState) -> dict:
         RETRIEVAL_LIMIT + len(history),
         state.get("vectors"),
     )
+
+    if found:
+        # The index should not hold forgotten messages; checked again in case
+        forgotten = await asyncio.to_thread(
+            repository.forgotten_ids, [item["id"] for item in found]
+        )
+        found = [item for item in found if item["id"] not in forgotten]
 
     return {
         "chat_results": drop_messages_already_in_history(found, history)[:RETRIEVAL_LIMIT]

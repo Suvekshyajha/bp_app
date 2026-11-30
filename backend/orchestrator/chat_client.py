@@ -290,6 +290,7 @@ async def list_messages(
                 # The related past messages the answer was written with,
                 # in the same shape the live "done" message uses
                 "results": [_result_for_frontend(m) for m in message.context],
+                "forgotten": message.forgotten,
             }
             for message in response.messages
         ],
@@ -314,6 +315,34 @@ async def delete_conversation(user_id: str, conversation_id: str) -> None:
         )
     except grpc.aio.AioRpcError as error:
         raise ChatServiceError(error.code(), error.details() or "") from error
+
+
+async def set_message_forgotten(
+    user_id: str,
+    conversation_id: str,
+    message_id: str,
+    forgotten: bool,
+) -> list[str]:
+    """Forget a question and its answer, or remember them again. Raises
+    ChatServiceError (NOT_FOUND if there is no such question for this user)."""
+
+    _, history_stub = _stubs()
+
+    try:
+        response = await history_stub.SetMessageForgotten(
+            chat_pb2.SetMessageForgottenRequest(
+                user_id=user_id,
+                conversation_id=conversation_id,
+                message_id=message_id,
+                forgotten=forgotten,
+            ),
+            timeout=HISTORY_TIMEOUT_SECONDS,
+            metadata=_metadata(),
+        )
+    except grpc.aio.AioRpcError as error:
+        raise ChatServiceError(error.code(), error.details() or "") from error
+
+    return list(response.message_ids)
 
 
 async def close() -> None:
