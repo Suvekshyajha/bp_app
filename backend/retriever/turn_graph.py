@@ -19,21 +19,21 @@ nodes; `sys.modules["turn"]` can point somewhere else by then).
     cut_old -> load_history -> rewrite_question -> plan_search
                                                         |
                                     +-------------------+-------------------+
-                                    v                                       v
-                              retrieve_chat                           retrieve_docs
+                                    v                   v                   v
+                              retrieve_chat       retrieve_docs        assess_care
                                     +-------------------+-------------------+
                                                         v
                               emit_context -> save_question -> generate -> END
 
-The two searches run at the same time (they write different state keys, so
-no reducer is needed) and emit_context waits for both.
+The two searches and assess_care run at the same time (they write different
+state keys, so no reducer is needed) and emit_context waits for all three.
 """
 
 from langgraph.graph import END, START, StateGraph
 
-# The "fresh" path, in order. The two searches in the middle run in parallel.
+# The "fresh" path, in order. The steps in PARALLEL run at the same time.
 BEFORE_SEARCH = ["cut_old", "load_history", "rewrite_question", "plan_search"]
-SEARCHES = ["retrieve_chat", "retrieve_docs"]
+PARALLEL = ["retrieve_chat", "retrieve_docs", "assess_care"]
 AFTER_SEARCH = ["emit_context", "save_question", "generate"]
 
 
@@ -60,6 +60,7 @@ def build(turn=None):
     g.add_node("plan_search", turn.node_plan_search)
     g.add_node("retrieve_chat", turn.node_retrieve_chat)
     g.add_node("retrieve_docs", turn.node_retrieve_docs)
+    g.add_node("assess_care", turn.node_assess_care)
     g.add_node("emit_context", turn.node_emit_context)
     g.add_node("save_question", turn.node_save_question)
     g.add_node("generate", turn.node_generate)
@@ -82,13 +83,13 @@ def build(turn=None):
     for first, second in zip(BEFORE_SEARCH, BEFORE_SEARCH[1:]):
         g.add_edge(first, second)
 
-    # Fan out: both searches start as soon as plan_search is done...
-    for search in SEARCHES:
-        g.add_edge(BEFORE_SEARCH[-1], search)
+    # Fan out: the parallel steps start as soon as plan_search is done...
+    for step in PARALLEL:
+        g.add_edge(BEFORE_SEARCH[-1], step)
 
-    # ...and emit_context starts only when BOTH have finished (a list of
+    # ...and emit_context starts only when ALL have finished (a list of
     # sources means "wait for all of them").
-    g.add_edge(SEARCHES, AFTER_SEARCH[0])
+    g.add_edge(PARALLEL, AFTER_SEARCH[0])
 
     for first, second in zip(AFTER_SEARCH, AFTER_SEARCH[1:]):
         g.add_edge(first, second)
