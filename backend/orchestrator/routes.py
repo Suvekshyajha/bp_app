@@ -5,6 +5,7 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
 from database import get_db
+from rate_limit import client_ip, login_ip_limiter, signup_ip_limiter, too_many
 from models import User
 from auth import (
     SESSION_COOKIE_NAME,
@@ -50,9 +51,16 @@ def health_check():
 @router.post("/signup")
 def signup(
     data: SignupRequest,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db),
 ):
+    # Stops one address from creating accounts in bulk
+    allowed, retry_after = signup_ip_limiter.allow(client_ip(request))
+
+    if not allowed:
+        logger.warning("Sign-up rate limit reached")  # [log]
+        raise too_many(retry_after, "sign-ups from your network")
 
     email = str(data.email).lower()
 
@@ -89,9 +97,17 @@ def signup(
 @router.post("/login")
 def login(
     data: LoginRequest,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db),
 ):
+    # Stops one address from guessing passwords quickly. Every attempt
+    # counts, so trying many accounts from one address is slowed down too.
+    allowed, retry_after = login_ip_limiter.allow(client_ip(request))
+
+    if not allowed:
+        logger.warning("Login rate limit reached (address)")  # [log]
+        raise too_many(retry_after, "login attempts")
 
     email = str(data.email).lower()
 

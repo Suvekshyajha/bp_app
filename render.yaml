@@ -38,6 +38,10 @@ services:
         value: "true"
       - key: COOKIE_SAMESITE
         value: none
+      # Render puts Cloudflare in front of every *.onrender.com service, so
+      # CF-Connecting-IP is the real visitor address (used by rate limits)
+      - key: TRUST_CLOUDFLARE
+        value: "true"
       - key: GROQ_MODEL
         value: openai/gpt-oss-120b
       # Splitting by meaning makes one embedding per sentence; keep it to

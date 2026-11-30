@@ -1,3 +1,5 @@
+import ipaddress
+import math
 import os
 import threading
 import time
@@ -115,3 +117,62 @@ doc_upload_limiter = SlidingWindowRateLimiter(
 
 # Memory searches (each one calls the embedding API): per user, per minute
 memory_search_limiter = SlidingWindowRateLimiter(max_events=15, window_seconds=60)
+
+
+# ---------- The visitor's IP address ----------
+
+# Set to true ONLY where Cloudflare is in front of the service and the
+# service cannot be reached without it (Render: every *.onrender.com service).
+# Cloudflare then sets CF-Connecting-IP to the real visitor address and
+# overwrites any value the visitor sent. Anywhere else the header could be
+# faked, so it is ignored and the address of the connection is used.
+TRUST_CLOUDFLARE = os.getenv("TRUST_CLOUDFLARE", "false").lower() in ("1", "true", "yes")
+
+
+def client_ip(request) -> str:
+    """The visitor's IP address, for rate limits. `request` is a Starlette
+    Request or WebSocket. X-Forwarded-For is never trusted: a visitor can
+    put any address in it."""
+
+    if TRUST_CLOUDFLARE:
+        header = (request.headers.get("cf-connecting-ip") or "").strip()
+
+        try:
+            return str(ipaddress.ip_address(header))
+        except ValueError:
+            pass  # missing or not an address: fall back to the connection
+
+    return request.client.host if request.client else "unknown"
+
+
+# Login attempts: per IP address, counting every attempt
+LOGIN_IP_LIMIT = int(os.getenv("LOGIN_IP_LIMIT", "10"))
+LOGIN_IP_WINDOW_SECONDS = float(os.getenv("LOGIN_IP_WINDOW_SECONDS", "900"))
+
+login_ip_limiter = SlidingWindowRateLimiter(
+    max_events=LOGIN_IP_LIMIT,
+    window_seconds=LOGIN_IP_WINDOW_SECONDS,
+)
+
+# New accounts: per IP address
+SIGNUP_IP_LIMIT = int(os.getenv("SIGNUP_IP_LIMIT", "5"))
+SIGNUP_IP_WINDOW_SECONDS = float(os.getenv("SIGNUP_IP_WINDOW_SECONDS", "3600"))
+
+signup_ip_limiter = SlidingWindowRateLimiter(
+    max_events=SIGNUP_IP_LIMIT,
+    window_seconds=SIGNUP_IP_WINDOW_SECONDS,
+)
+
+
+def too_many(retry_after: float, what: str):
+    """The 429 the frontend shows, with Retry-After in whole seconds."""
+
+    from fastapi import HTTPException
+
+    wait = max(1, math.ceil(retry_after))
+
+    return HTTPException(
+        status_code=429,
+        detail=f"Too many {what}. Please wait {wait} seconds and try again.",
+        headers={"Retry-After": str(wait)},
+    )
