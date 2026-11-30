@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Identity } from "../types";
+import type { FactProposal, Identity } from "../types";
 import {
   UnauthorizedError,
   deleteChat,
@@ -71,7 +71,30 @@ export function ChatPage({
     setExchangeForgotten,
   } = useChatMessages(selectedId, selectedIsLocal, onLogout);
 
-  const { status, send, cancel } = useChatSocket(onLogout);
+  // Facts proposed after an answer: shown on that answer until decided
+  const handleFactsProposed = useCallback(
+    (conversationId: string, proposal: FactProposal) => {
+      updateMessage(conversationId, proposal.assistant_message_id, (message) => ({
+        ...message,
+        proposal,
+      }));
+    },
+    [updateMessage],
+  );
+
+  const { status, send, cancel } = useChatSocket(onLogout, handleFactsProposed);
+
+  // The user decided: the card goes, and what was kept is noted on the answer
+  const handleProposalResolved = useCallback(
+    (messageId: string, remembered: string[]) => {
+      updateMessage(selectedId, messageId, (message) => ({
+        ...message,
+        proposal: undefined,
+        remembered: remembered.length > 0 ? remembered : undefined,
+      }));
+    },
+    [selectedId, updateMessage],
+  );
 
   const {
     documents,
@@ -284,20 +307,20 @@ export function ChatPage({
 
         if (started) {
           // Finish the assistant bubble we were streaming into.
+          // Take the server's id, so a facts proposal can find this answer
           updateMessage(conversationId, assistantId, (message) => ({
             ...message,
+            id: response.assistant_message_id || message.id,
             content: response.answer,
             context: response.results,
-            remembered: response.remembered,
           }));
         } else if (response.answer) {
           addMessage(conversationId, {
-            id: assistantId,
+            id: response.assistant_message_id || assistantId,
             role: "assistant",
             content: response.answer,
             createdAt: new Date().toISOString(),
             context: response.results,
-            remembered: response.remembered,
           });
         }
       } catch (error) {
@@ -904,6 +927,8 @@ export function ChatPage({
           onEdit={handleEdit}
           onRegenerate={handleRegenerate}
           onForget={handleForget}
+          onProposalResolved={handleProposalResolved}
+          onAuthError={onLogout}
           actionsDisabled={isSending || cooldownSeconds > 0}
           onPrompt={(prompt) => {
             setDraft(prompt);

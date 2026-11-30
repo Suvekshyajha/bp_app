@@ -114,17 +114,21 @@ class Done:
     user_message_id: str
     assistant_message_id: str
     answer: str
-    # Facts about the user saved or changed from this question (for a notice)
-    remembered: list[str] = field(default_factory=list)
 
 
-# How long the answer's Done waits for the fact extraction (which started
-# when the question was saved) so it can say what was remembered. Past this
-# the extraction finishes in the background and nothing is announced.
-FACTS_NOTICE_WAIT_SECONDS = float(os.getenv("FACTS_NOTICE_WAIT_SECONDS", "3"))
+@dataclass
+class FactsProposed:
+    """Sent after Done when the question suggests facts about the user. The
+    turn's graph is then paused until the user decides (resolve_facts)."""
 
-# Fact extraction tasks, by user message id, from save_question to generate
-_fact_tasks: dict[str, asyncio.Task] = {}
+    thread_id: str
+    user_message_id: str
+    assistant_message_id: str
+    items: list[dict] = field(default_factory=list)  # [{"index", "op", "text", "previous"}]
+
+
+class ProposalNotFound(Exception):
+    """No waiting proposal with this id for this user (or already decided)."""
 
 
 # ---------- Helpers ----------
@@ -595,6 +599,10 @@ class TurnState(TypedDict, total=False):
     facts: list[str]  # what is known about the user, related to the question
     doc_results: list[dict]
     results: list[dict]  # chat_results + doc_results
+    thread_id: str  # this run's checkpointer thread (graph_store)
+    fact_changes: list[dict]  # facts proposed from the question, not saved yet
+    fact_decisions: list[dict]  # the user's answer to the proposal
+    remembered: list[str]  # the facts saved after approval
     injection_found: bool  # set by check_input
     care_level: str  # set by assess_care, one of CARE_LEVELS
     # outputs
@@ -1151,22 +1159,6 @@ async def node_save_question(state: TurnState) -> dict:
         )
     )
 
-    # Facts about the user, distilled while the answer is written
-    history = state.get("history") or []
-    previous_answer = (
-        history[-1]["content"] if history and history[-1]["role"] == "assistant" else ""
-    )
-    _fact_tasks[user_message_id] = _spawn(
-        facts.extract_facts(
-            state["user_id"],
-            state["conversation_id"],
-            user_message_id,
-            state["query"],
-            previous_answer,
-            state.get("care_level") or "normal",
-        )
-    )
-
     return {"user_message_id": user_message_id}
 
 
@@ -1261,7 +1253,6 @@ async def node_generate(state: TurnState) -> dict:
     if state.get("facts"):
         extra_args["facts"] = state["facts"]
 
-    fact_task = _fact_tasks.pop(user_message_id, None)
 
     # Chat messages and document excerpts go in separate arguments
     tokens = stream_response(
@@ -1335,26 +1326,184 @@ async def node_generate(state: TurnState) -> dict:
     if assistant_message_id:
         _spawn(summary.update_summary(conversation_id))
 
-    remembered: list[str] = []
-
-    if fact_task is not None:
-        try:
-            remembered = await asyncio.wait_for(
-                asyncio.shield(fact_task), FACTS_NOTICE_WAIT_SECONDS
-            )
-        except Exception:
-            remembered = []  # still running (it finishes in the background)
-
     write(
         Done(
             user_message_id=user_message_id,
             assistant_message_id=assistant_message_id,
             answer=answer,
-            remembered=remembered or [],
         )
     )
 
     return {"answer": answer, "assistant_message_id": assistant_message_id}
+
+
+# ---------- Facts about the user, approved by the user ----------
+#
+# generate -> propose_facts --none--> END
+#                  |some
+#                  v
+#            approve_facts (interrupt: the graph pauses here)
+#                  |  resumed by resolve_facts with the user's decision
+#                  v
+#             save_facts -> END
+
+# Big working data the paused graph does not need. Cleared before the pause,
+# so the saved state holds as little text as possible.
+_CLEARED_BEFORE_PAUSE = {
+    "history": [],
+    "summary": "",
+    "chat_results": [],
+    "doc_results": [],
+    "results": [],
+    "facts": [],
+    "library": [],
+    "vectors": None,
+    "answer": "",
+    "saved": None,
+}
+
+
+@_logged("propose_facts")
+async def node_propose_facts(state: TurnState) -> dict:
+    """Ask which facts this question suggests (nothing is saved here). If
+    there are some, tell the browser and clear the working data."""
+
+    # No saved answer (the model failed): nothing to remember from it
+    if not state.get("assistant_message_id"):
+        return {"fact_changes": []}
+
+    history = state.get("history") or []
+    previous_answer = (
+        history[-1]["content"] if history and history[-1]["role"] == "assistant" else ""
+    )
+
+    changes = await facts.propose_facts(
+        state["user_id"],
+        state["query"],
+        previous_answer,
+        state.get("care_level") or "normal",
+    )
+
+    if not changes:
+        return {"fact_changes": []}
+
+    items = [
+        {
+            "index": index,
+            "op": change["op"],
+            "text": change.get("text", ""),
+            "previous": change.get("previous", ""),
+        }
+        for index, change in enumerate(changes)
+    ]
+
+    await asyncio.to_thread(
+        facts_repo.save_proposal,
+        state["thread_id"],
+        state["user_id"],
+        state["conversation_id"],
+        state["user_message_id"],
+        items,
+    )
+
+    _writer()(
+        FactsProposed(
+            thread_id=state["thread_id"],
+            user_message_id=state["user_message_id"],
+            assistant_message_id=state["assistant_message_id"],
+            items=items,
+        )
+    )
+
+    return {**_CLEARED_BEFORE_PAUSE, "fact_changes": changes}
+
+
+def route_after_propose(state: TurnState) -> str:
+    return "approve" if state.get("fact_changes") else "end"
+
+
+@_logged("approve_facts")
+async def node_approve_facts(state: TurnState) -> dict:
+    """Pause until the user decides. Resumed with a list of
+    {"index", "approve", "text"?} (resolve_facts)."""
+
+    from langgraph.types import interrupt
+
+    decisions = interrupt({"thread_id": state["thread_id"]})
+
+    return {"fact_decisions": decisions if isinstance(decisions, list) else []}
+
+
+@_logged("save_facts")
+async def node_save_facts(state: TurnState) -> dict:
+    """Save only what the user approved, with their wording."""
+
+    changes = state.get("fact_changes") or []
+    approved = []
+
+    for decision in state.get("fact_decisions") or []:
+        index = decision.get("index")
+
+        if not decision.get("approve") or not isinstance(index, int):
+            continue
+
+        if not 0 <= index < len(changes):
+            continue
+
+        change = dict(changes[index])
+        text = " ".join(str(decision.get("text") or "").split())
+
+        if text and change["op"] != "confirm":
+            change["text"] = text[: facts_repo.MAX_FACT_CHARS]
+
+        approved.append(change)
+
+    remembered = await facts.save_approved_facts(
+        state["user_id"],
+        state["conversation_id"],
+        state["user_message_id"],
+        approved,
+    )
+
+    return {"remembered": remembered, "fact_changes": [], "fact_decisions": []}
+
+
+async def resolve_facts(user_id: str, thread_id: str, decisions: list[dict]) -> list[str]:
+    """Resume a turn paused at approve_facts with the user's decision.
+    Returns the texts of the facts that were saved.
+
+    The proposal is claimed (deleted) first, so it can be decided only once.
+    Raises ProposalNotFound if there is no such proposal for this user.
+    """
+
+    from langgraph.types import Command
+
+    from graph_store import saver
+    from turn_graph import get_graph
+
+    proposal = await asyncio.to_thread(facts_repo.claim_proposal, user_id, thread_id)
+
+    if proposal is None:
+        raise ProposalNotFound(thread_id)
+
+    if not await asyncio.to_thread(saver.restore, thread_id):
+        raise ProposalNotFound(thread_id)  # its question was deleted meanwhile
+
+    config = {"configurable": {"thread_id": thread_id}}
+
+    try:
+        result = await get_graph(_graph_nodes()).ainvoke(
+            Command(resume=decisions), config, durability="exit"
+        )
+    except Exception:
+        # Let the user try again: the thread goes back to SQL, the proposal too
+        await asyncio.to_thread(saver.persist, thread_id)
+        await asyncio.to_thread(facts_repo.put_back_proposal, proposal, user_id)
+        raise
+
+    await asyncio.to_thread(saver.forget, thread_id)
+
+    return list((result or {}).get("remembered") or [])
 
 
 def _graph_nodes() -> types.SimpleNamespace:
@@ -1370,6 +1519,7 @@ def _graph_nodes() -> types.SimpleNamespace:
         TurnState=names["TurnState"],
         route_after_check=names["route_after_check"],
         route_after_input=names["route_after_input"],
+        route_after_propose=names["route_after_propose"],
         **{name: fn for name, fn in names.items() if name.startswith("node_")},
     )
 
@@ -1427,6 +1577,13 @@ async def run_turn(
         # Imported here, not at the top: turn_graph imports this module
         from turn_graph import get_graph
 
+        from graph_store import saver
+
+        # A new thread for every run, so nothing carries over between runs
+        thread_id = str(uuid.uuid4())
+        config = {"configurable": {"thread_id": thread_id}}
+        graph = get_graph(_graph_nodes())
+
         state = {
             "user_id": user_id,
             "conversation_id": conversation_id,
@@ -1434,14 +1591,36 @@ async def run_turn(
             "user_message_id": user_message_id,
             "regenerate": regenerate,
             "document_ids": document_ids,
+            "thread_id": thread_id,
         }
 
-        async with aclosing(
-            get_graph(_graph_nodes()).astream(state, stream_mode="custom")
-        ) as events:
-            async for event in events:
-                yield event
+        try:
+            # durability="exit": the checkpointer is written once, when the
+            # run ends or pauses, never per node or per token
+            async with aclosing(
+                graph.astream(state, config, stream_mode="custom", durability="exit")
+            ) as events:
+                async for event in events:
+                    yield event
+
+        finally:
+            await asyncio.shield(_keep_if_paused(graph, saver, config, thread_id))
 
     finally:
         if key:
             _release(key)
+
+
+async def _keep_if_paused(graph, saver, config: dict, thread_id: str) -> None:
+    """After a run: keep its thread if it paused for approval, else delete it."""
+
+    try:
+        snapshot = await graph.aget_state(config)
+        paused = bool(snapshot.next)
+    except Exception:
+        paused = False
+
+    if paused:
+        await asyncio.to_thread(saver.persist, thread_id)
+    else:
+        await asyncio.to_thread(saver.forget, thread_id)

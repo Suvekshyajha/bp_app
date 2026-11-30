@@ -49,6 +49,7 @@ class FakeChatService:
         self.conversations = {"items": [], "next_cursor": None}
         self.messages = {"items": [], "next_cursor": None}
         self.history_error = None
+        self.proposal = None         # facts proposed after the answer (a dict)
 
 
 service = FakeChatService()
@@ -82,6 +83,9 @@ async def fake_chat(
         "user_message_id": "u1",
         "assistant_message_id": "a1",
     }
+
+    if service.proposal:
+        yield "facts_proposed", service.proposal
 
 
 async def fake_list_conversations(user_id, limit, cursor):

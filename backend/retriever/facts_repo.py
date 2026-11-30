@@ -9,13 +9,14 @@ it and is called from the same transaction that deletes or forgets messages.
 SQL is the source of truth: a Qdrant point whose fact row is gone is ignored.
 """
 
+import json
 import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import func, or_
 
 from database import SessionLocal
-from models import Fact, FactSource, Message
+from models import Fact, FactProposal, FactSource, GraphThread, Message
 
 
 # Most facts one user can have; extraction stops adding beyond it
@@ -222,6 +223,10 @@ def drop_sources(db, message_ids: list[str]) -> list[str]:
     if not message_ids:
         return []
 
+    # A question that is deleted or forgotten must not be turned into facts
+    # later: its waiting proposal and paused graph go too
+    _drop_proposals(db, list(message_ids))
+
     orphans = _orphans(db, list(message_ids))
 
     for fact in db.query(Fact).filter(Fact.id.in_(orphans)).all():
@@ -332,3 +337,111 @@ def apply_changes(
         db.commit()
 
         return [{**_item(fact), "op": op} for op, fact in changed], removed
+
+
+# ---------- Proposals waiting for the user's approval ----------
+
+def _proposal_item(row: FactProposal) -> dict:
+    return {
+        "thread_id": row.thread_id,
+        "conversation_id": row.conversation_id,
+        "message_id": row.message_id,
+        "items": json.loads(row.items),
+        "created_at": row.created_at,
+    }
+
+
+def save_proposal(
+    thread_id: str,
+    user_id: str,
+    conversation_id: str,
+    message_id: str,
+    items: list[dict],
+) -> None:
+    with SessionLocal() as db:
+        db.merge(FactProposal(
+            thread_id=thread_id,
+            user_id=user_id,
+            conversation_id=conversation_id,
+            message_id=message_id,
+            items=json.dumps(items),
+            created_at=_now(),
+        ))
+        db.commit()
+
+
+def list_proposals(user_id: str) -> list[dict]:
+    """This user's waiting proposals, newest first."""
+
+    with SessionLocal() as db:
+        rows = (
+            db.query(FactProposal)
+            .filter(FactProposal.user_id == user_id)
+            .order_by(FactProposal.created_at.desc())
+            .limit(MAX_FACTS_PER_USER)
+            .all()
+        )
+        return [_proposal_item(row) for row in rows]
+
+
+def proposals_for_messages(user_id: str, message_ids: list[str]) -> dict[str, dict]:
+    """{question id: proposal} for these questions of this user."""
+
+    if not message_ids:
+        return {}
+
+    with SessionLocal() as db:
+        rows = (
+            db.query(FactProposal)
+            .filter(FactProposal.user_id == user_id, FactProposal.message_id.in_(message_ids))
+            .all()
+        )
+        return {row.message_id: _proposal_item(row) for row in rows}
+
+
+def claim_proposal(user_id: str, thread_id: str) -> dict | None:
+    """Take a waiting proposal of this user (the row is deleted), so it can
+    be decided only once. None if there is none."""
+
+    with SessionLocal() as db:
+        row = (
+            db.query(FactProposal)
+            .filter(FactProposal.user_id == user_id, FactProposal.thread_id == thread_id)
+            .first()
+        )
+
+        if row is None:
+            return None
+
+        item = _proposal_item(row)
+        db.delete(row)
+        db.commit()
+
+    return item
+
+
+def put_back_proposal(item: dict, user_id: str) -> None:
+    """Undo claim_proposal after a failure, so the user can try again."""
+
+    save_proposal(
+        item["thread_id"], user_id, item["conversation_id"], item["message_id"], item["items"]
+    )
+
+
+def _drop_proposals(db, message_ids: list[str]) -> None:
+    thread_ids = [
+        row.thread_id
+        for row in db.query(FactProposal.thread_id)
+        .filter(FactProposal.message_id.in_(message_ids))
+        .all()
+    ]
+
+    if not thread_ids:
+        return
+
+    db.query(FactProposal).filter(FactProposal.thread_id.in_(thread_ids)).delete(
+        synchronize_session=False
+    )
+    db.query(GraphThread).filter(GraphThread.thread_id.in_(thread_ids)).delete(
+        synchronize_session=False
+    )

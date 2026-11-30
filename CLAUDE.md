@@ -65,16 +65,19 @@ A new field or action in chat history usually spans `chat.proto`, `retriever/rep
 ```
 check_input -> check_replay -> cut_old -> load_history -> rewrite_question -> plan_search
   -> [retrieve_chat | retrieve_docs | assess_care] -> emit_context -> save_question -> generate
+  -> propose_facts -> approve_facts (pauses) -> save_facts
 ```
 
-`check_input` can end in `refuse`, and `check_replay` in `replay`.
+`check_input` can end in `refuse`, `check_replay` in `replay`, and `propose_facts` ends when there is nothing to propose.
+
+- Facts about the user are never saved without approval: `approve_facts` is a LangGraph `interrupt()`, resumed by `turn.resolve_facts` (HistoryService `ResolveFactProposal`). The graph's checkpointer (`graph_store.saver`) runs with `durability="exit"`; each run gets a new thread id, a paused thread is kept as one encrypted `graph_threads` row, and any other thread is deleted. Deleting or forgetting a question removes its proposal and paused thread (`facts_repo.drop_sources`).
 
 - Node functions must stay in `turn.py`: tests patch names in that module, and `turn_graph.py` must not import `turn` at load time.
 - `tests/test_turn_graph.py` asserts the exact nodes, edges and log-line count, so graph changes need test updates.
 - Test fakes for `stream_response` have narrow signatures, so `node_generate` passes optional arguments only when they have a value.
 - `save_question` runs after the searches so a question cannot retrieve itself. `generate` both streams and saves, so a stopped answer is still kept.
 - The browser's `user_message_id` is the idempotency key. Edit, regenerate and retry delete that message and everything after it.
-- Up to three LLM calls per question: rewrite, care level, answer. A failed rewrite or care call must not break the chat.
+- LLM calls per question: rewrite, care level and answer on the answer's path; fact proposal after it; chat summary in the background. A failed call other than the answer must not break the chat.
 
 ### Memory and prompt
 

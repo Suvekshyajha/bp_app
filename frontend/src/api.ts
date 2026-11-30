@@ -2,6 +2,7 @@ import { API_BASE_URL } from "./config";
 import type {
   DocumentInfo,
   Fact,
+  FactProposal,
   Memory,
   Page,
   ServerConversation,
@@ -247,8 +248,23 @@ async function sendJson<T>(method: string, path: string, body?: unknown): Promis
   return response.status === 204 ? null : ((await response.json()) as T);
 }
 
-export async function getFacts(): Promise<Fact[]> {
-  return (await getJson<{ items: Fact[] }>("/api/facts")).items;
+export async function getFacts(): Promise<{ items: Fact[]; proposals: FactProposal[] }> {
+  const body = await getJson<{ items: Fact[]; proposals?: FactProposal[] }>("/api/facts");
+  return { items: body.items, proposals: body.proposals ?? [] };
+}
+
+// Approve (optionally reworded) or reject the facts proposed from a question.
+// Returns the facts that were saved.
+export async function resolveFactProposal(
+  threadId: string,
+  decisions: { index: number; approve: boolean; text?: string }[],
+): Promise<string[]> {
+  const body = await sendJson<{ remembered: string[] }>(
+    "POST",
+    "/api/facts/proposals/" + encodeURIComponent(threadId),
+    { decisions },
+  );
+  return body?.remembered ?? [];
 }
 
 export async function createFact(content: string): Promise<Fact> {

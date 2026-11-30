@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import type { ChatMessage, RetrievedMessage } from "../types";
 import { Citation } from "./Citation";
 import { ContextPanel } from "./ContextPanel";
+import { FactApproval } from "./FactApproval";
 import { FileIcon } from "./Icons";
 import { documentSources, hasOldStyleCitations, remarkCitations } from "./citations";
 
@@ -142,6 +143,8 @@ export function MessageBubble({
   canRegenerate,
   isLast = false,
   onForget,
+  onProposalResolved,
+  onAuthError,
 }: {
   message: ChatMessage;
   onRetry: (id: string) => void;
@@ -151,6 +154,8 @@ export function MessageBubble({
   canRegenerate: boolean;
   isLast?: boolean; // the newest message in the chat
   onForget?: (id: string, forgotten: boolean) => void;
+  onProposalResolved?: (id: string, remembered: string[]) => void;
+  onAuthError?: () => void;
 }) {
   const isUser = message.role === "user";
   const sources = documentSources(message.context);
@@ -318,6 +323,13 @@ export function MessageBubble({
           </div>
         )}
 
+        {!isUser && message.proposal && onProposalResolved && (
+          <FactApproval
+            proposal={message.proposal}
+            onResolved={(remembered) => onProposalResolved(message.id, remembered)}
+            onAuthError={onAuthError}
+          />
+        )}
         {!isUser && canRegenerate && !message.forgotten && (
           <div className="message-actions">
             <button

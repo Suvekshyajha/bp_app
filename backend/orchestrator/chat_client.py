@@ -170,7 +170,8 @@ async def chat(
 
         ("context", [result, ...])     once, before the first token
         ("token", "text")              many
-        ("done", {"answer": ..., ...}) once, last
+        ("done", {"answer": ..., ...}) once, when the answer is complete
+        ("facts_proposed", {...})      optional, after done: facts to approve
 
     `user_message_id` is the idempotency key. Sending the same id and text
     again returns the saved answer instead of asking the model again.
@@ -213,8 +214,10 @@ async def chat(
                     "answer": event.done.answer,
                     "user_message_id": event.done.user_message_id,
                     "assistant_message_id": event.done.assistant_message_id,
-                    "remembered": list(event.done.remembered),
                 }
+
+            elif kind == "facts_proposed":
+                yield "facts_proposed", _proposal(event.facts_proposed.proposal)
 
     except grpc.aio.AioRpcError as error:
         raise ChatServiceError(error.code(), error.details() or "") from error
@@ -296,6 +299,9 @@ async def list_messages(
                     {"document_id": a.document_id, "filename": a.filename}
                     for a in message.attachments
                 ],
+                "proposal": (
+                    _proposal(message.proposal) if message.HasField("proposal") else None
+                ),
             }
             for message in response.messages
         ],
@@ -416,9 +422,50 @@ async def _history_call(method: str, request):
         raise ChatServiceError(error.code(), error.details() or "") from error
 
 
-async def list_facts(user_id: str) -> list[dict]:
+def _proposal(item) -> dict:
+    """Facts proposed from one question, waiting for the user's approval."""
+
+    return {
+        "thread_id": item.thread_id,
+        "conversation_id": item.conversation_id,
+        "user_message_id": item.user_message_id,
+        "assistant_message_id": item.assistant_message_id,
+        "created_at": _iso(item.created_at),
+        "items": [
+            {"index": f.index, "op": f.op, "text": f.text, "previous": f.previous}
+            for f in item.items
+        ],
+    }
+
+
+async def list_facts(user_id: str) -> dict:
+    """{"items": the facts, "proposals": the ones waiting for approval}"""
+
     response = await _history_call("ListFacts", chat_pb2.ListFactsRequest(user_id=user_id))
-    return [_fact(item) for item in response.facts]
+    return {
+        "items": [_fact(item) for item in response.facts],
+        "proposals": [_proposal(item) for item in response.proposals],
+    }
+
+
+async def resolve_fact_proposal(user_id: str, thread_id: str, decisions: list[dict]) -> list[str]:
+    """Approve (optionally reworded) or reject each proposed fact. Returns
+    the facts that were saved."""
+
+    response = await _history_call(
+        "ResolveFactProposal",
+        chat_pb2.ResolveFactProposalRequest(
+            user_id=user_id,
+            thread_id=thread_id,
+            decisions=[
+                chat_pb2.FactDecision(
+                    index=d["index"], approve=d["approve"], text=d.get("text") or ""
+                )
+                for d in decisions
+            ],
+        ),
+    )
+    return list(response.remembered)
 
 
 async def create_fact(user_id: str, content: str) -> dict:

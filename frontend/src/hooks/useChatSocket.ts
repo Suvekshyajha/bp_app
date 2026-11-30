@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { connectChatSocket, sendChatRequest } from "../services/chatSocket";
-import type { ChatRequest, ChatResponse, ConnectionStatus } from "../types";
+import type { ChatRequest, ChatResponse, ConnectionStatus, FactProposal } from "../types";
 
 interface PendingRequest {
   conversationId: string;
@@ -30,7 +30,11 @@ function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error("The chat request failed.");
 }
 
-export function useChatSocket(onAuthError?: () => void): {
+export function useChatSocket(
+  onAuthError?: () => void,
+  // Facts proposed after an answer arrive later, on their own
+  onFactsProposed?: (conversationId: string, proposal: FactProposal) => void,
+): {
   status: ConnectionStatus;
   send: (
     request: ChatRequest,
@@ -38,6 +42,12 @@ export function useChatSocket(onAuthError?: () => void): {
   ) => Promise<ChatResponse>;
   cancel: (conversationId: string) => void;
 } {
+  const onFactsProposedRef = useRef(onFactsProposed);
+
+  useEffect(() => {
+    onFactsProposedRef.current = onFactsProposed;
+  }, [onFactsProposed]);
+
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const socketRef = useRef<WebSocket | null>(null);
   // One request in progress per conversation, so several chats can answer
@@ -160,6 +170,14 @@ export function useChatSocket(onAuthError?: () => void): {
                   ? [...pendingRef.current.values()][0]
                   : undefined;
 
+              // Not part of a pending answer: it comes after "done"
+              if (value.type === "facts_proposed") {
+                if (conversationId && value.proposal && typeof value.proposal === "object") {
+                  onFactsProposedRef.current?.(conversationId, value.proposal as FactProposal);
+                }
+                return;
+              }
+
               if (!pending) return; // a late reply for a chat that is no longer waiting
 
               if (typeof value.error === "string") {
@@ -189,9 +207,10 @@ export function useChatSocket(onAuthError?: () => void): {
                 answer: value.answer,
                 conversation_id: conversationId,
                 results: Array.isArray(value.results) ? value.results : [],
-                remembered: Array.isArray(value.remembered)
-                  ? value.remembered.filter((item: unknown): item is string => typeof item === "string")
-                  : [],
+                user_message_id:
+                  typeof value.user_message_id === "string" ? value.user_message_id : undefined,
+                assistant_message_id:
+                  typeof value.assistant_message_id === "string" ? value.assistant_message_id : undefined,
               });
             } catch (error) {
               if (!pending) return;

@@ -32,8 +32,27 @@ export interface ChatMessage {
   context?: RetrievedMessage[];
   error?: string;
   forgotten?: boolean; // the AI no longer uses it; still shown here
-  remembered?: string[]; // facts about the user saved from the question before
+  remembered?: string[]; // facts about the user saved after approval
   attachments?: Attachment[]; // documents sent with a question
+  proposal?: FactProposal; // answers only: facts waiting for the user's approval
+}
+
+// One fact the AI would like to remember (nothing is saved until approved)
+export interface ProposedFact {
+  index: number;
+  op: "add" | "update" | "replace" | string;
+  text: string;
+  previous: string; // update/replace: the fact it would change
+}
+
+// The facts proposed from one question; thread_id resumes the paused turn
+export interface FactProposal {
+  thread_id: string;
+  conversation_id: string;
+  user_message_id: string;
+  assistant_message_id: string;
+  created_at: string;
+  items: ProposedFact[];
 }
 
 // A document sent with a question, shown on the question
@@ -74,6 +93,7 @@ export interface ServerMessage {
   results?: RetrievedMessage[];
   forgotten?: boolean;
   attachments?: Attachment[];
+  proposal?: FactProposal | null;
 }
 
 export interface ChatRequest {
@@ -89,7 +109,8 @@ export interface ChatResponse {
   answer: string;
   conversation_id?: string;
   results: RetrievedMessage[];
-  remembered?: string[]; // facts about the user saved from this question
+  user_message_id?: string;
+  assistant_message_id?: string; // the server's id for the answer
 }
 
 export interface Identity {

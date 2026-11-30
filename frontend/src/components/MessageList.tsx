@@ -22,6 +22,8 @@ export function MessageList({
   onEdit,
   onRegenerate,
   onForget,
+  onProposalResolved,
+  onAuthError,
   actionsDisabled,
   onPrompt,
 }: {
@@ -36,6 +38,8 @@ export function MessageList({
   onEdit: (id: string, text: string) => boolean;
   onRegenerate: (id: string) => void;
   onForget?: (id: string, forgotten: boolean) => void;
+  onProposalResolved?: (id: string, remembered: string[]) => void;
+  onAuthError?: () => void;
   actionsDisabled: boolean;
   onPrompt: (prompt: string) => void;
 }) {
@@ -129,6 +133,8 @@ export function MessageList({
               onEdit={onEdit}
               onRegenerate={onRegenerate}
               onForget={onForget}
+              onProposalResolved={onProposalResolved}
+              onAuthError={onAuthError}
               actionsDisabled={actionsDisabled}
               canRegenerate={message.role === "assistant" && messages[index - 1]?.role === "user"}
               isLast={index === messages.length - 1}

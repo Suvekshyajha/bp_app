@@ -23,7 +23,17 @@ nodes; `sys.modules["turn"]` can point somewhere else by then).
                               retrieve_chat       retrieve_docs        assess_care
                                     +-------------------+-------------------+
                                                         v
-                              emit_context -> save_question -> generate -> END
+                              emit_context -> save_question -> generate
+                                                                    |
+                                                              propose_facts --none--> END
+                                                                    |some
+                                                              approve_facts (pauses)
+                                                                    |
+                                                               save_facts -> END
+
+approve_facts pauses the graph (LangGraph interrupt) until the user approves
+the proposed facts; resolve_facts resumes it. The checkpointer that keeps a
+paused run is graph_store.saver.
 
 The two searches and assess_care run at the same time (they write different
 state keys, so no reducer is needed) and emit_context waits for all three.
@@ -38,8 +48,9 @@ AFTER_SEARCH = ["emit_context", "save_question", "generate"]
 
 
 def build(turn=None):
-    """Build and compile the graph. No checkpointer: SQLite and Qdrant stay
-    the only places where anything is saved.
+    """Build and compile the graph. Its checkpointer (graph_store.saver) only
+    keeps runs paused for fact approval; everything else is saved in SQLite
+    and Qdrant.
 
     `turn` is anything that has the node functions, `TurnState`,
     `route_after_check` and `route_after_input` as attributes (default: the `turn` module on the
@@ -64,6 +75,9 @@ def build(turn=None):
     g.add_node("emit_context", turn.node_emit_context)
     g.add_node("save_question", turn.node_save_question)
     g.add_node("generate", turn.node_generate)
+    g.add_node("propose_facts", turn.node_propose_facts)
+    g.add_node("approve_facts", turn.node_approve_facts)
+    g.add_node("save_facts", turn.node_save_facts)
 
     g.add_edge(START, "check_input")
     g.add_conditional_edges(
@@ -94,9 +108,18 @@ def build(turn=None):
     for first, second in zip(AFTER_SEARCH, AFTER_SEARCH[1:]):
         g.add_edge(first, second)
 
-    g.add_edge("generate", END)
+    g.add_edge("generate", "propose_facts")
+    g.add_conditional_edges(
+        "propose_facts",
+        turn.route_after_propose,
+        {"approve": "approve_facts", "end": END},
+    )
+    g.add_edge("approve_facts", "save_facts")
+    g.add_edge("save_facts", END)
 
-    return g.compile()
+    from graph_store import saver
+
+    return g.compile(checkpointer=saver)
 
 
 # One compiled graph per `turn` module. Normally there is exactly one module,

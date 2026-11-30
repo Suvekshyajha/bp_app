@@ -47,6 +47,9 @@ class ChatTurn:
     def __init__(self):
         self.task: asyncio.Task | None = None
         self.streaming = False  # cancel only applies while tokens are flowing
+        # The answer is complete and the browser has it. The turn may still
+        # be working out which facts to propose, but the chat is free again.
+        self.answered = False
 
     @property
     def running(self) -> bool:
@@ -146,7 +149,6 @@ async def answer_question(
     results: list[dict] = []
     parts: list[str] = []
     final_answer: str | None = None
-    remembered: list[str] = []  # facts about the user saved from this question
     cancelled = False
 
      # The idempotency key. Only passed when the browser sent one.
@@ -178,7 +180,27 @@ async def answer_question(
 
             elif kind == "done":
                 final_answer = value["answer"]
-                remembered = value.get("remembered") or []
+
+                # Sent at once: the facts proposal (if any) comes after it
+                turn.streaming = False
+                turn.answered = True
+                await send({
+                    "type": "done",
+                    "query": query,
+                    "answer": final_answer,
+                    "conversation_id": conversation_id,
+                    "results": results,
+                    "cancelled": False,
+                    "user_message_id": value.get("user_message_id"),
+                    "assistant_message_id": value.get("assistant_message_id"),
+                })
+
+            elif kind == "facts_proposed":
+                await send({
+                    "type": "facts_proposed",
+                    "conversation_id": conversation_id,
+                    "proposal": value,
+                })
 
     except asyncio.CancelledError:
         if not turn.streaming:
@@ -190,6 +212,9 @@ async def answer_question(
     except ChatServiceError as error:
         logger.warning("Chat service error %s: %s", error.code.name, error.message)
 
+        if turn.answered:
+            return  # the answer is already shown; only the proposal failed
+
         await send({
             "error": service_error_text(error),
             "conversation_id": conversation_id,
@@ -198,6 +223,9 @@ async def answer_question(
 
     except Exception:
         logger.exception("Chat request failed")
+
+        if turn.answered:
+            return
 
         try:
             await send({"error": GENERIC_ERROR, "conversation_id": conversation_id})
@@ -210,6 +238,9 @@ async def answer_question(
         turn.streaming = False
         await events.aclose()
 
+    if turn.answered:
+        return  # "done" was already sent
+
     answer = final_answer if final_answer is not None else "".join(parts)
     logger.info("Question answered: conversation=%s cancelled=%s chars=%d ms=%d", conversation_id, cancelled, len(final_answer or "".join(parts)), int((time.monotonic() - _started) * 1000))  # [log]
 
@@ -220,7 +251,6 @@ async def answer_question(
         "conversation_id": conversation_id,
         "results": results,
         "cancelled": cancelled,
-        "remembered": remembered,
     })
 
 
@@ -411,8 +441,9 @@ async def chat(websocket: WebSocket):
                 })
                 continue
 
-            # Forget answers that have finished
-            for key in [k for k, t in turns.items() if not t.running]:
+            # Forget answers that have finished. One that is only proposing
+            # facts no longer blocks its chat (it finishes by itself).
+            for key in [k for k, t in turns.items() if not t.running or t.answered]:
                 del turns[key]
 
             # One answer at a time per conversation...

@@ -369,3 +369,21 @@ def test_a_missing_chat_still_says_conversation_not_found(logged_in, fake_servic
         received = ask_with(ws, [DOC1])
 
     assert received[-1]["error"] == "Conversation not found."
+
+
+def test_facts_proposal_follows_done_and_frees_the_chat(logged_in, fake_service):
+    proposal = {"thread_id": "t1", "items": [{"index": 0, "op": "add", "text": "Is vegetarian"}]}
+    fake_service.proposal = proposal
+
+    with logged_in.websocket_connect("/ws/chat") as ws:
+        ws.send_json({"query": "I am vegetarian", "conversation_id": CHAT})
+        received = receive_until_done(ws)
+        follow = ws.receive_json()
+
+        # The chat is free again: a second question is accepted
+        ws.send_json({"query": "next", "conversation_id": CHAT})
+        second = receive_until_done(ws)
+
+    assert received[-1]["type"] == "done" and received[-1]["answer"] == "Hello"
+    assert follow == {"type": "facts_proposed", "conversation_id": CHAT, "proposal": proposal}
+    assert second[-1]["type"] == "done"

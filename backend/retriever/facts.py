@@ -5,9 +5,10 @@ short, atomic, deduplicated statements ("prefers Python") distilled from the
 USER's messages, cheap to put in a prompt and easy for the user to read, edit
 and delete (the Facts tab of the memory panel).
 
-Extraction runs in the background, started when the question is saved, so it
-works while the answer is streamed. One LLM call both extracts and
-consolidates: it sees the new message and the user's most similar existing
+Extraction is part of the turn's graph (turn.node_propose_facts), after the
+answer has been sent. Nothing is saved until the user approves: the graph
+pauses at approve_facts (a LangGraph interrupt) and resumes with the user's
+decision. One LLM call both extracts and consolidates: it sees the new message and the user's most similar existing
 facts and decides, per fact, to add, update (same fact, better wording),
 replace (the old one is no longer true) or confirm (said again).
 
@@ -235,17 +236,17 @@ async def remove_facts_of_messages(message_ids: list[str]) -> None:
     await asyncio.to_thread(drop)
 
 
-async def extract_facts(
+async def propose_facts(
     user_id: str,
-    conversation_id: str,
-    message_id: str,
     question: str,
     previous_answer: str = "",
     care_level: str = "normal",
-) -> list[str]:
-    """Distil facts from one user message and save them. Returns the texts of
-    the facts that were added or changed (for the "Remembered" notice).
-    Never raises: a failure only means nothing new is remembered."""
+) -> list[dict]:
+    """The facts one user message suggests, NOT saved: the user approves them
+    first (turn.node_approve_facts). Each item is a facts_repo.apply_changes
+    change plus "previous" (the text of the fact it would change, if any).
+    A restated fact (confirm) is left out: it would add nothing to approve.
+    Never raises: a failure only means nothing is proposed."""
 
     if not FACTS_ENABLED or len((question or "").strip()) < MIN_QUESTION_CHARS:
         return []
@@ -262,47 +263,66 @@ async def extract_facts(
         reply = await asyncio.wait_for(
             _ask_extractor(question, previous_answer, existing), FACTS_TIMEOUT_SECONDS
         )
-        changes = parse_changes(reply, existing, explicit)
+        old_text = {item["id"]: item["content"] for item in existing}
 
-        if not changes:
-            return []
+        proposals = [
+            {**change, "previous": old_text.get(change.get("id"), "")}
+            for change in parse_changes(reply, existing, explicit)
+            if change["op"] != "confirm"
+        ]
 
-        changed, removed = await asyncio.to_thread(
-            facts_repo.apply_changes, user_id, conversation_id, message_id, changes
-        )
-
-        await asyncio.to_thread(delete_fact_points, removed)
-
-        if changed:
-            dense = await asyncio.to_thread(
-                embeddings.embed_messages, [fact["content"] for fact in changed]
-            )
-
-            for fact, vector in zip(changed, dense):
-                await asyncio.to_thread(
-                    upsert_fact_point, fact["id"], user_id, vector["dense"]
-                )
-
-        # The message may have been forgotten or deleted while this ran
-        gone = not await asyncio.to_thread(
-            repository.conversation_exists, conversation_id
-        ) or await asyncio.to_thread(repository.forgotten_ids, [message_id])
-
-        if gone:
-            await remove_facts_of_messages([message_id])
-            return []
-
-        # Counts only: never the text
-        logger.info(
-            "Facts: %d change(s), %d added or changed, %d replaced",
-            len(changes), len(changed), len(removed),
-        )
-
-        return [fact["content"] for fact in changed]
+        logger.info("Facts proposed: %d", len(proposals))  # a count, never the text
+        return proposals
 
     except Exception as error:
         logger.warning("Fact extraction failed (%s)", type(error).__name__)
         return []
+
+
+async def save_approved_facts(
+    user_id: str,
+    conversation_id: str,
+    message_id: str,
+    changes: list[dict],
+) -> list[str]:
+    """Save the changes the user approved (each may carry their edited
+    "text"). Returns the saved texts. Nothing is saved if the question was
+    deleted or forgotten in the meantime."""
+
+    changes = [
+        {key: change[key] for key in ("op", "id", "text") if key in change}
+        for change in changes
+    ]
+
+    if not changes:
+        return []
+
+    changed, removed = await asyncio.to_thread(
+        facts_repo.apply_changes, user_id, conversation_id, message_id, changes
+    )
+
+    await asyncio.to_thread(delete_fact_points, removed)
+
+    if changed:
+        dense = await asyncio.to_thread(
+            embeddings.embed_messages, [fact["content"] for fact in changed]
+        )
+
+        for fact, vector in zip(changed, dense):
+            await asyncio.to_thread(upsert_fact_point, fact["id"], user_id, vector["dense"])
+
+    # The message may have been forgotten or deleted while this ran
+    gone = not await asyncio.to_thread(
+        repository.conversation_exists, conversation_id
+    ) or await asyncio.to_thread(repository.forgotten_ids, [message_id])
+
+    if gone:
+        await remove_facts_of_messages([message_id])
+        return []
+
+    logger.info("Facts saved: %d, replaced %d", len(changed), len(removed))
+
+    return [fact["content"] for fact in changed]
 
 
 async def relevant_facts(user_id: str, query: str, vectors: dict | None = None) -> list[str]:

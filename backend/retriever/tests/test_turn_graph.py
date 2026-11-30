@@ -26,6 +26,7 @@ NODES = {
     "check_input", "refuse", "check_replay", "replay", "cut_old", "load_history", "rewrite_question",
     "plan_search",
     "retrieve_chat", "retrieve_docs", "assess_care", "emit_context", "save_question", "generate",
+    "propose_facts", "approve_facts", "save_facts",
 }
 
 
@@ -61,7 +62,11 @@ def test_the_graph_has_exactly_the_expected_edges():
         ("assess_care", "emit_context", False),
         ("emit_context", "save_question", False),
         ("save_question", "generate", False),
-        ("generate", "__end__", False),
+        ("generate", "propose_facts", False),
+        ("propose_facts", "approve_facts", True),  # facts proposed: pause for approval
+        ("propose_facts", "__end__", True),        # nothing to propose
+        ("approve_facts", "save_facts", False),
+        ("save_facts", "__end__", False),
     }
 
 
@@ -463,7 +468,7 @@ def test_a_fresh_turn_logs_one_line_per_node(session_factory, model, indexed, re
     ]
     # any order: they run together
     assert set(names[6:9]) == {"retrieve_chat", "retrieve_docs", "assess_care"}
-    assert names[9:] == ["emit_context", "save_question", "generate"]
+    assert names[9:] == ["emit_context", "save_question", "generate", "propose_facts"]
 
 
 def test_a_replayed_turn_logs_only_the_check_and_the_replay(session_factory, model, indexed, retrieved, node_logs):
@@ -487,7 +492,7 @@ def test_the_request_id_reaches_every_node(session_factory, model, indexed, retr
 
     asyncio.run(scenario())
 
-    assert len(node_logs.lines) == 12
+    assert len(node_logs.lines) == 13
     assert {rid for _, rid in node_logs.lines} == {"req-abc123"}
 
 
@@ -500,7 +505,7 @@ def test_node_logs_have_milliseconds_and_never_the_question_or_the_answer(
 
     asyncio.run(scenario())
 
-    assert len(node_logs.lines) == 12  # a loop over nothing would pass without checking anything
+    assert len(node_logs.lines) == 13  # a loop over nothing would pass without checking anything
 
     for line, _ in node_logs.lines:
         assert " ms=" in line and line.split(" ms=")[1].isdigit()

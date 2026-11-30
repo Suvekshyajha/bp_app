@@ -206,10 +206,11 @@ def _fact_error(error: ChatServiceError) -> HTTPException:
 
 @router.get("/facts")
 async def list_facts(user: User = Depends(get_current_user)):
-    """Everything the assistant knows about the user, newest change first."""
+    """Everything the assistant knows about the user, newest change first,
+    and the proposed facts waiting for approval."""
 
     try:
-        return {"items": await chat_client.list_facts(user.id)}
+        return await chat_client.list_facts(user.id)
     except ChatServiceError as error:
         raise _fact_error(error)
 
@@ -270,3 +271,38 @@ async def delete_all_facts(user: User = Depends(get_current_user)):
         raise _fact_error(error)
 
     return Response(status_code=204)
+
+
+class FactDecision(BaseModel):
+    index: int = Field(ge=0, le=50)
+    approve: bool
+    text: str | None = Field(default=None, max_length=MAX_FACT_CHARS)
+
+
+class ResolveRequest(BaseModel):
+    decisions: list[FactDecision] = Field(max_length=20)
+
+
+@router.post("/facts/proposals/{thread_id}")
+async def resolve_fact_proposal(
+    thread_id: str,
+    data: ResolveRequest,
+    user: User = Depends(get_current_user),
+):
+    """Approve, reword or reject the facts proposed from one question.
+    Nothing is saved until this is called; items left out are rejected."""
+
+    if not FACT_ID_PATTERN.match(thread_id):
+        raise HTTPException(status_code=404, detail="Proposal not found.")
+
+    try:
+        remembered = await chat_client.resolve_fact_proposal(
+            user.id, thread_id, [d.model_dump() for d in data.decisions]
+        )
+    except ChatServiceError as error:
+        if error.code == grpc.StatusCode.NOT_FOUND:
+            raise HTTPException(status_code=404, detail="Proposal not found.")
+
+        raise _fact_error(error)
+
+    return {"remembered": remembered}

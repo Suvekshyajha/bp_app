@@ -134,3 +134,39 @@ class FactSource(Base):
         UniqueConstraint("fact_id", "message_id", name="uq_fact_source"),
         Index("ix_fact_sources_message", "message_id"),
     )
+
+
+class FactProposal(Base):
+    """Facts proposed from one question, waiting for the user's approval.
+
+    The turn's graph is paused (LangGraph interrupt) at approve_facts; its
+    saved state is in GraphThread under the same thread_id. Deleted when the
+    user decides, or when the question is deleted or forgotten.
+    """
+
+    __tablename__ = "fact_proposals"
+
+    thread_id = Column(String, primary_key=True)
+    user_id = Column(String, nullable=False)
+    conversation_id = Column(String, nullable=False)
+    message_id = Column(String, nullable=False)  # the user's question
+
+    # [{"index", "op", "text", "previous"}] as JSON, encrypted (user text)
+    items = Column(EncryptedText, nullable=False)
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (
+        Index("ix_fact_proposals_user", "user_id"),
+        Index("ix_fact_proposals_message", "message_id"),
+    )
+
+
+class GraphThread(Base):
+    """The saved state of a paused graph run (see graph_store.py), encrypted.
+    Only paused runs are kept; a finished run's thread is deleted."""
+
+    __tablename__ = "graph_threads"
+
+    thread_id = Column(String, primary_key=True)
+    data = Column(EncryptedText, nullable=False)
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))

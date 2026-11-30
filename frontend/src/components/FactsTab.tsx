@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import type { Fact } from "../types";
+import type { Fact, FactProposal } from "../types";
+import { FactApproval } from "./FactApproval";
 import {
   UnauthorizedError,
   createFact,
@@ -15,6 +16,7 @@ const MAX_FACT_CHARS = 300;
 // deleted: a fact the user cannot see or fix is what this tab prevents.
 export function FactsTab({ onAuthError }: { onAuthError: () => void }) {
   const [facts, setFacts] = useState<Fact[]>([]);
+  const [proposals, setProposals] = useState<FactProposal[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -32,12 +34,17 @@ export function FactsTab({ onAuthError }: { onAuthError: () => void }) {
     else setError(problem instanceof Error && !problem.message.startsWith("HTTP") ? problem.message : fallback);
   }, []);
 
+  // Bumped to load the list again (after a proposal is decided)
+  const [version, setVersion] = useState(0);
+
   useEffect(() => {
     let active = true;
 
     getFacts()
-      .then((items) => {
-        if (active) setFacts(items);
+      .then((body) => {
+        if (!active) return;
+        setFacts(body.items);
+        setProposals(body.proposals);
       })
       .catch((problem: unknown) => {
         if (active) fail(problem, "Could not load what the AI knows about you. Please try again.");
@@ -49,7 +56,7 @@ export function FactsTab({ onAuthError }: { onAuthError: () => void }) {
     return () => {
       active = false;
     };
-  }, [fail]);
+  }, [fail, version]);
 
   // Runs one change; the list is only updated when the server agreed
   const run = (action: () => Promise<void>, message: string) => {
@@ -123,6 +130,23 @@ export function FactsTab({ onAuthError }: { onAuthError: () => void }) {
       </form>
 
       {error && <p className="memory-error" role="alert">{error}</p>}
+
+      {proposals.length > 0 && (
+        <div className="fact-pending">
+          <p className="memory-meta">Waiting for your approval</p>
+          {proposals.map((proposal) => (
+            <FactApproval
+              key={proposal.thread_id}
+              proposal={proposal}
+              onAuthError={onAuthError}
+              onResolved={() => {
+                setProposals((current) => current.filter((p) => p.thread_id !== proposal.thread_id));
+                setVersion((current) => current + 1);
+              }}
+            />
+          ))}
+        </div>
+      )}
 
       <ul className="memory-list">
         {facts.map((fact) => (

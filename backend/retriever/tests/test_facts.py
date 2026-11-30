@@ -78,7 +78,13 @@ def say(n, text, role="user", chat=CHAT, user=USER):
 
 
 def extract(message_id, text, care="normal", chat=CHAT, user=USER):
-    return asyncio.run(facts.extract_facts(user, chat, message_id, text, "", care))
+    """Propose, then approve everything (what the user does with "Save all")."""
+
+    async def run():
+        changes = await facts.propose_facts(user, text, "", care)
+        return await facts.save_approved_facts(user, chat, message_id, changes)
+
+    return asyncio.run(run())
 
 
 def contents(user=USER):
@@ -178,7 +184,7 @@ def test_message_forgotten_during_extraction_removes_the_fact(monkeypatch, index
 
     monkeypatch.setattr(facts, "_ask_extractor", ask)
 
-    # apply_changes already refuses the forgotten source
+    # save_approved_facts refuses the forgotten source
     assert extract(m, "I am vegetarian") == []
     assert contents() == []
     assert index == {}
@@ -204,7 +210,7 @@ def test_forgetting_the_only_source_deletes_the_fact(monkeypatch, index):
 
 def test_fact_with_two_sources_survives_until_both_are_forgotten(monkeypatch, index):
     first = _fact_from(monkeypatch, index, 1)
-    second = _fact_from(monkeypatch, index, 3, existing_op={"op": "confirm", "id": "F1"})
+    second = _fact_from(monkeypatch, index, 3, existing_op={"op": "update", "id": "F1", "text": "Prefers Python"})
 
     repository.set_forgotten(CHAT, [first], True)
     assert contents() == ["Prefers Python"]
@@ -303,39 +309,3 @@ def test_facts_go_in_their_own_cleaned_block():
     assert "- Likes tea" in user and "<user_facts>" in user
 
 
-# ---------- the turn ----------
-
-def test_turn_injects_facts_and_announces_new_ones(monkeypatch):
-    import turn
-
-    calls = []
-
-    async def stream(query, context, history=None, facts=None, **_):
-        calls.append(facts)
-        yield "ok"
-
-    async def relevant(user_id, query, vectors=None):
-        return ["Prefers Python"]
-
-    async def extract_facts(user_id, conversation_id, message_id, question, previous, care):
-        return ["Is vegetarian"]
-
-    async def nothing(*args, **kwargs):
-        return []
-
-    monkeypatch.setattr(turn, "stream_response", stream)
-    monkeypatch.setattr(turn, "store_message", lambda **kw: kw.get("message_id"))
-    monkeypatch.setattr(turn, "_retrieve", nothing)
-    monkeypatch.setattr(facts, "relevant_facts", relevant)
-    monkeypatch.setattr(facts, "extract_facts", extract_facts)
-
-    async def run():
-        events = [e async for e in turn.run_turn(USER, CHAT, "I am vegetarian")]
-        while turn._background:
-            await asyncio.gather(*list(turn._background), return_exceptions=True)
-        return events
-
-    done = asyncio.run(run())[-1]
-
-    assert calls == [["Prefers Python"]]
-    assert isinstance(done, turn.Done) and done.remembered == ["Is vegetarian"]

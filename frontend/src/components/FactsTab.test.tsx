@@ -29,7 +29,7 @@ afterEach(cleanup);
 
 describe("FactsTab", () => {
   it("lists facts and says where they came from", async () => {
-    api.getFacts.mockResolvedValue([fact("a", "Prefers Python"), fact("b", "Likes tea", true)]);
+    api.getFacts.mockResolvedValue({ items: [fact("a", "Prefers Python"), fact("b", "Likes tea", true)], proposals: [] });
     render(<FactsTab onAuthError={vi.fn()} />);
 
     expect(await screen.findByText("Prefers Python")).toBeTruthy();
@@ -38,7 +38,7 @@ describe("FactsTab", () => {
   });
 
   it("adds, edits and deletes a fact", async () => {
-    api.getFacts.mockResolvedValue([fact("a", "Prefers Python")]);
+    api.getFacts.mockResolvedValue({ items: [fact("a", "Prefers Python")], proposals: [] });
     api.createFact.mockResolvedValue(fact("n", "Is vegetarian", true));
     api.updateFact.mockResolvedValue(fact("a", "Prefers Python 3", true));
     api.deleteFact.mockResolvedValue(undefined);
@@ -61,7 +61,7 @@ describe("FactsTab", () => {
   });
 
   it("asks before deleting everything", async () => {
-    api.getFacts.mockResolvedValue([fact("a", "Prefers Python")]);
+    api.getFacts.mockResolvedValue({ items: [fact("a", "Prefers Python")], proposals: [] });
     api.deleteAllFacts.mockResolvedValue(undefined);
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<FactsTab onAuthError={vi.fn()} />);

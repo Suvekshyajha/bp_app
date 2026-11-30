@@ -23,6 +23,8 @@ service HistoryService {
     rpc CreateFact (CreateFactRequest) returns (FactResponse);
     rpc UpdateFact (UpdateFactRequest) returns (FactResponse);
     rpc DeleteFacts (DeleteFactsRequest) returns (DeleteFactsResponse);
+    // Approve, edit or reject the facts proposed from one question
+    rpc ResolveFactProposal (ResolveFactProposalRequest) returns (ResolveFactProposalResponse);
 }
 
 enum Role {
@@ -55,7 +57,8 @@ message ChatEvent {
     oneof event {
         Context context = 1;   // sent once, after retrieval, before the first token
         Token token = 2;       // many
-        Done done = 3;         // sent once, last
+        Done done = 3;         // sent once, when the answer is complete
+        FactsProposed facts_proposed = 4;  // optional, after done: facts to approve
     }
 }
 
@@ -86,7 +89,29 @@ message Done {
     string user_message_id = 1;
     string assistant_message_id = 2;
     string answer = 3;          // the full text that was saved
-    repeated string remembered = 4;   // facts about the user saved from this question
+    reserved 4;                 // was: remembered (facts now wait for approval)
+}
+
+// Facts the question suggests about the user. Nothing is saved until the
+// user approves (HistoryService.ResolveFactProposal); the turn waits paused.
+message FactsProposed {
+    FactProposal proposal = 1;
+}
+
+message ProposedFact {
+    int32 index = 1;
+    string op = 2;              // "add", "update" or "replace"
+    string text = 3;            // the proposed fact
+    string previous = 4;        // update/replace: the fact it would change
+}
+
+message FactProposal {
+    string thread_id = 1;       // the paused turn; the id to resolve it with
+    string conversation_id = 2;
+    string user_message_id = 3;
+    string assistant_message_id = 4;
+    repeated ProposedFact items = 5;
+    google.protobuf.Timestamp created_at = 6;
 }
 
 // ---------- History ----------
@@ -124,6 +149,7 @@ message Message {
     repeated RetrievedMessage context = 5;   // the related messages an answer used
     bool forgotten = 6;                      // not used as memory or history
     repeated Attachment attachments = 7;     // documents sent with a question
+    FactProposal proposal = 8;               // answers only: facts waiting for approval
 }
 
 message Attachment {
@@ -195,6 +221,23 @@ message ListFactsRequest {
 
 message ListFactsResponse {
     repeated Fact facts = 1;
+    repeated FactProposal proposals = 2;   // waiting for approval, newest first
+}
+
+message FactDecision {
+    int32 index = 1;
+    bool approve = 2;
+    string text = 3;            // the user's wording (empty = as proposed)
+}
+
+message ResolveFactProposalRequest {
+    string user_id = 1;
+    string thread_id = 2;
+    repeated FactDecision decisions = 3;   // items left out are rejected
+}
+
+message ResolveFactProposalResponse {
+    repeated string remembered = 1;        // the facts that were saved
 }
 
 message CreateFactRequest {

@@ -826,3 +826,22 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .attachment-text { display: flex; min-width: 0; flex-direction: column; }
 .attachment-name { overflow: hidden; color: var(--text); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-type { color: var(--text-muted); font-size: 11px; letter-spacing: 0.03em; }
+
+/* Facts waiting for approval: under an answer, and in the Facts tab */
+.fact-approval { display: flex; flex-direction: column; gap: 8px; max-width: 560px; margin: 8px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.fact-approval-title { margin: 0; color: var(--text); font-size: 13px; font-weight: 650; }
+.fact-approval-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.fact-approval-list li { display: flex; align-items: flex-start; gap: 10px; }
+.fact-approval-list li.is-rejected .fact-approval-text { color: var(--text-muted); text-decoration: line-through; }
+.fact-approval-check { padding-top: 2px; }
+.fact-approval-check input { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }
+.fact-approval-body { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
+.fact-approval-text { font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.fact-approval-previous { color: var(--text-muted); font-size: 12px; }
+.fact-approval-input { padding: 4px 8px; border: 1px solid var(--control-border, var(--border)); border-radius: var(--radius-sm); background: var(--surface); color: inherit; font: inherit; font-size: 14px; }
+.fact-approval-edit { padding: 2px 8px; border: 0; background: none; color: var(--primary); cursor: pointer; font-size: 12px; font-weight: 650; }
+.fact-approval-actions { display: flex; gap: 8px; }
+.fact-approval-actions button { padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--primary); cursor: pointer; font-size: 12.5px; font-weight: 650; }
+.fact-approval-actions .fact-approval-save { border-color: var(--primary); background: var(--primary); color: var(--surface); }
+.fact-approval-actions button:disabled { cursor: not-allowed; opacity: 0.5; }
+.fact-pending { display: flex; flex-direction: column; gap: 8px; }

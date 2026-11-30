@@ -15,7 +15,13 @@ def calls(monkeypatch):
 
     async def list_facts(user_id):
         seen.append(("list", user_id))
-        return [{"id": FACT_ID, "content": "Likes tea"}]
+        return {"items": [{"id": FACT_ID, "content": "Likes tea"}], "proposals": []}
+
+    async def resolve_fact_proposal(user_id, thread_id, decisions):
+        seen.append(("resolve", user_id, thread_id, decisions))
+        if thread_id != FACT_ID:
+            raise ChatServiceError(grpc.StatusCode.NOT_FOUND, "x")
+        return ["Likes tea"]
 
     async def create_fact(user_id, content):
         seen.append(("create", user_id, content))
@@ -32,7 +38,7 @@ def calls(monkeypatch):
         return [FACT_ID] if fact_ids is None or FACT_ID in fact_ids else []
 
     for name, fn in locals().copy().items():
-        if name in ("list_facts", "create_fact", "update_fact", "delete_facts"):
+        if name in ("list_facts", "create_fact", "update_fact", "delete_facts", "resolve_fact_proposal"):
             monkeypatch.setattr(chat_client, name, fn, raising=False)
 
     return seen
@@ -44,7 +50,9 @@ def test_facts_require_login(client):
 
 
 def test_list_uses_the_logged_in_user(logged_in, user, calls):
-    assert logged_in.get("/api/facts").json() == {"items": [{"id": FACT_ID, "content": "Likes tea"}]}
+    assert logged_in.get("/api/facts").json() == {
+        "items": [{"id": FACT_ID, "content": "Likes tea"}], "proposals": []
+    }
     assert calls == [("list", user.id)]
 
 
@@ -66,3 +74,26 @@ def test_delete_one_and_all(logged_in, user, calls):
     assert logged_in.delete("/api/facts/99999999-2222-3333-4444-555555555555").status_code == 404
     assert logged_in.delete("/api/facts").status_code == 204
     assert calls[-1] == ("delete", user.id, None)
+
+
+def test_resolve_passes_the_decisions_on(logged_in, user, calls):
+    body = {"decisions": [{"index": 0, "approve": True, "text": "Likes green tea"}]}
+
+    response = logged_in.post(f"/api/facts/proposals/{FACT_ID}", json=body)
+
+    assert response.json() == {"remembered": ["Likes tea"]}
+    assert calls[-1] == (
+        "resolve", user.id, FACT_ID, [{"index": 0, "approve": True, "text": "Likes green tea"}]
+    )
+
+
+def test_resolve_unknown_or_bad_id_is_404(logged_in, calls):
+    body = {"decisions": []}
+    other = "99999999-2222-3333-4444-555555555555"
+
+    assert logged_in.post(f"/api/facts/proposals/{other}", json=body).status_code == 404
+    assert logged_in.post("/api/facts/proposals/nope", json=body).status_code == 404
+
+
+def test_resolve_requires_login(client):
+    assert client.post(f"/api/facts/proposals/{FACT_ID}", json={"decisions": []}).status_code == 401

@@ -31,9 +31,13 @@ from turn import (
     DocumentNotFound,
     DocumentNotReady,
     Done,
+    FactsProposed,
     MessageNotFound,
+    ProposalNotFound,
     Token,
     TurnInProgress,
+    answer_id_for,
+    resolve_facts,
     run_turn,
     search_memories,
     set_message_forgotten,
@@ -314,7 +318,19 @@ class ChatServicer(chat_pb2_grpc.ChatServiceServicer):
                                 user_message_id=event.user_message_id,
                                 assistant_message_id=event.assistant_message_id,
                                 answer=event.answer,
-                                remembered=event.remembered,
+                            )
+                        )
+
+                    elif isinstance(event, FactsProposed):
+                        yield chat_pb2.ChatEvent(
+                            facts_proposed=chat_pb2.FactsProposed(
+                                proposal=to_proposal({
+                                    "thread_id": event.thread_id,
+                                    "conversation_id": request.conversation_id,
+                                    "message_id": event.user_message_id,
+                                    "items": event.items,
+                                    "created_at": datetime.now(timezone.utc),
+                                })
                             )
                         )
 
@@ -430,6 +446,14 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             logger.warning("ListMessages refused: %s: %s", grpc.StatusCode.INVALID_ARGUMENT.name, "Invalid cursor.")  # [log]
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid cursor.")
 
+        # Facts waiting for approval are shown on the answer to their question
+        waiting = await asyncio.to_thread(
+            facts_repo.proposals_for_messages,
+            request.user_id,
+            [item["id"] for item in items if item["role"] == "user"],
+        )
+        by_answer = {answer_id_for(message_id): p for message_id, p in waiting.items()}
+
         return chat_pb2.ListMessagesResponse(
             messages=[
                 chat_pb2.Message(
@@ -450,6 +474,9 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
                         for entry in item.get("attachments") or []
                         if isinstance(entry, dict)
                     ],
+                    proposal=(
+                        to_proposal(by_answer[item["id"]]) if item["id"] in by_answer else None
+                    ),
                 )
                 for item in items
             ],
@@ -594,8 +621,34 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required")
 
         items = await asyncio.to_thread(facts_repo.list_facts, request.user_id)
+        waiting = await asyncio.to_thread(facts_repo.list_proposals, request.user_id)
 
-        return chat_pb2.ListFactsResponse(facts=[to_fact(item) for item in items])
+        return chat_pb2.ListFactsResponse(
+            facts=[to_fact(item) for item in items],
+            proposals=[to_proposal(item) for item in waiting],
+        )
+
+    async def ResolveFactProposal(self, request, context):
+        _trace(context)  # [log]
+        if not request.user_id or not request.thread_id:
+            await context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT, "user_id and thread_id are required"
+            )
+
+        decisions = [
+            {"index": d.index, "approve": d.approve, "text": _fact_text(d.text)}
+            for d in request.decisions[:20]
+        ]
+
+        try:
+            remembered = await resolve_facts(request.user_id, request.thread_id, decisions)
+        except ProposalNotFound:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Proposal not found.")
+        except Exception:
+            logger.exception("Could not save the approved facts")
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "Could not save the facts.")
+
+        return chat_pb2.ResolveFactProposalResponse(remembered=remembered)
 
     async def CreateFact(self, request, context):
         _trace(context)  # [log]
@@ -664,6 +717,25 @@ def _fact_text(text: str) -> str:
     text = " ".join(strip_hidden_characters(text or "").split())
 
     return text if 0 < len(text) <= facts_repo.MAX_FACT_CHARS else ""
+
+
+def to_proposal(item: dict):
+    return chat_pb2.FactProposal(
+        thread_id=item["thread_id"],
+        conversation_id=item["conversation_id"],
+        user_message_id=item["message_id"],
+        assistant_message_id=answer_id_for(item["message_id"]),
+        items=[
+            chat_pb2.ProposedFact(
+                index=int(entry.get("index", 0)),
+                op=str(entry.get("op", "")),
+                text=str(entry.get("text", "")),
+                previous=str(entry.get("previous", "")),
+            )
+            for entry in item["items"]
+        ],
+        created_at=to_timestamp(item["created_at"]),
+    )
 
 
 def to_fact(item: dict):
