@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Identity } from "../types";
-import { getHealth } from "../api";
+import {
+  UnauthorizedError,
+  deleteChat,
+  getHealth,
+  setMessageForgotten,
+} from "../api";
+import { isForgetCommand } from "../services/forgetCommand";
 import { RateLimitError, useChatSocket } from "../hooks/useChatSocket";
 import { useConversations } from "../hooks/useConversations";
 import { useChatMessages } from "../hooks/useChatMessages";
-import { useDocuments } from "../hooks/useDocuments";
+import { useDocuments, type Notice } from "../hooks/useDocuments";
 import { Sidebar } from "../components/Sidebar";
 import { ConnectionStatus } from "../components/ConnectionStatus";
 import { ErrorBanner } from "../components/ErrorBanner";
@@ -12,6 +18,8 @@ import { MessageList } from "../components/MessageList";
 import { ChatInput } from "../components/ChatInput";
 import { DocumentPanel } from "../components/DocumentPanel";
 import { Toasts } from "../components/toasts";
+import { MemoryPanel } from "../components/MemoryPanel";
+import { ThemeToggle } from "../components/ThemeToggle";
 import {
   CloseIcon,
   FileIcon,
@@ -60,6 +68,7 @@ export function ChatPage({
     removeMessage,
     removeAfter,
     removeChat,
+    setExchangeForgotten,
   } = useChatMessages(selectedId, selectedIsLocal, onLogout);
 
   const { status, send, cancel } = useChatSocket(onLogout);
@@ -95,6 +104,10 @@ export function ChatPage({
         : [...current, id],
     );
   }, []);
+
+  // The documents each question was sent with, so retry, edit and regenerate
+  // use the same ones after the chat box has been cleared. Kept until a reload.
+  const messageDocsRef = useRef(new Map<string, readonly string[]>());
 
   const [draft, setDraft] = useState("");
 
@@ -213,6 +226,10 @@ export function ChatPage({
 
       markSending(conversationId, true);
 
+      // A question from before a reload has no record: use what is ticked now
+      const documentIds =
+        messageDocsRef.current.get(messageId) ?? selectedDocIds;
+
       updateMessage(conversationId, messageId, (message) => ({
         ...message,
         status: "pending",
@@ -248,9 +265,10 @@ export function ChatPage({
             conversation_id: conversationId,
             user_message_id: messageId,
             regenerate,
-            // Left out when nothing is ticked: no document search at all
-            ...(selectedDocIds.length > 0
-              ? { document_ids: [...selectedDocIds] }
+            // Left out when no document was chosen: the server then searches
+            // all the user's documents
+            ...(documentIds.length > 0
+              ? { document_ids: [...documentIds] }
               : {}),
           },
           handleToken,
@@ -317,12 +335,111 @@ export function ChatPage({
     ],
   );
 
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const closeMemory = useCallback(() => setMemoryOpen(false), []);
+
+  // Messages about forgetting. Negative ids never clash with document notices.
+  const [memoryNotices, setMemoryNotices] = useState<Notice[]>([]);
+  const memoryNoticeId = useRef(0);
+
+  const showMemoryNotice = useCallback((kind: Notice["kind"], message: string) => {
+    memoryNoticeId.current -= 1;
+    const id = memoryNoticeId.current;
+
+    setMemoryNotices((current) => [...current, { id, kind, message }]);
+  }, []);
+
+  const dismissNotice = useCallback(
+    (id: number) => {
+      if (id < 0) {
+        setMemoryNotices((current) => current.filter((item) => item.id !== id));
+      } else {
+        dismissDocumentNotice(id);
+      }
+    },
+    [dismissDocumentNotice],
+  );
+
+  // Forget a question and its answer, or remember them again.
+  // Returns false if the user said no or it can not be done now.
+  const handleForget = useCallback(
+    (messageId: string, forgotten: boolean): boolean => {
+      const conversationId = selectedId;
+      const index = messages.findIndex((message) => message.id === messageId);
+
+      if (index === -1 || sendingRef.current.has(conversationId)) return false;
+
+      if (
+        forgotten &&
+        !window.confirm(
+          "Forget this message and its reply?\n\n" +
+            "The AI will no longer use them in this chat or any other chat. " +
+            "They stay visible here, and you can undo this with Remember.\n\n" +
+            "Other replies that already repeated this information are not changed.",
+        )
+      ) {
+        return false;
+      }
+
+      const reply = messages[index + 1];
+      const ids = reply?.role === "assistant" ? [messageId, reply.id] : [messageId];
+
+      setMessageForgotten(conversationId, messageId, forgotten)
+        .then(() => {
+          ids.forEach((id) =>
+            updateMessage(conversationId, id, (message) => ({ ...message, forgotten })),
+          );
+          showMemoryNotice(
+            "success",
+            forgotten
+              ? "Forgotten. The AI will no longer use that message or its reply."
+              : "The AI can use that message and its reply again.",
+          );
+        })
+        .catch((error: unknown) => {
+          if (error instanceof UnauthorizedError) {
+            onLogout();
+            return;
+          }
+
+          showMemoryNotice(
+            "error",
+            "Could not change what the AI remembers. Nothing was changed on screen; please try again.",
+          );
+        });
+
+      return true;
+    },
+    [messages, onLogout, selectedId, showMemoryNotice, updateMessage],
+  );
+
   // Send a brand-new message.
   const handleSend = useCallback(
     (rawText?: string) => {
       const query = (rawText ?? draft).trim().slice(0, 4000);
 
       if (!query || sendingRef.current.has(selectedId) || !selectedId) {
+        return;
+      }
+
+      // "forget this" is not sent to the AI: it forgets the last question
+      if (historyStatus === "ready" && isForgetCommand(query)) {
+        const target = [...messages]
+          .reverse()
+          .find(
+            (message) =>
+              message.role === "user" &&
+              !message.forgotten &&
+              message.status !== "failed",
+          );
+
+        if (!target) {
+          showMemoryNotice("info", "There is no earlier message in this chat to forget.");
+          setDraft("");
+        } else if (handleForget(target.id, true)) {
+          setDraft("");
+        }
+
         return;
       }
 
@@ -347,20 +464,28 @@ export function ChatPage({
       // The documents popover has done its job once the question is sent
       setDocsOpen(false);
 
+      // The chosen documents go with this question and leave the chat box
+      messageDocsRef.current.set(messageId, selectedDocIds);
+      setPickedDocIds([]);
+
       void sendExistingMessage(query, messageId, conversationId);
     },
     [
       addMessage,
       cooldownSeconds,
       draft,
+      handleForget,
       historyStatus,
+      messages,
+      selectedDocIds,
       selectedId,
       sendExistingMessage,
+      showMemoryNotice,
       touchConversation,
     ],
   );
 
-  // Retry a failed user message.
+  // Retry a user message that failed, or the last one if it got no answer.
   const handleRetry = useCallback(
     (messageId: string) => {
       const failedMessage = messages.find(
@@ -374,10 +499,14 @@ export function ChatPage({
         return;
       }
 
+      // Only the last message may be retried without having failed: the
+      // server drops everything after the message it answers again.
+      const unanswered = messages[messages.length - 1]?.id === messageId;
+
       if (
         !failedMessage ||
         failedMessage.role !== "user" ||
-        failedMessage.status !== "failed"
+        (failedMessage.status !== "failed" && !unanswered)
       ) {
         return;
       }
@@ -614,16 +743,40 @@ export function ChatPage({
     }
   };
 
+  // The list may change while the server is deleting, so the newest version of
+  // deleteConversation is the one to call afterwards.
+  const deleteFromListRef = useRef(deleteConversation);
+
+  useEffect(() => {
+    deleteFromListRef.current = deleteConversation;
+  }, [deleteConversation]);
+
   const handleDelete = (id: string) => {
     const confirmed = window.confirm(
-      "Remove this chat from your list in this browser? Your saved memory on the server is kept.",
+      "Delete this chat permanently?\n\n" +
+        "Its messages are erased and the AI will no longer remember them. " +
+        "This cannot be undone. Replies in other chats that already repeated " +
+        "the information are not changed.",
     );
 
-    if (confirmed) {
-      cancel(id);
-      removeChat(id);
-      deleteConversation(id);
-    }
+    if (!confirmed) return;
+
+    cancel(id);
+
+    deleteChat(id)
+      .then(() => {
+        removeChat(id);
+        deleteFromListRef.current(id);
+        showMemoryNotice("success", "Chat deleted.");
+      })
+      .catch((error: unknown) => {
+        if (error instanceof UnauthorizedError) {
+          onLogout();
+          return;
+        }
+
+        showMemoryNotice("error", "Could not delete the chat. Please try again.");
+      });
   };
 
   const handleSelect = (id: string) => {
@@ -663,8 +816,20 @@ export function ChatPage({
           onSelect={handleSelect}
           onDelete={handleDelete}
           onLogout={handleLogout}
+          onOpenMemory={() => {
+            setMemoryOpen(true);
+            setSidebarOpen(false);
+          }}
         />
       </div>
+
+      {memoryOpen && (
+        <MemoryPanel
+          onClose={closeMemory}
+          onChanged={setExchangeForgotten}
+          onAuthError={onLogout}
+        />
+      )}
 
       <section className="chat-main" aria-label="Chat workspace">
         <header className="chat-topbar">
@@ -687,7 +852,10 @@ export function ChatPage({
             </strong>
           </div>
 
-          <ConnectionStatus status={status} />
+          <div className="topbar-actions">
+            <ConnectionStatus status={status} />
+            <ThemeToggle />
+          </div>
         </header>
 
         {apiError && (
@@ -709,7 +877,10 @@ export function ChatPage({
           </ErrorBanner>
         )}
 
-        <Toasts notices={documentNotices} onDismiss={dismissDocumentNotice} />
+        <Toasts
+          notices={[...documentNotices, ...memoryNotices]}
+          onDismiss={dismissNotice}
+        />
 
         <MessageList
           key={selectedId}
@@ -723,6 +894,7 @@ export function ChatPage({
           onRetry={handleRetry}
           onEdit={handleEdit}
           onRegenerate={handleRegenerate}
+          onForget={handleForget}
           actionsDisabled={isSending || cooldownSeconds > 0}
           onPrompt={(prompt) => {
             setDraft(prompt);
@@ -793,7 +965,9 @@ export function ChatPage({
 
           <p className="composer-disclaimer">
             AI can make mistakes. Sources are shown as context, not verified
-            facts.
+            facts. Messages are stored encrypted, sent to outside AI services
+            (Groq and Google) to create replies, and may be recalled in your
+            other chats. Nobody monitors chats for emergencies.
           </p>
         </footer>
       </section>

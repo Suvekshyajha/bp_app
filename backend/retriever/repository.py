@@ -10,7 +10,7 @@ import json
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import func, tuple_
+from sqlalchemy import func, or_, tuple_
 from sqlalchemy.exc import IntegrityError
 
 from database import SessionLocal
@@ -91,8 +91,13 @@ def get_or_create_conversation(
             return conversation is not None and conversation.user_id == user_id
 
 
+# SQL condition: the message has not been forgotten
+_REMEMBERED = or_(Message.forgotten.is_(None), Message.forgotten.is_(False))
+
+
 def load_chat_history(conversation_id: str) -> list[dict]:
     """The latest messages of one chat, oldest first, ready for the LLM.
+    Forgotten messages are left out.
 
     Call it BEFORE the new question is saved, so the question is not
     sent twice.
@@ -101,7 +106,7 @@ def load_chat_history(conversation_id: str) -> list[dict]:
     with SessionLocal() as db:
         rows = (
             db.query(Message)
-            .filter(Message.conversation_id == conversation_id)
+            .filter(Message.conversation_id == conversation_id, _REMEMBERED)
             .order_by(Message.created_at.desc(), Message.id.desc())
             .limit(HISTORY_MAX_MESSAGES)
             .all()
@@ -217,7 +222,7 @@ def get_turn_state(
             answer = {
                 "id": reply.id,
                 "content": reply.content,
-                "context": parse_context(reply.context),
+                "context": _without_forgotten(db, parse_context(reply.context)),
             }
 
         return {"query": question.content, "answer": answer}
@@ -291,7 +296,8 @@ def conversation_exists(conversation_id: str) -> bool:
 
 
 def delete_conversation(user_id: str, conversation_id: str) -> None:
-    """Delete one of the user's chats and all its messages.
+    """Delete one of the user's chats and all its messages, including the
+    copies of them saved as sources of answers in the user's other chats.
 
     Raises ConversationNotFound if there is no such chat for this user.
     (The search index is cleaned separately, see qdrant_store.)
@@ -303,9 +309,39 @@ def delete_conversation(user_id: str, conversation_id: str) -> None:
         if conversation is None or conversation.user_id != user_id:
             raise ConversationNotFound(conversation_id)
 
+        deleted = {
+            row.id for row in
+            db.query(Message.id).filter(Message.conversation_id == conversation_id)
+        }
+
         # The relationship cascades: the messages go with the chat
         db.delete(conversation)
+        _erase_sources(db, user_id, deleted)
         db.commit()
+
+
+def _erase_sources(db, user_id: str, message_ids: set[str]) -> None:
+    """Remove copies of these messages from the saved sources of the user's
+    answers. Unlike _without_forgotten this is permanent."""
+
+    if not message_ids:
+        return
+
+    answers = (
+        db.query(Message)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .filter(Conversation.user_id == user_id, Message.context.isnot(None))
+    )
+
+    for answer in answers:
+        context = parse_context(answer.context)
+        kept = [
+            item for item in context
+            if not (isinstance(item, dict) and item.get("id") in message_ids)
+        ]
+
+        if len(kept) != len(context):
+            answer.context = json.dumps(kept) if kept else None
 
 
 def owns_conversation(user_id: str, conversation_id: str) -> bool:
@@ -327,6 +363,214 @@ def parse_context(raw: str | None) -> list[dict]:
         return []
 
     return value if isinstance(value, list) else []
+
+
+# ---------- Forgetting ----------
+
+def exchange_of(user_id: str, conversation_id: str, message_id: str) -> list[dict]:
+    """A question and the answer right after it (if it has one).
+
+    [] if there is no such question in the chat. Raises ConversationNotFound if
+    the chat is not this user's.
+    """
+
+    if not owns_conversation(user_id, conversation_id):
+        raise ConversationNotFound(conversation_id)
+
+    with SessionLocal() as db:
+        question = (
+            db.query(Message)
+            .filter(
+                Message.id == message_id,
+                Message.conversation_id == conversation_id,
+                Message.role == "user",
+            )
+            .first()
+        )
+
+        if question is None:
+            return []
+
+        reply = (
+            db.query(Message)
+            .filter(
+                Message.conversation_id == conversation_id,
+                tuple_(Message.created_at, Message.id)
+                > tuple_(question.created_at, question.id),
+            )
+            .order_by(Message.created_at.asc(), Message.id.asc())
+            .first()
+        )
+
+        rows = [question]
+
+        if reply is not None and reply.role == "assistant":
+            rows.append(reply)
+
+        return [
+            {
+                "id": row.id,
+                "role": row.role,
+                "content": row.content,
+                "created_at": row.created_at,
+            }
+            for row in rows
+        ]
+
+
+def set_forgotten(conversation_id: str, message_ids: list[str], forgotten: bool) -> None:
+    with SessionLocal() as db:
+        db.query(Message).filter(
+            Message.conversation_id == conversation_id,
+            Message.id.in_(message_ids),
+        ).update({Message.forgotten: forgotten}, synchronize_session=False)
+        db.commit()
+
+
+def forgotten_ids(message_ids: list[str]) -> set[str]:
+    """Which of these messages have been forgotten."""
+
+    if not message_ids:
+        return set()
+
+    with SessionLocal() as db:
+        return _forgotten_among(db, message_ids)
+
+
+def _forgotten_among(db, message_ids: list[str]) -> set[str]:
+    rows = (
+        db.query(Message.id)
+        .filter(Message.id.in_(message_ids), Message.forgotten.is_(True))
+        .all()
+    )
+
+    return {row.id for row in rows}
+
+
+def _without_forgotten(db, context: list[dict]) -> list[dict]:
+    """Saved sources minus the forgotten messages. Filtered when read, not
+    erased, so remembering a message brings its copies back."""
+
+    ids = [
+        item["id"] for item in context
+        if isinstance(item, dict) and item.get("id")
+    ]
+
+    if not ids:
+        return context
+
+    hidden = _forgotten_among(db, ids)
+
+    return [
+        item for item in context
+        if not (isinstance(item, dict) and item.get("id") in hidden)
+    ]
+
+
+# ---------- What is remembered ----------
+
+def _memory(db, question: Message, conversation: Conversation) -> dict:
+    reply = (
+        db.query(Message)
+        .filter(
+            Message.conversation_id == question.conversation_id,
+            tuple_(Message.created_at, Message.id)
+            > tuple_(question.created_at, question.id),
+        )
+        .order_by(Message.created_at.asc(), Message.id.asc())
+        .first()
+    )
+
+    return {
+        "conversation_id": conversation.id,
+        "conversation_title": conversation.title or "",
+        "message_id": question.id,
+        "question": question.content,
+        "answer": (
+            reply.content if reply is not None and reply.role == "assistant" else ""
+        ),
+        "created_at": question.created_at,
+        "forgotten": bool(question.forgotten),
+    }
+
+
+def _questions_of(db, user_id: str):
+    return (
+        db.query(Message, Conversation)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .filter(Conversation.user_id == user_id, Message.role == "user")
+    )
+
+
+def list_memories(
+    user_id: str,
+    limit: int,
+    cursor: str | None,
+) -> tuple[list[dict], str | None]:
+    """The user's questions from all chats, newest first, with their answers.
+    Forgotten ones are included, so they can be remembered again."""
+
+    with SessionLocal() as db:
+        query = _questions_of(db, user_id)
+
+        if cursor:
+            cursor_time, cursor_id = decode_cursor(cursor)
+
+            query = query.filter(
+                tuple_(Message.created_at, Message.id)
+                < tuple_(cursor_time, cursor_id)
+            )
+
+        rows = (
+            query
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(limit + 1)
+            .all()
+        )
+
+        has_more = len(rows) > limit
+        items = [_memory(db, message, chat) for message, chat in rows[:limit]]
+
+    next_cursor = (
+        encode_cursor(items[-1]["created_at"], items[-1]["message_id"])
+        if has_more
+        else None
+    )
+
+    return items, next_cursor
+
+
+def memories_for(user_id: str, message_ids: list[str]) -> list[dict]:
+    """The memories these messages belong to, in the order given. An answer
+    counts for the question before it. Ids that are not the user's are skipped."""
+
+    found: dict[str, dict] = {}
+
+    with SessionLocal() as db:
+        for message_id in message_ids:
+            hit = db.get(Message, message_id)
+
+            if hit is None:
+                continue
+
+            query = _questions_of(db, user_id).filter(
+                Message.conversation_id == hit.conversation_id
+            )
+
+            if hit.role == "user":
+                query = query.filter(Message.id == hit.id)
+            else:
+                query = query.filter(
+                    tuple_(Message.created_at, Message.id)
+                    < tuple_(hit.created_at, hit.id)
+                ).order_by(Message.created_at.desc(), Message.id.desc())
+
+            row = query.first()
+
+            if row is not None and row[0].id not in found:
+                found[row[0].id] = _memory(db, row[0], row[1])
+
+    return list(found.values())
 
 
 # ---------- Reading history ----------
@@ -457,7 +701,8 @@ def list_messages(
                 "role": row.role,
                 "content": row.content,
                 "created_at": row.created_at,
-                "context": parse_context(row.context),
+                "context": _without_forgotten(db, parse_context(row.context)),
+                "forgotten": bool(row.forgotten),
             }
             for row in rows
         ]

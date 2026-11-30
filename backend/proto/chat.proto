@@ -14,6 +14,10 @@ service HistoryService {
     rpc ListConversations (ListConversationsRequest) returns (ListConversationsResponse);
     rpc ListMessages (ListMessagesRequest) returns (ListMessagesResponse);
     rpc DeleteConversation (DeleteConversationRequest) returns (DeleteConversationResponse);
+    // Makes the assistant forget (or remember again) a question and its answer
+    rpc SetMessageForgotten (SetMessageForgottenRequest) returns (SetMessageForgottenResponse);
+    // The user's questions from all chats: what the assistant can remember
+    rpc ListMemories (ListMemoriesRequest) returns (ListMemoriesResponse);
 }
 
 enum Role {
@@ -112,6 +116,7 @@ message Message {
     string content = 3;
     google.protobuf.Timestamp created_at = 4;
     repeated RetrievedMessage context = 5;   // the related messages an answer used
+    bool forgotten = 6;                      // not used as memory or history
 }
 
 message ListMessagesResponse {
@@ -125,3 +130,37 @@ message DeleteConversationRequest {
 }
 
 message DeleteConversationResponse {}
+
+message SetMessageForgottenRequest {
+    string user_id = 1;
+    string conversation_id = 2;
+    string message_id = 3;      // the user's question; its answer goes with it
+    bool forgotten = 4;         // false = remember it again
+}
+
+message SetMessageForgottenResponse {
+    repeated string message_ids = 1;   // the messages that changed
+}
+
+message ListMemoriesRequest {
+    string user_id = 1;
+    int32 page_size = 2;
+    string page_token = 3;
+    // Not empty: only what is related to this text, best first, one page
+    string search = 4;
+}
+
+message Memory {
+    string conversation_id = 1;
+    string conversation_title = 2;
+    string message_id = 3;      // the user's question
+    string question = 4;
+    string answer = 5;          // empty = never answered
+    google.protobuf.Timestamp created_at = 6;
+    bool forgotten = 7;
+}
+
+message ListMemoriesResponse {
+    repeated Memory memories = 1;
+    string next_page_token = 2;
+}

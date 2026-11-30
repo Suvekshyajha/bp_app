@@ -4,15 +4,18 @@ The data lives in the chat service now. These endpoints check who is asking
 (the session cookie) and pass the question on over gRPC.
 """
 
+import math
 import re
 
 import grpc
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, Field
 
 import chat_client
 from auth import get_current_user
 from chat_client import ChatServiceError
 from models import User
+from rate_limit import memory_search_limiter
 import logging
 
 logger = logging.getLogger(__name__)
@@ -100,3 +103,78 @@ async def delete_conversation(
         raise to_http_error(error)
 
     return Response(status_code=204)
+
+
+class ForgottenRequest(BaseModel):
+    forgotten: bool  # false = remember it again
+
+
+@router.put("/conversations/{conversation_id}/messages/{message_id}/forgotten")
+async def set_message_forgotten(
+    conversation_id: str,
+    message_id: str,
+    data: ForgottenRequest,
+    user: User = Depends(get_current_user),
+):
+    """Make the assistant forget a question and its answer, or remember them
+    again. They stay in the chat either way.
+
+    404 if there is no such question in one of the user's chats.
+    """
+
+    logger.info("Set forgotten=%s: user=%s conversation=%s", data.forgotten, user.id, conversation_id)  # [log]
+    if not CONVERSATION_ID_PATTERN.match(conversation_id) or not CONVERSATION_ID_PATTERN.match(message_id):
+        raise HTTPException(status_code=404, detail="Message not found.")
+
+    try:
+        ids = await chat_client.set_message_forgotten(
+            user.id, conversation_id, message_id, data.forgotten
+        )
+    except ChatServiceError as error:
+        if error.code == grpc.StatusCode.NOT_FOUND:
+            raise HTTPException(status_code=404, detail="Message not found.")
+
+        raise to_http_error(error)
+
+    return {"message_ids": ids}
+
+
+@router.get("/memories")
+async def list_memories(
+    limit: int = Query(CONVERSATIONS_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    cursor: str | None = Query(None),
+    user: User = Depends(get_current_user),
+):
+    """What the assistant can remember: the user's questions, newest first."""
+
+    try:
+        return await chat_client.list_memories(user.id, limit, cursor)
+    except ChatServiceError as error:
+        raise to_http_error(error)
+
+
+class MemorySearchRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+# A POST, so the search text never appears in an address or an access log
+@router.post("/memories/search")
+async def search_memories(
+    data: MemorySearchRequest,
+    user: User = Depends(get_current_user),
+):
+    """The remembered exchanges related to a text."""
+
+    allowed, retry_after = memory_search_limiter.allow(user.id)
+
+    if not allowed:
+        wait = max(1, math.ceil(retry_after))
+        raise HTTPException(
+            status_code=429,
+            detail=f"You are searching too quickly. Please wait {wait} seconds and try again.",
+        )
+
+    try:
+        return await chat_client.list_memories(user.id, MAX_PAGE_SIZE, None, data.text)
+    except ChatServiceError as error:
+        raise to_http_error(error)

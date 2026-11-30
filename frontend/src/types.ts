@@ -31,6 +31,7 @@ export interface ChatMessage {
   status?: MessageStatus;
   context?: RetrievedMessage[];
   error?: string;
+  forgotten?: boolean; // the AI no longer uses it; still shown here
 }
 
 export interface Conversation {
@@ -63,6 +64,7 @@ export interface ServerMessage {
   // The sources an answer was written with (document parts and older
   // messages). Saved with the answer, so they come back with the history.
   results?: RetrievedMessage[];
+  forgotten?: boolean;
 }
 
 export interface ChatRequest {
@@ -113,4 +115,15 @@ export interface ServerDocument {
   error?: string | null;
   chunk_count?: number | null;
   created_at: string | null;
+}
+
+// One question from any chat, as listed in the memory panel
+export interface Memory {
+  conversation_id: string;
+  conversation_title: string;
+  message_id: string;
+  question: string;
+  answer: string; // empty = never answered
+  created_at: string;
+  forgotten: boolean;
 }

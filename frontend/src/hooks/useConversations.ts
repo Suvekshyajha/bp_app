@@ -13,8 +13,8 @@ function userId(): string {
 }
 
 const selectedKey = () => "day2.selected." + userId();
-// The server has no delete endpoint yet, so chats removed here are remembered
-// as hidden in this browser.
+// Chats removed from the list stay hidden in this browser, so a page loaded
+// before the deletion finished can not bring one back.
 const hiddenKey = () => "day2.hidden." + userId();
 
 function newRecord(id: string): Conversation {
@@ -156,7 +156,8 @@ export function useConversations(onAuthError?: () => void) {
     );
   }, []);
 
-  // Hides the chat in this browser only. The server keeps it (and the memory).
+  // Takes the chat off the list. Deleting it on the server is the caller's job
+  // (deleteChat in api.ts), done first.
   const deleteConversation = useCallback(
     (id: string) => {
       hidden.add(id);

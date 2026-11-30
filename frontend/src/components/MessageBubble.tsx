@@ -35,6 +35,10 @@ const RegenerateIcon = () => (
   <svg {...iconProps}><path d="M20 12a8 8 0 1 1-2.6-5.9" /><path d="M20 4v5h-5" /></svg>
 );
 
+const ForgetIcon = () => (
+  <svg {...iconProps}><path d="M3 3l18 18" /><path d="M10.6 5.1A10 10 0 0 1 12 5c6 0 9.5 7 9.5 7a16 16 0 0 1-3 3.8M6.2 6.6A16 16 0 0 0 2.500 12S6 19 12 19a9.500 9.500 0 0 0 4-.9" /></svg>
+);
+
 // navigator.clipboard only exists on https pages, so there is a fallback
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -128,6 +132,8 @@ export function MessageBubble({
   onRegenerate,
   actionsDisabled,
   canRegenerate,
+  isLast = false,
+  onForget,
 }: {
   message: ChatMessage;
   onRetry: (id: string) => void;
@@ -135,9 +141,18 @@ export function MessageBubble({
   onRegenerate: (id: string) => void;
   actionsDisabled: boolean;
   canRegenerate: boolean;
+  isLast?: boolean; // the newest message in the chat
+  onForget?: (id: string, forgotten: boolean) => void;
 }) {
   const isUser = message.role === "user";
   const sources = documentSources(message.context);
+  // Something went wrong: sending failed, or the question never got an answer
+  const canRetry =
+    isUser && !message.forgotten &&
+    (message.status === "failed" || (isLast && message.status !== "pending"));
+  // Only a message the server has saved can be forgotten
+  const canForget =
+    isUser && onForget && message.status !== "pending" && message.status !== "failed";
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -213,6 +228,9 @@ export function MessageBubble({
                 </SourcesContext.Provider>
               </div>
             )}
+            {message.forgotten && (
+              <p className="forgotten-note">Forgotten: the AI no longer uses this.</p>
+            )}
             <div className="message-meta">
               <time dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>
               {isUser && message.status === "pending" && <span>Sending</span>}
@@ -224,27 +242,53 @@ export function MessageBubble({
         {isUser && message.status === "failed" && !editing && (
           <div className="message-error">
             <span>{message.error || "This message could not be sent."}</span>
-            <button type="button" onClick={() => onRetry(message.id)}>Retry</button>
           </div>
         )}
 
         {isUser && !editing && (
-          <div className="message-actions">
+          <div className={"message-actions" + (canRetry ? " message-actions--visible" : "")}>
             <CopyButton text={message.content} />
-            <button
-              type="button"
-              className="action-button"
-              onClick={startEdit}
-              disabled={actionsDisabled}
-              aria-label="Edit message"
-              title="Edit message"
-            >
-              <EditIcon /><span>Edit</span>
-            </button>
+            {/* Editing sends it again, so a forgotten message is remembered first */}
+            {!message.forgotten && (
+              <button
+                type="button"
+                className="action-button"
+                onClick={startEdit}
+                disabled={actionsDisabled}
+                aria-label="Edit message"
+                title="Edit message"
+              >
+                <EditIcon /><span>Edit</span>
+              </button>
+            )}
+            {canForget && (
+              <button
+                type="button"
+                className="action-button"
+                onClick={() => onForget(message.id, !message.forgotten)}
+                disabled={actionsDisabled}
+                aria-label={message.forgotten ? "Remember message" : "Forget message"}
+                title={message.forgotten ? "Let the AI use this again" : "Make the AI forget this and its reply"}
+              >
+                <ForgetIcon /><span>{message.forgotten ? "Remember" : "Forget"}</span>
+              </button>
+            )}
+            {canRetry && (
+              <button
+                type="button"
+                className="action-button"
+                onClick={() => onRetry(message.id)}
+                disabled={actionsDisabled}
+                aria-label="Retry message"
+                title="Retry message"
+              >
+                <RegenerateIcon /><span>Retry</span>
+              </button>
+            )}
           </div>
         )}
 
-        {!isUser && canRegenerate && (
+        {!isUser && canRegenerate && !message.forgotten && (
           <div className="message-actions">
             <button
               type="button"

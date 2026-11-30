@@ -1,4 +1,4 @@
-"""retrieve_messages must only search one user's messages in one chat, and
+"""retrieve_messages must search all chats of one user (and nobody else's), and
 only return messages that are relevant enough.
 
 The embedding models and the Qdrant server are replaced by fakes before
@@ -71,24 +71,19 @@ def reset_fake(monkeypatch):
 
 
 def search(**kwargs):
-    return retrieval.retrieve_messages(
-        "hi", user_id="u1", conversation_id="c1", **kwargs
-    )
+    return retrieval.retrieve_messages("hi", user_id="u1", **kwargs)
 
 
 def conditions(query_filter):
     return {c.key: c.match.value for c in query_filter.must}
 
 
-# ---------- one user, one chat ----------
+# ---------- one user, all of their chats ----------
 
-def test_filter_has_both_the_user_and_the_chat():
+def test_filter_has_the_user_and_no_chat():
     search()
 
-    assert conditions(fake_client.calls[0]["query_filter"]) == {
-        "user_id": "u1",
-        "conversation_id": "c1",
-    }
+    assert conditions(fake_client.calls[0]["query_filter"]) == {"user_id": "u1"}
 
 
 def test_both_prefetch_searches_use_the_same_filter():
@@ -98,21 +93,12 @@ def test_both_prefetch_searches_use_the_same_filter():
 
     assert len(call["prefetch"]) == 2
     for prefetch in call["prefetch"]:
-        assert conditions(prefetch.filter) == {
-            "user_id": "u1",
-            "conversation_id": "c1",
-        }
+        assert conditions(prefetch.filter) == {"user_id": "u1"}
 
 
-@pytest.mark.parametrize(
-    "user_id, conversation_id",
-    [("", "c1"), ("u1", ""), ("", "")],
-)
-def test_missing_id_is_refused_and_nothing_is_searched(user_id, conversation_id):
+def test_missing_user_id_is_refused_and_nothing_is_searched():
     with pytest.raises(ValueError):
-        retrieval.retrieve_messages(
-            "hi", user_id=user_id, conversation_id=conversation_id
-        )
+        retrieval.retrieve_messages("hi", user_id="")
 
     assert fake_client.calls == []
 
@@ -196,7 +182,7 @@ def test_vectors_that_are_passed_in_are_used_and_the_question_is_not_embedded_ag
     shared = {"dense": [1.0, 0.0], "sparse": {"indices": [7], "values": [1.0]}}
 
     results = retrieval.retrieve_messages(
-        query="q", user_id="u", conversation_id="c", vectors=shared
+        query="q", user_id="u", vectors=shared
     )
 
     assert [r["id"] for r in results] == ["a"]

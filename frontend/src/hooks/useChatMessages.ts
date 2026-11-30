@@ -30,6 +30,7 @@ function fromServer(item: ServerMessage): ChatMessage {
     status: item.role === "user" ? "sent" : undefined,
     // Without this the Sources panel would be empty after every reload
     context: item.results?.length ? item.results : undefined,
+    forgotten: item.forgotten || undefined,
   };
 }
 
@@ -205,6 +206,25 @@ export function useChatMessages(
     [change],
   );
 
+  // A question and the reply right after it were forgotten or remembered
+  const setExchangeForgotten = useCallback(
+    (id: string, messageId: string, forgotten: boolean) => {
+      change(id, (messages) => {
+        const index = messages.findIndex((message) => message.id === messageId);
+
+        if (index === -1) return messages;
+
+        return messages.map((message, position) =>
+          position === index ||
+          (position === index + 1 && message.role === "assistant")
+            ? { ...message, forgotten }
+            : message,
+        );
+      });
+    },
+    [change],
+  );
+
   const removeChat = useCallback((id: string) => {
     deletedRef.current.add(id);
 
@@ -229,5 +249,6 @@ export function useChatMessages(
     removeMessage,
     removeAfter,
     removeChat,
+    setExchangeForgotten,
   } as const;
 }

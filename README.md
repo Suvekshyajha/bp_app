@@ -1,6 +1,6 @@
 # INFO MATE
 
-A chat app with a memory. You talk to an AI assistant, and it can remember what you said earlier in the conversation. When you ask a question, the app searches your older messages for anything relevant and gives it to the AI along with your question. Everything that is saved is **encrypted**, so a copy of the database or of Qdrant's storage is unreadable without the server's key.
+A chat app with a memory. You talk to an AI assistant, and it can remember what you said earlier, even in another chat. When you ask a question, the app searches your older messages from all your chats for anything relevant and gives it to the AI along with your question. Everything that is saved is **encrypted**, so a copy of the database or of Qdrant's storage is unreadable without the server's key.
 
 > **Status: work in progress.** The chat pipeline, sign up / login, saved chat history, rate limiting, encryption at rest, document upload with questions about your documents, service-to-service tokens (with optional TLS), request-traced logging, continuous integration and automated tests are built.
 
@@ -16,11 +16,21 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Live answers:** the answer is streamed token by token, and you can stop it halfway (the part already written is kept). Up to 3 different chats can answer at the same time.
 
-- **Edit and regenerate:** edit a question you already sent, or ask for a new answer to it. Sending the same message id again returns the saved answer instead of asking the model a second time.
+- **Edit, regenerate and retry:** edit a question you already sent, ask for a new answer to it, or press **Retry** if it failed or got no answer. Sending the same message id again returns the saved answer instead of asking the model a second time.
 
-- **Memory inside a chat:** the app searches the older messages of your chat by meaning and keywords and gives the relevant ones to the AI, on top of the recent history.
+- **Memory across chats:** the app searches the older messages of all your chats by meaning and keywords and gives the relevant ones to the AI, on top of the current chat's recent history. Tell it something in one chat, then ask about it in a new one. Deleting a chat erases its messages, removes them from this search and from the saved sources of other answers. Replies elsewhere that already repeated the information are not changed.
 
-- **Private memory:** search is filtered by your user id and the chat id, so you only ever get your own messages.
+- **Forget a message:** press **Forget** under your question, or send "forget this" to forget your last one. After you confirm, the AI no longer uses that question or its reply as history, memory or a source, in any chat. Both stay visible, marked as forgotten, and **Remember** undoes it. Replies elsewhere that already repeated the information, and the chat title, are not changed.
+
+- **Light and dark mode:** the sun or moon button at the top switches between them. The choice is remembered in the browser; until you choose, the device setting is used.
+
+- **What the AI remembers:** the button in the sidebar lists your questions from all chats. You can search them by topic, use **Find related** to spot the same information elsewhere, and **Forget** or **Remember** each one.
+
+- **Private memory:** search is filtered by your user id, so you only ever get your own messages.
+
+- **Sensitive topics:** each new message is classed as normal, sensitive, grief or risk, and the answer's tone follows. The system prompt also carries basic safety rules for risk to life. If the classification fails, a short list of English risk phrases is used instead. A refused message that sounds like a risk gets a safety reply rather than the refusal. If the answer model fails on a risk message, a fixed safety reply is sent instead of an error. Helpline text is shown only if you set `CRISIS_HELPLINE_TEXT`. No person monitors the chats, and the classification can be wrong.
+
+- **Dated memories and privacy notice:** past messages reach the AI with the date they were written, and the chat screen says that messages go to outside AI services. The sign-up screen explains this before an account is made.
 
 - **Encrypted at rest:** message text and chat titles are encrypted before they are written to SQLite, and the message text stored in Qdrant is encrypted too. Only the retriever holds the key (see [Encryption at rest](#encryption-at-rest)).
 
@@ -34,7 +44,7 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Live chat screen:** typing indicator, connection status, automatic reconnect, retry for failed messages, and the related past messages shown as context under each answer.
 
-- **Ask about your documents:** upload a PDF, DOCX, TXT or Markdown file (up to 10 MB), wait until it shows **Ready**, tick it, and ask questions about it. Up to 5 documents can be ticked per question, and the answer is written from the best matching parts of them. If you tick nothing, the app searches all your ready documents instead (with a stricter relevance check) and tells the AI which documents you have.
+- **Ask about your documents:** upload a PDF, DOCX, TXT or Markdown file (up to 10 MB), wait until it shows **Ready**, tick it, and ask questions about it. A tick applies to the question you send and then clears from the chat box; tick it again for the next question. Up to 5 documents can be ticked per question, and the answer is written from the best matching parts of them. If you tick nothing, the app searches all your ready documents instead (with a stricter relevance check) and tells the AI which documents you have.
 
 - **Short documents are never missed:** a document (or a selection of documents) that is only 4 parts long or less is given to the AI in full, so a short file is not dropped by the relevance check.
 
@@ -62,7 +72,7 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 3. You type a message. It travels over a WebSocket to the **orchestrator**, which checks your session and the rate limit.
 
-4. The orchestrator passes the question to the **retriever**, which searches the **older messages of this chat** for ones related to what you just asked.
+4. The orchestrator passes the question to the **retriever**, which searches the **older messages of all your chats** for ones related to what you just asked.
 
 5. Your question, the recent history and those related messages are sent to an AI model.
 
@@ -264,7 +274,7 @@ There is no shared stream between users any more, so a slow answer never holds u
 
 5. Save the question, then index it in Qdrant in the background. It is saved **after** the search, so a question cannot find itself.
 
-6. Stream the answer from Groq.
+6. Stream the answer from Groq, in the tone chosen for the message. The tone is judged by a separate model call (`assess_care`) that runs at the same time as the two searches; if it fails, the answer is written as normal.
 
 7. Save the answer, then index it in the background.
 
@@ -288,7 +298,7 @@ Each saved message is turned into two kinds of vectors:
 
 - **Sparse** (`Qdrant/bm25`): captures **keywords**.
 
-A search runs both and merges the two ranked lists with **Reciprocal Rank Fusion (RRF)**. This is called hybrid search. Results are filtered by `user_id` and `conversation_id`, so a user only searches their own messages in that chat. Matches whose dense similarity is below a threshold (default 0.5, set with `RETRIEVAL_MIN_SIMILARITY`) are dropped, so unrelated messages are kept away from the AI. The default has not been tuned for this model yet: compare the `Retrieval:` log lines with real questions and adjust it.
+A search runs both and merges the two ranked lists with **Reciprocal Rank Fusion (RRF)**. This is called hybrid search. Chat results are filtered by `user_id`, so a user searches all of their own chats and nobody else's. Matches whose dense similarity is below a threshold (default 0.5, set with `RETRIEVAL_MIN_SIMILARITY`) are dropped, so unrelated messages are kept away from the AI. The default has not been tuned for this model yet: compare the `Retrieval:` log lines with real questions and adjust it.
 
 The vectors are always made from the plain text, **before** the text is encrypted for storage.
 
@@ -620,9 +630,13 @@ CHAT_SERVICE_TOKEN=the_token_you_made_for_the_chat_service
 | `CHAT_DB_PATH` | Optional. Keeps the retriever's `chat.db` somewhere other than `backend/retriever`. |
 | `RETRIEVAL_MIN_SIMILARITY` | Optional. Minimum similarity (0 to 1) for a related message, or a document part when no document is chosen, to be used. Default 0.5, not yet tuned: the scale belongs to the embedding model. |
 | `RETRIEVAL_SELECTED_MIN_SIMILARITY` | Optional. The lower floor used when the user ticked documents. Default 0.2. It is never stricter than `RETRIEVAL_MIN_SIMILARITY`. Set it to 0.5 or more to switch the relaxed floor off. |
+| `CARE_MODEL`, `CARE_TIMEOUT_SECONDS` | Optional. The model that judges how sensitive a message is (default: `GROQ_MODEL`) and how long to wait for it (default 5 seconds). |
+| `CARE_GROQ_API_KEY` | Optional. A separate Groq key used only for that judgement. Without it `GROQ_API_KEY` is used. Groq applies rate limits per organization, so a key from the same organization shares the same limits. |
+| `CRISIS_HELPLINE_TEXT` | Optional. Text the app adds under every reply to a message classed as a risk to life, for example local emergency and helpline numbers. Write `\n` for a new line. Verify every number yourself. Empty by default. |
 | `RETRIEVAL_SMALL_SELECTION_CHUNKS` | Optional. Ticked documents with this many parts or fewer are given to the AI whole. Default 4. |
 | `PROMPT_BUDGET_CHARS` | Optional. Size limit of the whole prompt. Default 24000. |
 | `DOC_BUDGET_CHARS` | Optional. How much document text goes into one prompt. Default 12000. |
+| `PAST_BUDGET_CHARS`, `MAX_PAST_MESSAGE_CHARS`, `MAX_HISTORY_MESSAGE_CHARS` | Optional. Size limits for the related past messages (all of them, default 3000; each one, default 600) and for each message of the chat history (default 3000). If Groq still says a request is too large, it is sent again with less history, document text and past messages. |
 | `MAX_AVAILABLE_DOCUMENTS` | Optional. Most document names told to the AI when no document is ticked. Default 50. |
 | `MAX_QUERY_CHARS` | Optional. Longest question accepted. Default 4000. |
 | `LOG_LEVEL` | Optional. `INFO` by default. |
@@ -775,6 +789,19 @@ npx vitest                            # frontend watch mode (re-runs on save)
 npx vitest run src/api.test.ts        # one frontend file
 ```
 
+### Checking reply quality and search tuning
+
+Two scripts in `backend
+etriever` use the real AI services (your keys and quota) with invented messages only. They are not part of the tests.
+
+```powershell
+python evaluate_replies.py --care-only   # does each sample get the right care level?
+python evaluate_replies.py --show        # also write and check the replies (waits between samples)
+python tune_similarity.py                # which RETRIEVAL_MIN_SIMILARITY fits the embedding model
+```
+
+The reply checks are simple text rules, so read the replies too. A missed risk message makes `evaluate_replies.py` exit with an error. `tune_similarity.py` only prints a suggestion; the same setting also affects document search when no document is ticked.
+
 ### Continuous integration
 
 `.github/workflows/ci.yml` runs on every pull request and on every push to `dev` or `main`:
@@ -870,8 +897,6 @@ Some modules read a secret when they are imported (for example the Groq key, or 
 - `INGEST_SERVICE_TOKEN` and `CHAT_ENCRYPTION_KEYS` are both required. Use the same `CHAT_ENCRYPTION_KEYS` as the retriever, or document text cannot be read when you ask about it.
 
 ## Known limitations
-
-- **Deleting a chat only hides it in this browser.** There is no delete endpoint yet, so the chat (and its memory) stays on the server and shows up again in other browsers.
 
 - **Long documents are searched, not read whole.** A document with more than 4 parts only gives the AI its best matching parts, so a request like "summarize the whole document" only sees those. Shorter documents are given in full.
 

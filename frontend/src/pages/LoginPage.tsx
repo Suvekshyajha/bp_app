@@ -2,7 +2,14 @@ import { useState, type FormEvent } from "react";
 import type { Identity } from "../types";
 import { setIdentity } from "../services/identity";
 import { API_BASE_URL } from "../config";
-import { ArrowRightIcon, EyeIcon, EyeOffIcon } from "../components/Icons";
+import {
+  ArrowRightIcon,
+  ChatIcon,
+  EyeIcon,
+  EyeOffIcon,
+  FileIcon,
+} from "../components/Icons";
+import { ThemeToggle } from "../components/ThemeToggle";
 
 export function LoginPage({
   onAuthenticated,
@@ -82,7 +89,8 @@ export function LoginPage({
 
   return (
     <main className="login-page">
-      <section className="login-card" aria-labelledby="login-title">
+      <ThemeToggle className="theme-toggle--corner" />
+      <aside className="login-aside">
         <div className="login-brand">
           <div className="brand-mark brand-mark--large" aria-hidden="true">
             I
@@ -92,127 +100,178 @@ export function LoginPage({
           </span>
         </div>
 
-        {/* The key replays the short fade when switching log in / sign up */}
-        <div className="login-intro" key={isSignup ? "signup" : "login"}>
-          <h1 id="login-title">
-            {isSignup
-              ? "Create your account."
-              : "Welcome back to your thinking space."}
-          </h1>
-
-          <p className="login-description">
-            {isSignup
-              ? "Create an account to start chatting and save your conversation history."
-              : "Log in to continue your conversations."}
+        <div className="login-context">
+          <p className="login-context-title">
+            Your conversations, with context.
           </p>
+          <p className="login-context-copy">
+            Come back to earlier chats and documents without starting over.
+          </p>
+
+          {/* Pictures only: nothing here can be used */}
+          <div className="login-preview" aria-hidden="true">
+            <div className="preview-card preview-card--chat">
+              <ChatIcon />
+              <span className="preview-line preview-line--medium" />
+              <span className="preview-line preview-line--short" />
+              <span className="preview-line preview-line--tint" />
+            </div>
+            <div className="preview-card preview-card--document">
+              <FileIcon />
+              <span className="preview-line" />
+              <span className="preview-line preview-line--medium" />
+              <span className="preview-line" />
+              <span className="preview-line preview-line--short" />
+            </div>
+            <div className="preview-card preview-card--recent">
+              <ChatIcon />
+              <span className="preview-line" />
+              <span className="preview-line preview-line--short" />
+            </div>
+          </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="login-form">
-          {isSignup && (
-            <div className="form-field form-field--enter">
-              <label htmlFor="display-name">Your name</label>
-              <input
-                id="display-name"
-                type="text"
-                autoComplete="name"
-                maxLength={48}
-                value={displayName}
-                onChange={(event) => setDisplayName(event.target.value)}
-                placeholder="Your name"
-                required
-              />
-            </div>
-          )}
+        <p className="login-context-footer">
+          A private place for your conversations and files.
+        </p>
+      </aside>
 
-          <div className="form-field">
-            <label htmlFor="email">Email address</label>
-            <input
-              id="email"
-              type="email"
-              autoComplete="email"
-              maxLength={254}
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@example.com"
-              required
-            />
+      <div className="login-main">
+        <section className="login-card" aria-labelledby="login-title">
+          {/* The key replays the short fade when switching log in / sign up */}
+          <div className="login-intro" key={isSignup ? "signup" : "login"}>
+            <h1 id="login-title">
+              {isSignup
+                ? "Create your account."
+                : "Welcome back to your thinking space."}
+            </h1>
+
+            <p className="login-description">
+              {isSignup
+                ? "Create an account to start chatting and save your conversation history."
+                : "Log in to continue your conversations."}
+            </p>
           </div>
 
-          <div className="form-field">
-            <label htmlFor="password">Password</label>
-            <div className="password-field">
+          <form onSubmit={handleSubmit} className="login-form">
+            {isSignup && (
+              <div className="form-field form-field--enter">
+                <label htmlFor="display-name">Your name</label>
+                <input
+                  id="display-name"
+                  type="text"
+                  autoComplete="name"
+                  maxLength={48}
+                  value={displayName}
+                  onChange={(event) => setDisplayName(event.target.value)}
+                  placeholder="Your name"
+                  required
+                />
+              </div>
+            )}
+
+            <div className="form-field">
+              <label htmlFor="email">Email address</label>
               <input
-                id="password"
-                type={showPassword ? "text" : "password"}
-                autoComplete={isSignup ? "new-password" : "current-password"}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                placeholder="Enter your password"
-                minLength={8}
-                aria-describedby={isSignup ? "password-hint" : undefined}
+                id="email"
+                type="email"
+                autoComplete="email"
+                maxLength={254}
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="you@example.com"
                 required
               />
-              <button
-                type="button"
-                className="password-toggle"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                title={showPassword ? "Hide password" : "Show password"}
-                onClick={() => setShowPassword((shown) => !shown)}
-              >
-                {showPassword ? <EyeOffIcon /> : <EyeIcon />}
-              </button>
             </div>
+
+            <div className="form-field">
+              <label htmlFor="password">Password</label>
+              <div className="password-field">
+                <input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete={isSignup ? "new-password" : "current-password"}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="Enter your password"
+                  minLength={8}
+                  aria-describedby={isSignup ? "password-hint" : undefined}
+                  required
+                />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  title={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((shown) => !shown)}
+                >
+                  {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+                </button>
+              </div>
+              {isSignup && (
+                <p className="field-hint" id="password-hint">
+                  Use at least 8 characters.
+                </p>
+              )}
+            </div>
+
             {isSignup && (
-              <p className="field-hint" id="password-hint">
-                Use at least 8 characters.
+              <div className="signup-privacy">
+                <strong>Before you sign up</strong>
+                <ul>
+                  <li>Your chats and documents are stored encrypted.</li>
+                  <li>Their text is sent to outside AI services (Groq and Google) to create replies.</li>
+                  <li>The AI may recall earlier chats in new ones. You can make it forget, or delete a chat.</li>
+                  <li>Nobody monitors chats. In an emergency, contact local emergency services.</li>
+                </ul>
+              </div>
+            )}
+
+            {error && (
+              <p className="error-message" role="alert">
+                {error}
               </p>
             )}
-          </div>
 
-          {error && (
-            <p className="error-message" role="alert">
-              {error}
-            </p>
-          )}
+            <button
+              type="submit"
+              className="primary-button"
+              aria-busy={loading}
+              disabled={
+                loading ||
+                !email.trim() ||
+                !password ||
+                (isSignup && !displayName.trim())
+              }
+            >
+              {loading
+                ? "Please wait..."
+                : isSignup
+                  ? "Create account"
+                  : "Log in"}
+              {loading ? (
+                <span className="button-spinner" aria-hidden="true" />
+              ) : (
+                <ArrowRightIcon />
+              )}
+            </button>
+          </form>
 
-          <button
-            type="submit"
-            className="primary-button"
-            aria-busy={loading}
-            disabled={
-              loading ||
-              !email.trim() ||
-              !password ||
-              (isSignup && !displayName.trim())
-            }
-          >
-            {loading
-              ? "Please wait..."
-              : isSignup
-                ? "Create account"
-                : "Log in"}
-            {loading ? (
-              <span className="button-spinner" aria-hidden="true" />
-            ) : (
-              <ArrowRightIcon />
-            )}
-          </button>
-        </form>
-
-        <p className="privacy-footnote">
-          {isSignup ? "Already have an account? " : "Don't have an account? "}
-          <button
-            type="button"
-            onClick={() => {
-              setIsSignup(!isSignup);
-              setShowPassword(false);
-              setError("");
-            }}
-          >
-            {isSignup ? "Log in" : "Sign up"}
-          </button>
-        </p>
-      </section>
+          <p className="privacy-footnote">
+            {isSignup ? "Already have an account? " : "Don't have an account? "}
+            <button
+              type="button"
+              onClick={() => {
+                setIsSignup(!isSignup);
+                setShowPassword(false);
+                setError("");
+              }}
+            >
+              {isSignup ? "Log in" : "Sign up"}
+            </button>
+          </p>
+        </section>
+      </div>
     </main>
   );
 }

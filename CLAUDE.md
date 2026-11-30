@@ -1,0 +1,94 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+INFO MATE is a chat app with cross-chat memory and document Q&A. `README.md` is the full reference for features, setup, environment variables and troubleshooting.
+
+## Commands
+
+### Run
+
+```powershell
+.\run-all.ps1        # Qdrant (Docker), retriever, ingestion API + worker, orchestrator, frontend
+```
+
+Manually: `docker compose up -d`, then `python main.py` in `backend/retriever` and `backend/ingestion`, `python worker.py` in `backend/ingestion`, `uvicorn main:app --reload --port 8000` in `backend/orchestrator`, `npm run dev` in `frontend`. Ports: Qdrant 6333, retriever 50051, ingestion 8100, orchestrator 8000, frontend 5173.
+
+One-time setup (shared venv in `backend/.venv`): install `orchestrator/requirements-dev.txt`, `retriever/requirements.txt`, `ingestion/requirements.txt` and `pip install -e shared_common`. `run-all.ps1` prefers a service's own `.venv` over `backend/.venv`.
+
+### Test, lint, build
+
+Run backend tests from inside the service folder (`orchestrator`, `retriever`, `ingestion` or `shared_common`). Per-service `.venv` folders may be incomplete; `backend/.venv` is the one to use. No Qdrant, Docker or real keys are needed, but some modules need a secret to exist at import time.
+
+```bash
+cd backend/retriever
+GROQ_API_KEY=dummy ../.venv/Scripts/python.exe -m pytest
+../.venv/Scripts/python.exe -m pytest tests/test_turn.py          # one file
+../.venv/Scripts/python.exe -m pytest -k rewrite                  # by name
+
+cd frontend
+npm test
+npx vitest run src/api.test.ts   # one file
+npm run lint
+npm run build                    # tsc type-check, then Vite build
+```
+
+CI (`.github/workflows/ci.yml`) runs the frontend, `shared_common` and all three services on pull requests and on pushes to `dev`, `main` and `langraph-implement`.
+
+### gRPC code
+
+`*_pb2*.py` files are generated and git-ignored. After editing `backend/proto`, regenerate into both services that use the contract (`chat.proto`: orchestrator and retriever; `ingest.proto`: orchestrator and ingestion), from the repository root:
+
+```bash
+python -m grpc_tools.protoc -I backend/proto --python_out=backend/retriever --grpc_python_out=backend/retriever backend/proto/chat.proto
+```
+
+## Architecture
+
+```
+Browser (React/Vite) --REST + WebSocket--> orchestrator (FastAPI)
+orchestrator --gRPC + service token--> retriever   --> Groq, Qdrant, chat database
+orchestrator --gRPC + service token--> ingestion (API + worker) --> Qdrant, ingest database
+```
+
+- **orchestrator**: users, sessions, rate limits, origin checks, and relaying. It takes `user_id` from the session only. It never stores messages or calls the LLM.
+- **retriever**: owns conversations and the whole chat turn. The internal services trust the `user_id` they are given, so every database lookup and Qdrant query must filter by it.
+- **ingestion**: the API accepts uploads and writes a job row; the worker parses, chunks, embeds, encrypts and upserts, marking a document `ready` last. It never calls the retriever; Qdrant is the only link (ingestion writes document chunks, the retriever only reads them).
+- **shared_common** (package `common`): encryption, embeddings (Gemini dense, BM25 sparse), prompt sanitising, service auth, logging, database engine. Modules such as `retriever/crypto.py` and `retriever/embeddings.py` only re-export it.
+
+A new field or action in chat history usually spans `chat.proto`, `retriever/repository.py` and `main.py`, `orchestrator/chat_client.py` and `history.py`, then `frontend/src` (`types.ts`, `api.ts`, hooks, components).
+
+### The chat turn (retriever)
+
+`turn.py` holds the LangGraph nodes; `turn_graph.py` holds only the wiring:
+
+```
+check_input -> check_replay -> cut_old -> load_history -> rewrite_question -> plan_search
+  -> [retrieve_chat | retrieve_docs | assess_care] -> emit_context -> save_question -> generate
+```
+
+`check_input` can end in `refuse`, and `check_replay` in `replay`.
+
+- Node functions must stay in `turn.py`: tests patch names in that module, and `turn_graph.py` must not import `turn` at load time.
+- `tests/test_turn_graph.py` asserts the exact nodes, edges and log-line count, so graph changes need test updates.
+- Test fakes for `stream_response` have narrow signatures, so `node_generate` passes optional arguments only when they have a value.
+- `save_question` runs after the searches so a question cannot retrieve itself. `generate` both streams and saves, so a stopped answer is still kept.
+- The browser's `user_message_id` is the idempotency key. Edit, regenerate and retry delete that message and everything after it.
+- Up to three LLM calls per question: rewrite, care level, answer. A failed rewrite or care call must not break the chat.
+
+### Memory and prompt
+
+- Message search covers all of a user's chats. Forgotten messages (`Message.forgotten`) must stay out of history, the search index, search results and saved sources, including when sources are read back.
+- `llm.py` builds the prompt: the system prompt, trimmed history, and delimited reference blocks. Stored or uploaded text is untrusted and goes through `common.sanitize`. A 413 from Groq is retried with less context.
+- Care levels (`normal`, `sensitive`, `grief`, `risk`) change the tone. Helpline text comes only from `CRISIS_HELPLINE_TEXT`; the model must never write phone numbers.
+
+### Data
+
+- SQLite by default, Postgres when `DATABASE_URL` is set. There is no migration tool: new retriever columns go in `NEW_COLUMNS` in `retriever/database.py`.
+- Message text, titles and document text are encrypted at rest. The retriever and ingestion need the same `CHAT_ENCRYPTION_KEYS`.
+- SQL is the source of truth for messages; Qdrant indexing happens in the background. When deleting or forgetting, remove search points first so a failure can be retried safely.
+- Never log question, answer or document text.
+
+## Deployment
+
+The frontend is on Vercel (`vercel.json`). The whole backend runs as one Render container (`render.yaml`, `backend/render/`), which generates its own service tokens at start. `deploy/codespaces/` is a separate setup.
