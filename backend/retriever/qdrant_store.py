@@ -86,10 +86,12 @@ def store_message(
     role: str,
     content: str,
     message_id: str | None = None,
+    timestamp: datetime | None = None,
 ) -> str:
     """Generate embeddings and store a chat message in Qdrant.
 
     Pass the id the message has in SQLite, so both stores use the same id.
+    `timestamp` is when it was written (default: now).
     """
 
     message_id = message_id or str(uuid.uuid4())
@@ -114,7 +116,7 @@ def store_message(
                     "conversation_id": conversation_id,
                     "role": role,
                     "content": encrypt(content),
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": (timestamp or datetime.now(timezone.utc)).isoformat(),
                 },
             )
         ],

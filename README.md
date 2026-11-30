@@ -20,6 +20,8 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Memory across chats:** the app searches the older messages of all your chats by meaning and keywords and gives the relevant ones to the AI, on top of the current chat's recent history. Tell it something in one chat, then ask about it in a new one. Deleting a chat removes its messages from this search.
 
+- **Forget a message:** press **Forget** under your question, or send "forget this" to forget your last one. After you confirm, the AI no longer uses that question or its reply as history, memory or a source, in any chat. Both stay visible, marked as forgotten, and **Remember** undoes it. Replies elsewhere that already repeated the information, and the chat title, are not changed.
+
 - **Private memory:** search is filtered by your user id, so you only ever get your own messages.
 
 - **Sensitive topics:** each new message is classed as normal, sensitive, grief or risk, and the answer's tone follows. The system prompt also carries basic safety rules for risk to life. If the classification fails, a short list of English risk phrases is used instead. A refused message that sounds like a risk gets a safety reply rather than the refusal. Helpline text is shown only if you set `CRISIS_HELPLINE_TEXT`. No person monitors the chats, and the classification can be wrong.

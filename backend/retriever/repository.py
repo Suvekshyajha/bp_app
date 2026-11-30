@@ -10,7 +10,7 @@ import json
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import func, tuple_
+from sqlalchemy import func, or_, tuple_
 from sqlalchemy.exc import IntegrityError
 
 from database import SessionLocal
@@ -91,8 +91,13 @@ def get_or_create_conversation(
             return conversation is not None and conversation.user_id == user_id
 
 
+# SQL condition: the message has not been forgotten
+_REMEMBERED = or_(Message.forgotten.is_(None), Message.forgotten.is_(False))
+
+
 def load_chat_history(conversation_id: str) -> list[dict]:
     """The latest messages of one chat, oldest first, ready for the LLM.
+    Forgotten messages are left out.
 
     Call it BEFORE the new question is saved, so the question is not
     sent twice.
@@ -101,7 +106,7 @@ def load_chat_history(conversation_id: str) -> list[dict]:
     with SessionLocal() as db:
         rows = (
             db.query(Message)
-            .filter(Message.conversation_id == conversation_id)
+            .filter(Message.conversation_id == conversation_id, _REMEMBERED)
             .order_by(Message.created_at.desc(), Message.id.desc())
             .limit(HISTORY_MAX_MESSAGES)
             .all()
@@ -217,7 +222,7 @@ def get_turn_state(
             answer = {
                 "id": reply.id,
                 "content": reply.content,
-                "context": parse_context(reply.context),
+                "context": _without_forgotten(db, parse_context(reply.context)),
             }
 
         return {"query": question.content, "answer": answer}
@@ -327,6 +332,108 @@ def parse_context(raw: str | None) -> list[dict]:
         return []
 
     return value if isinstance(value, list) else []
+
+
+# ---------- Forgetting ----------
+
+def exchange_of(user_id: str, conversation_id: str, message_id: str) -> list[dict]:
+    """A question and the answer right after it (if it has one).
+
+    [] if there is no such question in the chat. Raises ConversationNotFound if
+    the chat is not this user's.
+    """
+
+    if not owns_conversation(user_id, conversation_id):
+        raise ConversationNotFound(conversation_id)
+
+    with SessionLocal() as db:
+        question = (
+            db.query(Message)
+            .filter(
+                Message.id == message_id,
+                Message.conversation_id == conversation_id,
+                Message.role == "user",
+            )
+            .first()
+        )
+
+        if question is None:
+            return []
+
+        reply = (
+            db.query(Message)
+            .filter(
+                Message.conversation_id == conversation_id,
+                tuple_(Message.created_at, Message.id)
+                > tuple_(question.created_at, question.id),
+            )
+            .order_by(Message.created_at.asc(), Message.id.asc())
+            .first()
+        )
+
+        rows = [question]
+
+        if reply is not None and reply.role == "assistant":
+            rows.append(reply)
+
+        return [
+            {
+                "id": row.id,
+                "role": row.role,
+                "content": row.content,
+                "created_at": row.created_at,
+            }
+            for row in rows
+        ]
+
+
+def set_forgotten(conversation_id: str, message_ids: list[str], forgotten: bool) -> None:
+    with SessionLocal() as db:
+        db.query(Message).filter(
+            Message.conversation_id == conversation_id,
+            Message.id.in_(message_ids),
+        ).update({Message.forgotten: forgotten}, synchronize_session=False)
+        db.commit()
+
+
+def forgotten_ids(message_ids: list[str]) -> set[str]:
+    """Which of these messages have been forgotten."""
+
+    if not message_ids:
+        return set()
+
+    with SessionLocal() as db:
+        return _forgotten_among(db, message_ids)
+
+
+def _forgotten_among(db, message_ids: list[str]) -> set[str]:
+    rows = (
+        db.query(Message.id)
+        .filter(Message.id.in_(message_ids), Message.forgotten.is_(True))
+        .all()
+    )
+
+    return {row.id for row in rows}
+
+
+def _without_forgotten(db, context: list[dict]) -> list[dict]:
+    """Saved sources minus the forgotten messages. Filtered when read, not
+    erased, so remembering a message brings its copies back."""
+
+    ids = [
+        item["id"] for item in context
+        if isinstance(item, dict) and item.get("id")
+    ]
+
+    if not ids:
+        return context
+
+    hidden = _forgotten_among(db, ids)
+
+    return [
+        item for item in context
+        if not (isinstance(item, dict) and item.get("id") in hidden)
+    ]
 
 
 # ---------- Reading history ----------
@@ -457,7 +564,8 @@ def list_messages(
                 "role": row.role,
                 "content": row.content,
                 "created_at": row.created_at,
-                "context": parse_context(row.context),
+                "context": _without_forgotten(db, parse_context(row.context)),
+                "forgotten": bool(row.forgotten),
             }
             for row in rows
         ]

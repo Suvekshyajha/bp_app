@@ -37,6 +37,7 @@ class Base(DeclarativeBase):
 NEW_COLUMNS = [
     # (table, column, SQL type)
     ("messages", "context", "TEXT"),
+    ("messages", "forgotten", "BOOLEAN"),
 ]
 
 

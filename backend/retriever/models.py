@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, ForeignKey, Index, String
+from sqlalchemy import Boolean, Column, ForeignKey, Index, String
 from sqlalchemy.orm import relationship
 
 from common.database import UTCDateTime
@@ -56,6 +56,10 @@ class Message(Base):
     # written with, as JSON text, encrypted like the content (it contains
     # message text). NULL for user messages and for older answers.
     context = Column(EncryptedText, nullable=True)
+
+    # True = the user asked the assistant to forget it. Still shown in the
+    # chat, but never used as history, memory or a source. NULL = remembered.
+    forgotten = Column(Boolean, nullable=True)
     created_at = Column(
         UTCDateTime,
         default=lambda: datetime.now(timezone.utc),
