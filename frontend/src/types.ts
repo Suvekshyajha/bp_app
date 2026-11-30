@@ -116,3 +116,14 @@ export interface ServerDocument {
   chunk_count?: number | null;
   created_at: string | null;
 }
+
+// One question from any chat, as listed in the memory panel
+export interface Memory {
+  conversation_id: string;
+  conversation_title: string;
+  message_id: string;
+  question: string;
+  answer: string; // empty = never answered
+  created_at: string;
+  forgotten: boolean;
+}

@@ -1,0 +1,212 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import type { Memory } from "../types";
+import {
+  UnauthorizedError,
+  getMemories,
+  searchMemories,
+  setMessageForgotten,
+} from "../api";
+import { CloseIcon } from "./Icons";
+
+const SHOWN_CHARS = 220;
+
+function short(text: string): string {
+  return text.length > SHOWN_CHARS ? text.slice(0, SHOWN_CHARS) + "…" : text;
+}
+
+function day(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString();
+}
+
+// Everything the AI can remember, from all chats, with Forget and Remember.
+export function MemoryPanel({
+  onClose,
+  onChanged,
+  onAuthError,
+}: {
+  onClose: () => void;
+  onChanged: (conversationId: string, messageId: string, forgotten: boolean) => void;
+  onAuthError: () => void;
+}) {
+  const [items, setItems] = useState<Memory[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [searchedFor, setSearchedFor] = useState(""); // "" = the full list
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState("");
+  const [error, setError] = useState("");
+  // Only the newest request may fill the list
+  const requestRef = useRef(0);
+  const onAuthErrorRef = useRef(onAuthError);
+
+  useEffect(() => {
+    onAuthErrorRef.current = onAuthError;
+  }, [onAuthError]);
+
+  const fail = useCallback((problem: unknown, message: string) => {
+    if (problem instanceof UnauthorizedError) onAuthErrorRef.current();
+    else setError(message);
+  }, []);
+
+  const fetchInto = useCallback(
+    (search: string, from: string | null) => {
+      const request = ++requestRef.current;
+
+      (search ? searchMemories(search) : getMemories(from))
+        .then((page) => {
+          if (request !== requestRef.current) return;
+
+          setItems((current) => (from ? [...current, ...page.items] : page.items));
+          setCursor(page.next_cursor);
+          setLoading(false);
+        })
+        .catch((problem: unknown) => {
+          if (request !== requestRef.current) return;
+
+          setLoading(false);
+          fail(problem, "Could not load your memories. Please try again.");
+        });
+    },
+    [fail],
+  );
+
+  useEffect(() => {
+    fetchInto("", null);
+  }, [fetchInto]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const show = (search: string) => {
+    setSearchedFor(search);
+    setError("");
+    setItems([]);
+    setCursor(null);
+    setLoading(true);
+    fetchInto(search, null);
+  };
+
+  const handleSearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    show(text.trim());
+  };
+
+  const toggle = (memory: Memory) => {
+    const forgotten = !memory.forgotten;
+
+    if (
+      forgotten &&
+      !window.confirm(
+        "Forget this question and its reply?\n\n" +
+          "The AI will no longer use them in any chat. They stay visible in " +
+          "their chat, and you can undo this with Remember.",
+      )
+    ) {
+      return;
+    }
+
+    setBusyId(memory.message_id);
+    setError("");
+
+    setMessageForgotten(memory.conversation_id, memory.message_id, forgotten)
+      .then(() => {
+        setItems((current) =>
+          current.map((item) =>
+            item.message_id === memory.message_id ? { ...item, forgotten } : item,
+          ),
+        );
+        onChanged(memory.conversation_id, memory.message_id, forgotten);
+      })
+      .catch((problem: unknown) =>
+        fail(problem, "Could not change what the AI remembers. Please try again."),
+      )
+      .finally(() => setBusyId(""));
+  };
+
+  return (
+    <div className="memory-overlay" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="memory-panel" role="dialog" aria-modal="true" aria-labelledby="memory-title">
+        <header className="memory-header">
+          <h2 id="memory-title">What the AI remembers</h2>
+          <button type="button" className="memory-close" aria-label="Close memory" onClick={onClose}>
+            <CloseIcon />
+          </button>
+        </header>
+
+        <p className="memory-intro">
+          Your questions from all chats. If the same information appears in
+          several places, use <strong>Find related</strong> and forget each one.
+        </p>
+
+        <form className="memory-search" onSubmit={handleSearch}>
+          <input
+            type="search"
+            value={text}
+            maxLength={500}
+            placeholder="Search by topic, for example: family"
+            aria-label="Search your memories"
+            onChange={(event) => setText(event.target.value)}
+          />
+          <button type="submit">Search</button>
+          {searchedFor && (
+            <button type="button" onClick={() => { setText(""); show(""); }}>Show all</button>
+          )}
+        </form>
+
+        {error && <p className="memory-error" role="alert">{error}</p>}
+
+        <ul className="memory-list">
+          {items.map((memory) => (
+            <li key={memory.message_id} className={memory.forgotten ? "is-forgotten" : ""}>
+              <span className="memory-meta">
+                {memory.conversation_title || "Chat"} · {day(memory.created_at)}
+                {memory.forgotten && " · Forgotten"}
+              </span>
+              <p className="memory-question">{short(memory.question)}</p>
+              {memory.answer && <p className="memory-answer">{short(memory.answer)}</p>}
+              <div className="memory-actions">
+                <button type="button" disabled={busyId !== ""} onClick={() => toggle(memory)}>
+                  {memory.forgotten ? "Remember" : "Forget"}
+                </button>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => {
+                    const search = memory.question.slice(0, 500);
+                    setText(search);
+                    show(search);
+                  }}
+                >
+                  Find related
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+
+        {loading && <p className="memory-note">Loading…</p>}
+        {!loading && !error && items.length === 0 && (
+          <p className="memory-note">
+            {searchedFor ? "Nothing related was found." : "Nothing is remembered yet."}
+          </p>
+        )}
+        {cursor && !loading && (
+          <button
+            type="button"
+            className="load-more-button"
+            onClick={() => { setLoading(true); fetchInto("", cursor); }}
+          >
+            Load more
+          </button>
+        )}
+      </section>
+    </div>
+  );
+}

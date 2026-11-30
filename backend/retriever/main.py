@@ -32,6 +32,7 @@ from turn import (
     Token,
     TurnInProgress,
     run_turn,
+    search_memories,
     set_message_forgotten,
 )
 from common.log import set_request_id, setup_logging
@@ -491,6 +492,48 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
 
         return chat_pb2.DeleteConversationResponse()
 
+
+    async def ListMemories(self, request, context):
+        _trace(context)  # [log]
+        if not request.user_id or len(request.search) > MAX_QUERY_CHARS:
+            await context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT,
+                "user_id is required and the search must not be too long",
+            )
+
+        next_cursor = None
+
+        try:
+            search = strip_hidden_characters(request.search).strip()
+
+            if search:
+                items = await search_memories(request.user_id, search)
+            else:
+                items, next_cursor = await asyncio.to_thread(
+                    repository.list_memories,
+                    request.user_id,
+                    min(request.page_size or 20, 100),
+                    request.page_token or None,
+                )
+
+        except InvalidCursor:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid cursor.")
+
+        except Exception:
+            logger.exception("Could not read the memories")
+            await context.abort(
+                grpc.StatusCode.UNAVAILABLE, "Could not read the memories."
+            )
+
+        return chat_pb2.ListMemoriesResponse(
+            memories=[
+                chat_pb2.Memory(
+                    **{**item, "created_at": to_timestamp(item["created_at"])}
+                )
+                for item in items
+            ],
+            next_page_token=next_cursor or "",
+        )
 
     async def SetMessageForgotten(self, request, context):
         _trace(context)  # [log]

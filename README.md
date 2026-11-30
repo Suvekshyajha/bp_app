@@ -22,11 +22,13 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Forget a message:** press **Forget** under your question, or send "forget this" to forget your last one. After you confirm, the AI no longer uses that question or its reply as history, memory or a source, in any chat. Both stay visible, marked as forgotten, and **Remember** undoes it. Replies elsewhere that already repeated the information, and the chat title, are not changed.
 
+- **What the AI remembers:** the button in the sidebar lists your questions from all chats. You can search them by topic, use **Find related** to spot the same information elsewhere, and **Forget** or **Remember** each one.
+
 - **Private memory:** search is filtered by your user id, so you only ever get your own messages.
 
 - **Sensitive topics:** each new message is classed as normal, sensitive, grief or risk, and the answer's tone follows. The system prompt also carries basic safety rules for risk to life. If the classification fails, a short list of English risk phrases is used instead. A refused message that sounds like a risk gets a safety reply rather than the refusal. If the answer model fails on a risk message, a fixed safety reply is sent instead of an error. Helpline text is shown only if you set `CRISIS_HELPLINE_TEXT`. No person monitors the chats, and the classification can be wrong.
 
-- **Dated memories and privacy notice:** past messages reach the AI with the date they were written, and the chat screen says that messages go to outside AI services.
+- **Dated memories and privacy notice:** past messages reach the AI with the date they were written, and the chat screen says that messages go to outside AI services. The sign-up screen explains this before an account is made.
 
 - **Encrypted at rest:** message text and chat titles are encrypted before they are written to SQLite, and the message text stored in Qdrant is encrypted too. Only the retriever holds the key (see [Encryption at rest](#encryption-at-rest)).
 
@@ -824,6 +826,18 @@ pytest -k rate                        # tests whose name contains "rate"
 npx vitest                            # frontend watch mode (re-runs on save)
 npx vitest run src/api.test.ts        # one frontend file
 ```
+
+### Checking reply quality and search tuning
+
+Two scripts in `backendetriever` use the real AI services (your keys and quota) with invented messages only. They are not part of the tests.
+
+```powershell
+python evaluate_replies.py --care-only   # does each sample get the right care level?
+python evaluate_replies.py --show        # also write and check the replies (waits between samples)
+python tune_similarity.py                # which RETRIEVAL_MIN_SIMILARITY fits the embedding model
+```
+
+The reply checks are simple text rules, so read the replies too. A missed risk message makes `evaluate_replies.py` exit with an error. `tune_similarity.py` only prints a suggestion; the same setting also affects document search when no document is ticked.
 
 ### Continuous integration
 

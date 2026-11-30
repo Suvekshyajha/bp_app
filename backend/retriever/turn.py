@@ -409,6 +409,29 @@ async def set_message_forgotten(
     return ids
 
 
+# Most search hits looked at when the user searches their memories
+MEMORY_SEARCH_LIMIT = 20
+
+
+async def search_memories(user_id: str, text: str) -> list[dict]:
+    """The remembered exchanges related to `text`, best match first. A failing
+    search raises: an empty list would wrongly say nothing is remembered."""
+
+    async with _jobs:
+        hits = await asyncio.to_thread(
+            retrieve_messages,
+            query=text,
+            user_id=user_id,
+            limit=MEMORY_SEARCH_LIMIT,
+        )
+
+    memories = await asyncio.to_thread(
+        repository.memories_for, user_id, [hit["id"] for hit in hits]
+    )
+
+    return [memory for memory in memories if not memory["forgotten"]]
+
+
 class TurnInProgress(Exception):
     """The same question is already being answered and did not finish in time."""
 
