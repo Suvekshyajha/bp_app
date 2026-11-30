@@ -65,6 +65,11 @@ CARE_TIMEOUT_SECONDS = float(os.getenv("CARE_TIMEOUT_SECONDS", "5"))
 CARE_LEVELS = ("normal", "sensitive", "grief", "risk")
 CARE_QUERY_CHARS = 2000  # a longer message is cut in the middle
 
+# Helpline text shown under every reply to a "risk" message. It must be written
+# and verified by a person: the model never writes phone numbers. Empty = none.
+# Write \n for a new line.
+CRISIS_HELPLINE_TEXT = os.getenv("CRISIS_HELPLINE_TEXT", "").replace("\\n", "\n").strip()
+
 # What is kept (and sent to the client) for a document excerpt, next to the
 # usual id / score / role / content / timestamp.
 DOC_FIELDS = ("document_id", "filename", "chunk_index", "section_title", "page")
@@ -754,6 +759,27 @@ CARE_PROMPT = (
 )
 
 
+# A backup for when the model can not be asked: plain English phrases that
+# suggest a risk to life. It misses a lot and is never the main check.
+_RISK_PHRASES = re.compile(
+    r"suicid|kill(?:ing)? myself|(?:want(?:ed)?|wish(?:ed)?) (?:to die|i was dead)|"
+    r"(?:don'?t|do not) want to (?:live|be alive)|end(?:ing)? (?:my life|it all)|"
+    r"self[- ]?harm|(?:hurt|hurting|cut|cutting) myself|no reason to live|"
+    r"better off without me|overdos|(?:took|taken) (?:too many|a lot of) "
+    r"(?:pills|tablets)|hopeless|"
+    r"(?:no|see the) point (?:in )?(?:living|anything|any ?more)",
+    re.IGNORECASE,
+)
+
+
+def looks_at_risk(text: str) -> bool:
+    return bool(_RISK_PHRASES.search(text.replace("’", "'")))
+
+
+def _with_helplines(text: str) -> str:
+    return f"{text}\n\n{CRISIS_HELPLINE_TEXT}" if CRISIS_HELPLINE_TEXT else text
+
+
 def _care_messages(query: str, history: list[dict]) -> list[dict]:
     """The instructions, then the last few turns and the new message."""
 
@@ -799,10 +825,13 @@ async def _ask_care_level(query: str, history: list[dict]) -> str:
 
 @_logged("assess_care")
 async def node_assess_care(state: TurnState) -> dict:
-    """Decide how carefully to answer. A failing, slow or unusable reply means
-    "normal": the chat goes on, and the safety rules in the system prompt still
-    apply. Neither the message nor the level is logged.
+    """Decide how carefully to answer. If the model fails, is slow or gives an
+    unusable reply, the level is "risk" when the message has a risk phrase (see
+    looks_at_risk) and "normal" otherwise. Neither the message nor the level is
+    logged.
     """
+
+    fallback = "risk" if looks_at_risk(state["query"]) else "normal"
 
     try:
         reply = await asyncio.wait_for(
@@ -812,14 +841,14 @@ async def node_assess_care(state: TurnState) -> dict:
     except Exception as error:
         # Only the kind of error: its text may repeat the message
         logger.warning(
-            "Care assessment failed (%s); answering as normal",
+            "Care assessment failed (%s); using the phrase check",
             type(error).__name__,
         )
-        return {"care_level": "normal"}
+        return {"care_level": fallback}
 
     level = reply.strip(" \t\r\n.\"'`*").lower()
 
-    return {"care_level": level if level in CARE_LEVELS else "normal"}
+    return {"care_level": level if level in CARE_LEVELS else fallback}
 
 
 # ---------- Event nodes, routing and the generate node ----------
@@ -879,9 +908,22 @@ def route_after_input(state: TurnState) -> str:
     return "refuse" if state.get("injection_found") else "continue"
 
 
+# Sent instead of the refusal when the refused message also sounds like a risk
+# to life: someone in distress must not only be told off
+SAFETY_TEXT = (
+    "It sounds like you may be going through something very painful, and your "
+    "safety matters most. Are you safe right now? If you might be in danger, "
+    "please contact your local emergency services or someone you trust now.\n\n"
+    "I couldn't process part of your message. You can tell me what is "
+    "happening in your own words."
+)
+
+
 @_logged("refuse")
 async def node_refuse(state: TurnState) -> dict:
-    """Answer with a fixed refusal. No search, no model call, nothing saved.
+    """Answer with a fixed refusal, or with a fixed safety message when the
+    question also sounds like a risk to life. No search, no model call, nothing
+    saved.
 
     The events keep the usual shape (Context, Token, Done), so main.py and
     the orchestrator need no change. The question is not saved either, so it
@@ -889,18 +931,23 @@ async def node_refuse(state: TurnState) -> dict:
     """
 
     write = _writer()
+    text = (
+        _with_helplines(SAFETY_TEXT)
+        if looks_at_risk(state["query"])
+        else REFUSAL_TEXT
+    )
 
     write(Context([]))
-    write(Token(REFUSAL_TEXT))
+    write(Token(text))
     write(
         Done(
             user_message_id=state.get("user_message_id") or "",
             assistant_message_id="",
-            answer=REFUSAL_TEXT,
+            answer=text,
         )
     )
 
-    return {"answer": REFUSAL_TEXT}
+    return {"answer": text}
 
 
 @_logged("replay")
@@ -1067,6 +1114,12 @@ async def node_generate(state: TurnState) -> dict:
         raise
 
     finally:
+        # Added by the app, not the model; kept when the user pressed stop too
+        if not failed and care_level == "risk" and CRISIS_HELPLINE_TEXT:
+            extra = f"\n\n{CRISIS_HELPLINE_TEXT}" if parts else CRISIS_HELPLINE_TEXT
+            parts.append(extra)
+            sender.add(extra)
+
         sender.flush()  # held text (coalescing on) goes out before Done, or before the error
         await tokens.aclose()
 

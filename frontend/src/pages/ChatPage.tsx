@@ -797,7 +797,9 @@ export function ChatPage({
 
           <p className="composer-disclaimer">
             AI can make mistakes. Sources are shown as context, not verified
-            facts.
+            facts. Messages are stored encrypted, sent to outside AI services
+            (Groq and Google) to create replies, and may be recalled in your
+            other chats. Nobody monitors chats for emergencies.
           </p>
         </footer>
       </section>
