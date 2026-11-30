@@ -78,6 +78,39 @@ class SlidingWindowRateLimiter:
             events.append(now)
             return True, 0.0
 
+    def check(self, key: str) -> tuple[bool, float]:
+        """Like allow(), but counts nothing: is `key` under its limit now?"""
+
+        now = self._clock()
+
+        with self._lock:
+            events = self._events.get(key)
+
+            if not events:
+                return True, 0.0
+
+            cutoff = now - self.window_seconds
+
+            while events and events[0] <= cutoff:
+                events.popleft()
+
+            if len(events) >= self.max_events:
+                return False, max(events[0] + self.window_seconds - now, 0.0)
+
+            return True, 0.0
+
+    def record(self, key: str) -> None:
+        """Count one event for `key` without asking (see check())."""
+
+        with self._lock:
+            self._events.setdefault(key, deque()).append(self._clock())
+
+    def reset(self, key: str) -> None:
+        """Forget every event of `key`."""
+
+        with self._lock:
+            self._events.pop(key, None)
+
     def _sweep(self, now: float) -> None:
         cutoff = now - self.window_seconds
 
@@ -176,3 +209,16 @@ def too_many(retry_after: float, what: str):
         detail=f"Too many {what}. Please wait {wait} seconds and try again.",
         headers={"Retry-After": str(wait)},
     )
+
+
+# Failed logins: per account (email), whatever address they come from, so a
+# guesser cannot get around the address limit by switching addresses. Only
+# failures count, and a correct password clears them. Emails that have no
+# account are counted the same way, so the answer never shows which exist.
+LOGIN_FAILURE_LIMIT = int(os.getenv("LOGIN_FAILURE_LIMIT", "5"))
+LOGIN_FAILURE_WINDOW_SECONDS = float(os.getenv("LOGIN_FAILURE_WINDOW_SECONDS", "900"))
+
+login_failure_limiter = SlidingWindowRateLimiter(
+    max_events=LOGIN_FAILURE_LIMIT,
+    window_seconds=LOGIN_FAILURE_WINDOW_SECONDS,
+)

@@ -5,7 +5,13 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
 from database import get_db
-from rate_limit import client_ip, login_ip_limiter, signup_ip_limiter, too_many
+from rate_limit import (
+    client_ip,
+    login_failure_limiter,
+    login_ip_limiter,
+    signup_ip_limiter,
+    too_many,
+)
 from models import User
 from auth import (
     SESSION_COOKIE_NAME,
@@ -111,6 +117,14 @@ def login(
 
     email = str(data.email).lower()
 
+    # Too many wrong passwords for this account: refuse before checking the
+    # password, so guessing stops even from many addresses
+    allowed, retry_after = login_failure_limiter.check(email)
+
+    if not allowed:
+        logger.warning("Login rate limit reached (account)")  # [log]
+        raise too_many(retry_after, "failed login attempts for this account")
+
     user = db.query(User).filter(
         User.email == email
     ).first()
@@ -119,10 +133,13 @@ def login(
         data.password,
         user.password_hash,
     ):
+        login_failure_limiter.record(email)
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password."
         )
+
+    login_failure_limiter.reset(email)
 
     # A new session on every login
     logger.info("Login: user=%s", user.id)  # [log]
