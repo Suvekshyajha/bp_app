@@ -277,6 +277,73 @@ describe("markSynced and createConversation", () => {
   });
 });
 
+describe("blank chats are not kept", () => {
+  it("New chat, then another chat: the blank one leaves the list", async () => {
+    getConversationsMock.mockResolvedValue(page(["s1", "s2"]));
+    const { result } = loaded();
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    act(() => result.current.selectConversation("s1"));
+
+    let blank = "";
+    act(() => {
+      blank = result.current.createConversation();
+    });
+    expect(ids(result.current.conversations)).toContain(blank);
+
+    act(() => result.current.selectConversation("s2"));
+
+    expect(ids(result.current.conversations)).not.toContain(blank);
+    expect(ids(result.current.conversations)).toEqual(["s1", "s2"]);
+  });
+
+  it("New chat twice reuses the same blank chat", async () => {
+    getConversationsMock.mockResolvedValue(page(["s1"]));
+    const { result } = loaded();
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    act(() => result.current.selectConversation("s1"));
+
+    let first = "";
+    let second = "";
+    act(() => {
+      first = result.current.createConversation();
+    });
+    act(() => {
+      second = result.current.createConversation();
+    });
+
+    expect(second).toBe(first);
+    expect(result.current.conversations.filter((c) => c.isLocal)).toHaveLength(1);
+  });
+
+  it("a new chat with a message in it stays when another chat is opened", async () => {
+    getConversationsMock.mockResolvedValue(page(["s1"]));
+    const { result } = loaded();
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    act(() => result.current.selectConversation("s1"));
+
+    let used = "";
+    act(() => {
+      used = result.current.createConversation();
+    });
+    act(() => result.current.touchConversation(used, "hello there"));
+
+    act(() => result.current.selectConversation("s1"));
+
+    expect(ids(result.current.conversations)).toContain(used);
+  });
+
+  it("the open chat is never removed, even when blank", async () => {
+    getConversationsMock.mockResolvedValue(page([]));
+    const { result } = loaded();
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+
+    const open = result.current.selectedId;
+    act(() => result.current.selectConversation(open));
+
+    expect(ids(result.current.conversations)).toEqual([open]);
+  });
+});
+
 describe("deleteConversation (hides the chat in this browser)", () => {
   it("removes the chat and selects another one", async () => {
     getConversationsMock.mockResolvedValue(page(["s1", "s2"]));

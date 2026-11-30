@@ -35,11 +35,34 @@ function isDefaultTitle(title: string): boolean {
   return title === DEFAULT_TITLE || title === "My Chat";
 }
 
+// Made in this browser and never sent a message: touchConversation renames a
+// chat and moves its updatedAt the moment its first message is sent, so a
+// chat whose message is still on its way is NOT blank.
+function isBlank(conversation: Conversation): boolean {
+  return (
+    conversation.isLocal === true &&
+    conversation.createdAt === conversation.updatedAt &&
+    isDefaultTitle(conversation.title)
+  );
+}
+
+// The list without blank chats, except the one about to be open
+function withoutBlanks(list: Conversation[], openId: string): Conversation[] {
+  const kept = list.filter((c) => c.id === openId || !isBlank(c));
+  return kept.length === list.length ? list : kept;
+}
+
 export function useConversations(onAuthError?: () => void) {
   // Start on a blank local chat. The server list is merged in when it arrives.
   const [initial] = useState(() => newRecord(crypto.randomUUID()));
   const [conversations, setConversations] = useState<Conversation[]>([initial]);
   const [selectedId, setSelectedId] = useState<string>(initial.id);
+  // The open chat, for the list loader (which must not depend on it)
+  const selectedRef = useRef(selectedId);
+
+  useEffect(() => {
+    selectedRef.current = selectedId;
+  }, [selectedId]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [status, setStatus] = useState<ListStatus>("loading");
   const [loadingMore, setLoadingMore] = useState(false);
@@ -67,10 +90,12 @@ export function useConversations(onAuthError?: () => void) {
         });
         setNextCursor(page.next_cursor);
 
-        // Reopen the chat that was open last time (only if still on the blank one)
+        // Reopen the chat that was open last time (only if still on the blank
+        // one). The blank start-up chat then leaves the list.
         const saved = safeGetJson<string>(selectedKey());
-        if (saved && server.some((c) => c.id === saved)) {
-          setSelectedId((current) => (current === initial.id ? saved : current));
+        if (saved && server.some((c) => c.id === saved) && selectedRef.current === initial.id) {
+          setSelectedId(saved);
+          setConversations((current) => withoutBlanks(current, saved));
         }
 
         setStatus("ready");
@@ -117,18 +142,26 @@ export function useConversations(onAuthError?: () => void) {
     if (status === "ready") safeSetJson(selectedKey(), selectedId);
   }, [selectedId, status]);
 
-  // Start a new chat (newest first) and open it
+  // Start a new chat (newest first) and open it. If the open chat is already
+  // blank, it is reused instead of piling up empty chats.
   const createConversation = useCallback((): string => {
+    const open = conversations.find((c) => c.id === selectedId);
+
+    if (open && isBlank(open)) return open.id;
+
     const record = newRecord(crypto.randomUUID());
 
     setConversations((current) => [record, ...current]);
     setSelectedId(record.id);
 
     return record.id;
-  }, []);
+  }, [conversations, selectedId]);
 
+  // Opening another chat drops a blank one from the list: "New chat" then
+  // another chat leaves nothing behind. Only the open chat may be blank.
   const selectConversation = useCallback((id: string) => {
     setSelectedId(id);
+    setConversations((current) => withoutBlanks(current, id));
   }, []);
 
   // The first message becomes the title; every message moves the chat to the top
