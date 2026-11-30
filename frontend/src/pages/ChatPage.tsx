@@ -105,6 +105,10 @@ export function ChatPage({
     );
   }, []);
 
+  // The documents each question was sent with, so retry, edit and regenerate
+  // use the same ones after the chat box has been cleared. Kept until a reload.
+  const messageDocsRef = useRef(new Map<string, readonly string[]>());
+
   const [draft, setDraft] = useState("");
 
   // ---- Documents in the chat box -------------------------------------
@@ -222,6 +226,10 @@ export function ChatPage({
 
       markSending(conversationId, true);
 
+      // A question from before a reload has no record: use what is ticked now
+      const documentIds =
+        messageDocsRef.current.get(messageId) ?? selectedDocIds;
+
       updateMessage(conversationId, messageId, (message) => ({
         ...message,
         status: "pending",
@@ -257,9 +265,10 @@ export function ChatPage({
             conversation_id: conversationId,
             user_message_id: messageId,
             regenerate,
-            // Left out when nothing is ticked: no document search at all
-            ...(selectedDocIds.length > 0
-              ? { document_ids: [...selectedDocIds] }
+            // Left out when no document was chosen: the server then searches
+            // all the user's documents
+            ...(documentIds.length > 0
+              ? { document_ids: [...documentIds] }
               : {}),
           },
           handleToken,
@@ -455,6 +464,10 @@ export function ChatPage({
       // The documents popover has done its job once the question is sent
       setDocsOpen(false);
 
+      // The chosen documents go with this question and leave the chat box
+      messageDocsRef.current.set(messageId, selectedDocIds);
+      setPickedDocIds([]);
+
       void sendExistingMessage(query, messageId, conversationId);
     },
     [
@@ -464,6 +477,7 @@ export function ChatPage({
       handleForget,
       historyStatus,
       messages,
+      selectedDocIds,
       selectedId,
       sendExistingMessage,
       showMemoryNotice,
