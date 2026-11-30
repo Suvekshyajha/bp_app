@@ -118,26 +118,29 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 }
 
 /* Left: what the product is, and a quiet picture of it */
-.login-aside { display: flex; flex: 0 0 44%; flex-direction: column; gap: 32px; min-height: 0; overflow: hidden; padding: 36px clamp(28px, 4.4vw, 68px) 28px; border-right: 1px solid var(--border); background: var(--auth-panel); }
+.login-aside { display: flex; flex: 0 0 max(380px, 40%); flex-direction: column; gap: 32px; min-height: 0; overflow: hidden; padding: 36px clamp(28px, 4.4vw, 68px) 28px; border-right: 1px solid var(--border); background: var(--auth-panel); }
 .login-brand { display: flex; align-items: center; gap: 12px; }
 .login-brand .brand-name { color: var(--text); font-size: 20px; }
 .login-brand .brand-name strong { color: var(--primary); }
 .login-context { display: flex; min-height: 0; flex: 1; flex-direction: column; justify-content: center; }
-.login-context-title { max-width: 12em; margin: 0; font-family: var(--serif); font-size: clamp(30px, 3.4vw, 46px); font-weight: 600; letter-spacing: -0.012em; line-height: 1.16; text-wrap: balance; }
-.login-context-copy { max-width: 28em; margin: 16px 0 0; color: var(--text-muted); font-size: 16px; line-height: 1.65; }
+.login-context-title { max-width: 12em; margin: 0; font-family: var(--serif); font-size: clamp(30px, 3.2vw, 60px); font-weight: 600; letter-spacing: -0.012em; line-height: 1.16; text-wrap: balance; }
+.login-context-copy { max-width: 28em; margin: 16px 0 0; color: var(--text-muted); font-size: clamp(16px, 1.1vw, 19px); line-height: 1.65; }
 .login-context-footer { margin: 0; color: var(--text-muted); font-size: 12.5px; }
 
-/* Decorative only: a saved chat, a document and a recent conversation */
-.login-preview { position: relative; width: min(400px, 100%); height: 230px; flex: 0 0 auto; margin-top: 40px; }
-.preview-card { position: absolute; display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--auth-surface); box-shadow: 0 2px 8px rgba(41, 39, 42, 0.05); }
-.preview-card--chat { top: 0; left: 0; width: 66%; transform: rotate(-1.5deg); }
-.preview-card--document { top: 52px; right: 0; width: 48%; transform: rotate(2deg); }
-.preview-card--recent { bottom: 0; left: 9%; width: 62%; transform: rotate(-0.5deg); }
-.preview-card .icon { width: 17px; height: 17px; color: var(--primary); }
-.preview-line { display: block; height: 7px; border-radius: 4px; background: var(--border); }
+/* Decorative only: a question, a document and a remembered fact.
+   Every size is in em, so the cards scale together and never drift apart. */
+.login-preview { position: relative; width: min(28em, 100%); height: 15em; flex: 0 0 auto; margin-top: 40px; font-size: clamp(13px, 1vw, 18px); }
+.preview-card { position: absolute; display: flex; flex-direction: column; gap: 0.6em; padding: 1em 1.1em; border: 1px solid var(--border); border-radius: 10px; background: var(--auth-surface); box-shadow: 0 2px 8px rgba(41, 39, 42, 0.05); }
+.preview-card--chat { top: 0; left: 0; width: 64%; transform: rotate(-1.5deg); }
+.preview-card--document { top: 3.4em; right: 0; width: 44%; transform: rotate(2deg); }
+.preview-card--recent { top: 8.4em; left: 9%; width: 58%; transform: rotate(-0.5deg); }
+.preview-card .icon { width: 1.1em; height: 1.1em; color: var(--primary); }
+.preview-label { display: flex; align-items: center; gap: 0.45em; color: var(--text-muted); font-size: 0.8em; font-weight: 650; letter-spacing: 0.02em; }
+.preview-text { color: var(--text); font-size: 0.9em; line-height: 1.35; }
+.preview-reply { align-self: flex-end; padding: 0.25em 0.7em; border-radius: 999px; background: var(--lavender); color: var(--primary); font-size: 0.8em; font-weight: 600; }
+.preview-line { display: block; height: 0.45em; border-radius: 4px; background: var(--border); }
 .preview-line--short { width: 55%; }
 .preview-line--medium { width: 78%; }
-.preview-line--tint { width: 70%; align-self: flex-end; background: var(--lavender); height: 18px; }
 
 /* Right: the form. It scrolls by itself when the screen is short */
 .login-main { display: flex; min-width: 0; flex: 1; overflow-y: auto; padding: 64px 24px 24px; background: var(--auth-surface); }
