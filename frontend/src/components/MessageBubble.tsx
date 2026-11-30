@@ -128,6 +128,7 @@ export function MessageBubble({
   onRegenerate,
   actionsDisabled,
   canRegenerate,
+  isLast = false,
 }: {
   message: ChatMessage;
   onRetry: (id: string) => void;
@@ -135,9 +136,13 @@ export function MessageBubble({
   onRegenerate: (id: string) => void;
   actionsDisabled: boolean;
   canRegenerate: boolean;
+  isLast?: boolean; // the newest message in the chat
 }) {
   const isUser = message.role === "user";
   const sources = documentSources(message.context);
+  // Something went wrong: sending failed, or the question never got an answer
+  const canRetry =
+    isUser && (message.status === "failed" || (isLast && message.status !== "pending"));
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -224,12 +229,11 @@ export function MessageBubble({
         {isUser && message.status === "failed" && !editing && (
           <div className="message-error">
             <span>{message.error || "This message could not be sent."}</span>
-            <button type="button" onClick={() => onRetry(message.id)}>Retry</button>
           </div>
         )}
 
         {isUser && !editing && (
-          <div className="message-actions">
+          <div className={"message-actions" + (canRetry ? " message-actions--visible" : "")}>
             <CopyButton text={message.content} />
             <button
               type="button"
@@ -241,6 +245,18 @@ export function MessageBubble({
             >
               <EditIcon /><span>Edit</span>
             </button>
+            {canRetry && (
+              <button
+                type="button"
+                className="action-button"
+                onClick={() => onRetry(message.id)}
+                disabled={actionsDisabled}
+                aria-label="Retry message"
+                title="Retry message"
+              >
+                <RegenerateIcon /><span>Retry</span>
+              </button>
+            )}
           </div>
         )}
 

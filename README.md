@@ -16,7 +16,7 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Live answers:** the answer is streamed token by token, and you can stop it halfway (the part already written is kept). Up to 3 different chats can answer at the same time.
 
-- **Edit and regenerate:** edit a question you already sent, or ask for a new answer to it. Sending the same message id again returns the saved answer instead of asking the model a second time.
+- **Edit, regenerate and retry:** edit a question you already sent, ask for a new answer to it, or press **Retry** if it failed or got no answer. Sending the same message id again returns the saved answer instead of asking the model a second time.
 
 - **Memory across chats:** the app searches the older messages of all your chats by meaning and keywords and gives the relevant ones to the AI, on top of the current chat's recent history. Tell it something in one chat, then ask about it in a new one. Deleting a chat removes its messages from this search.
 
@@ -663,9 +663,11 @@ CHAT_SERVICE_TOKEN=the_token_you_made_for_the_chat_service
 | `RETRIEVAL_MIN_SIMILARITY` | Optional. Minimum similarity (0 to 1) for a related message, or a document part when no document is chosen, to be used. Default 0.5, not yet tuned: the scale belongs to the embedding model. |
 | `RETRIEVAL_SELECTED_MIN_SIMILARITY` | Optional. The lower floor used when the user ticked documents. Default 0.2. It is never stricter than `RETRIEVAL_MIN_SIMILARITY`. Set it to 0.5 or more to switch the relaxed floor off. |
 | `CARE_MODEL`, `CARE_TIMEOUT_SECONDS` | Optional. The model that judges how sensitive a message is (default: `GROQ_MODEL`) and how long to wait for it (default 5 seconds). |
+| `CARE_GROQ_API_KEY` | Optional. A separate Groq key used only for that judgement. Without it `GROQ_API_KEY` is used. Groq applies rate limits per organization, so a key from the same organization shares the same limits. |
 | `RETRIEVAL_SMALL_SELECTION_CHUNKS` | Optional. Ticked documents with this many parts or fewer are given to the AI whole. Default 4. |
 | `PROMPT_BUDGET_CHARS` | Optional. Size limit of the whole prompt. Default 24000. |
 | `DOC_BUDGET_CHARS` | Optional. How much document text goes into one prompt. Default 12000. |
+| `PAST_BUDGET_CHARS`, `MAX_PAST_MESSAGE_CHARS`, `MAX_HISTORY_MESSAGE_CHARS` | Optional. Size limits for the related past messages (all of them, default 3000; each one, default 600) and for each message of the chat history (default 3000). If Groq still says a request is too large, it is sent again with less history, document text and past messages. |
 | `MAX_AVAILABLE_DOCUMENTS` | Optional. Most document names told to the AI when no document is ticked. Default 50. |
 | `MAX_QUERY_CHARS` | Optional. Longest question accepted. Default 4000. |
 | `LOG_LEVEL` | Optional. `INFO` by default. |

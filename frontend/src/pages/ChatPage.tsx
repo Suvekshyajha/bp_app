@@ -360,7 +360,7 @@ export function ChatPage({
     ],
   );
 
-  // Retry a failed user message.
+  // Retry a user message that failed, or the last one if it got no answer.
   const handleRetry = useCallback(
     (messageId: string) => {
       const failedMessage = messages.find(
@@ -374,10 +374,14 @@ export function ChatPage({
         return;
       }
 
+      // Only the last message may be retried without having failed: the
+      // server drops everything after the message it answers again.
+      const unanswered = messages[messages.length - 1]?.id === messageId;
+
       if (
         !failedMessage ||
         failedMessage.role !== "user" ||
-        failedMessage.status !== "failed"
+        (failedMessage.status !== "failed" && !unanswered)
       ) {
         return;
       }
