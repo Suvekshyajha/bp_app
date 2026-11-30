@@ -19,6 +19,7 @@ import { ChatInput } from "../components/ChatInput";
 import { DocumentPanel } from "../components/DocumentPanel";
 import { Toasts } from "../components/toasts";
 import { MemoryPanel } from "../components/MemoryPanel";
+import { ThemeToggle } from "../components/ThemeToggle";
 import {
   CloseIcon,
   FileIcon,
@@ -837,7 +838,10 @@ export function ChatPage({
             </strong>
           </div>
 
-          <ConnectionStatus status={status} />
+          <div className="topbar-actions">
+            <ConnectionStatus status={status} />
+            <ThemeToggle />
+          </div>
         </header>
 
         {apiError && (

@@ -22,6 +22,8 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Forget a message:** press **Forget** under your question, or send "forget this" to forget your last one. After you confirm, the AI no longer uses that question or its reply as history, memory or a source, in any chat. Both stay visible, marked as forgotten, and **Remember** undoes it. Replies elsewhere that already repeated the information, and the chat title, are not changed.
 
+- **Light and dark mode:** the sun or moon button at the top switches between them. The choice is remembered in the browser; until you choose, the device setting is used.
+
 - **What the AI remembers:** the button in the sidebar lists your questions from all chats. You can search them by topic, use **Find related** to spot the same information elsewhere, and **Forget** or **Remember** each one.
 
 - **Private memory:** search is filtered by your user id, so you only ever get your own messages.
