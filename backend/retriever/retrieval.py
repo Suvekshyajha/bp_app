@@ -9,6 +9,7 @@ from common.sanitize import (  # noqa: F401  (re-exported for main.py and tests)
 from crypto import decrypt
 from qdrant_client import models
 
+import rerank
 from embeddings import embed_query
 from qdrant_store import client, COLLECTION_NAME
 
@@ -121,7 +122,7 @@ def retrieve_messages(
         with_vectors=["dense"],  # needed to measure the similarity
     )
 
-    kept: list[dict] = []
+    candidates_found: list[dict] = []
     dropped: list[float] = []
 
     for point in results.points:
@@ -132,17 +133,22 @@ def retrieve_messages(
             dropped.append(similarity)
             continue
 
-        if len(kept) < limit:
-            kept.append({
-                "id": str(point.id),
-                "score": similarity,
-                "payload": {
-                    **point.payload,
-                    "content": clean_for_prompt(
-                        decrypt(point.payload.get("content", ""))
-                    ),
-                },
-            })
+        candidates_found.append({
+            "id": str(point.id),
+            "score": similarity,
+            "payload": {
+                **point.payload,
+                "content": clean_for_prompt(
+                    decrypt(point.payload.get("content", ""))
+                ),
+            },
+        })
+
+    # Second stage: a cross-encoder re-orders what the bi-encoder found,
+    # then the best `limit` are kept. `score` stays the dense similarity.
+    kept = rerank.reorder(
+        query, candidates_found, lambda item: item["payload"]["content"]
+    )[:limit]
 
     logger.info(
         "Retrieval: kept %d, dropped %d below %.2f (best dropped: %s)",

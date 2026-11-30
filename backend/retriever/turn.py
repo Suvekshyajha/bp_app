@@ -276,6 +276,7 @@ async def _retrieve_documents(
     user_id: str,
     document_ids: list[str] | None,
     limit: int,
+    query: str | None = None,
 ) -> list[dict]:
     """The best excerpts of the chosen documents, or of ALL the user's documents
     when `document_ids` is None. A failing search must not stop the chat, so it
@@ -292,6 +293,7 @@ async def _retrieve_documents(
                 user_id=user_id,
                 document_ids=document_ids,
                 limit=limit,
+                query=query,
             )
     except Exception:
         logger.exception("Document search failed; answering without it")
@@ -843,11 +845,13 @@ async def node_retrieve_docs(state: TurnState) -> dict:
 
     if document_ids:
         doc_results = await _retrieve_documents(
-            state.get("vectors"), state["user_id"], list(document_ids), DOCUMENT_CONTEXT_LIMIT
+            state.get("vectors"), state["user_id"], list(document_ids), DOCUMENT_CONTEXT_LIMIT,
+            state.get("search_query") or state["query"],
         )
     elif state.get("library"):
         doc_results = await _retrieve_documents(
-            state.get("vectors"), state["user_id"], None, DOCUMENT_CONTEXT_LIMIT
+            state.get("vectors"), state["user_id"], None, DOCUMENT_CONTEXT_LIMIT,
+            state.get("search_query") or state["query"],
         )
 
     return {"doc_results": doc_results}

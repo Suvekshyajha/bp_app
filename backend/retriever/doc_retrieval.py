@@ -13,6 +13,8 @@ import os
 
 from qdrant_client import models
 
+import rerank
+
 from common.sanitize import clean_for_prompt
 from common.settings import CHUNKS_COLLECTION
 from crypto import decrypt
@@ -365,8 +367,12 @@ def retrieve_document_chunks(
     document_ids: list[str] | None,
     limit: int = 6,
     min_similarity: float | None = None,
+    query: str | None = None,
 ) -> list[dict]:
     """The chunks of the user's documents that best match the question.
+
+    `query` is the question text, used by the cross-encoder that re-orders
+    the candidates (rerank.py). Without it the hybrid order is kept.
 
     `document_ids` says where to look:
 
@@ -482,6 +488,13 @@ def retrieve_document_chunks(
             continue
 
         ranked.append((point, similarity))
+
+    # Second stage: a cross-encoder re-orders the candidates the bi-encoder
+    # search found, before the best `limit` are chosen
+    if query:
+        ranked = rerank.reorder(
+            query, ranked, lambda entry: _plain((entry[0].payload or {}).get("content"))
+        )
 
     several_documents = search_all or len(document_ids) > 1
     per_document = MAX_PER_DOCUMENT if several_documents else limit

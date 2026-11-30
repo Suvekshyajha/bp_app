@@ -364,6 +364,8 @@ On top of that:
 
 - The retriever never writes to the document collection.
 
+- **Reranking (cross-encoder).** The hybrid search above is a bi-encoder: the question and each text are embedded separately. Its candidates are then re-ordered by a local cross-encoder (`backend/retriever/rerank.py`, default `Xenova/ms-marco-MiniLM-L-6-v2` through fastembed), which reads the question and each text together, and the best ones are kept. This applies to past messages and document excerpts. The model runs on the server, so no text is sent out and no API key is needed. If the model fails, the hybrid order is kept. Settings: `RERANK_ENABLED` (default `true`), `RERANK_MODEL`, `RERANK_MAX_CHARS` (default `2000`). For non-English chats try `jinaai/jina-reranker-v2-base-multilingual`.
+
 ## The chat turn (LangGraph node map)
 
 Every question runs through one LangGraph graph in the retriever. The nodes are in `backend/retriever/turn.py`, and the wiring is in `backend/retriever/turn_graph.py`.
@@ -409,8 +411,8 @@ flowchart TD
 | `load_history` | Loads this chat's summary of older turns and its recent messages. |
 | `rewrite_question` | Rewrites a follow-up into a standalone search query (LLM call 1). |
 | `plan_search` | Lists the user's documents if none were chosen, and embeds the query once. |
-| `retrieve_chat` | Searches past messages from all chats, plus related facts about the user. Runs in parallel with the next two. |
-| `retrieve_docs` | Finds excerpts from the chosen documents, or from the whole library. |
+| `retrieve_chat` | Searches past messages from all chats (hybrid search, then reranked by a cross-encoder), plus related facts about the user. Runs in parallel with the next two. |
+| `retrieve_docs` | Finds excerpts from the chosen documents, or from the whole library (hybrid search, then reranked by a cross-encoder). |
 | `assess_care` | Picks the tone: `normal`, `sensitive`, `grief` or `risk` (LLM call 2). |
 | `emit_context` | Sends the sources to the browser before the answer starts. |
 | `save_question` | Saves the question. It runs after the searches, so a question can't find itself. |

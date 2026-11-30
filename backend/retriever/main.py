@@ -16,6 +16,7 @@ import chat_pb2_grpc
 import facts
 import facts_repo
 import repository
+import rerank
 from crypto import check_configured
 from database import Base, engine, migrate_schema
 from common.database import create_schema
@@ -768,6 +769,7 @@ async def serve():
 
     # Load the embedding models now, so the first chat turn is not slow
     await asyncio.to_thread(warm_up)
+    await asyncio.to_thread(rerank.warm_up)
 
     if token:
         server = grpc.aio.server(interceptors=[ServiceTokenInterceptor(token)])
