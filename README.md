@@ -44,7 +44,7 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Live chat screen:** typing indicator, connection status, automatic reconnect, retry for failed messages, and the related past messages shown as context under each answer.
 
-- **Ask about your documents:** upload a PDF, DOCX, TXT or Markdown file (up to 10 MB), wait until it shows **Ready**, tick it, and ask questions about it. Up to 5 documents can be ticked per question, and the answer is written from the best matching parts of them. If you tick nothing, the app searches all your ready documents instead (with a stricter relevance check) and tells the AI which documents you have.
+- **Ask about your documents:** upload a PDF, DOCX, TXT or Markdown file (up to 10 MB), wait until it shows **Ready**, tick it, and ask questions about it. A tick applies to the question you send and then clears from the chat box; tick it again for the next question. Up to 5 documents can be ticked per question, and the answer is written from the best matching parts of them. If you tick nothing, the app searches all your ready documents instead (with a stricter relevance check) and tells the AI which documents you have.
 
 - **Short documents are never missed:** a document (or a selection of documents) that is only 4 parts long or less is given to the AI in full, so a short file is not dropped by the relevance check.
 
