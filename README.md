@@ -364,6 +364,63 @@ On top of that:
 
 - The retriever never writes to the document collection.
 
+## The chat turn (LangGraph node map)
+
+Every question runs through one LangGraph graph in the retriever. The nodes are in `backend/retriever/turn.py`, and the wiring is in `backend/retriever/turn_graph.py`.
+
+```mermaid
+flowchart TD
+    START([START]) --> check_input
+
+    check_input -->|injection found| refuse
+    check_input -->|ok| check_replay
+    refuse --> END1([END])
+
+    check_replay -->|already answered| replay
+    check_replay -->|fresh| cut_old
+    replay --> END2([END])
+
+    cut_old --> load_history --> rewrite_question --> plan_search
+
+    plan_search --> retrieve_chat
+    plan_search --> retrieve_docs
+    plan_search --> assess_care
+
+    retrieve_chat --> emit_context
+    retrieve_docs --> emit_context
+    assess_care --> emit_context
+
+    emit_context --> save_question --> generate --> propose_facts
+
+    propose_facts -->|nothing to propose| END3([END])
+    propose_facts -->|facts proposed| approve_facts
+    approve_facts -.->|paused until the user decides| save_facts
+    save_facts --> END4([END])
+
+    classDef pause fill:#fff4d6,stroke:#c99a2e,color:#000;
+    class approve_facts pause;
+```
+
+| Node | What it does |
+|---|---|
+| `check_input` | Looks for prompt-injection phrases in the question. If it finds one, the turn goes to `refuse`, which sends a fixed reply. |
+| `check_replay` | Uses the browser's message id as the idempotency key. If this question was already answered, `replay` sends the saved answer instead of asking the model again. |
+| `cut_old` | Edit, regenerate and retry: deletes the old question and everything after it. |
+| `load_history` | Loads this chat's summary of older turns and its recent messages. |
+| `rewrite_question` | Rewrites a follow-up into a standalone search query (LLM call 1). |
+| `plan_search` | Lists the user's documents if none were chosen, and embeds the query once. |
+| `retrieve_chat` | Searches past messages from all chats, plus related facts about the user. Runs in parallel with the next two. |
+| `retrieve_docs` | Finds excerpts from the chosen documents, or from the whole library. |
+| `assess_care` | Picks the tone: `normal`, `sensitive`, `grief` or `risk` (LLM call 2). |
+| `emit_context` | Sends the sources to the browser before the answer starts. |
+| `save_question` | Saves the question. It runs after the searches, so a question can't find itself. |
+| `generate` | Streams the answer and saves it; a stopped answer is kept (LLM call 3). It also starts the background chat summary. |
+| `propose_facts` | After the answer, asks which facts the question suggests about the user (LLM call 4). **Nothing is saved here.** |
+| `approve_facts` | **Pauses the graph** (LangGraph `interrupt()`). The browser shows an approval card, and the user approves, rewords or rejects each fact. |
+| `save_facts` | Runs when the graph resumes: saves only the approved facts. |
+
+**How the pause works.** The graph uses a checkpointer (`backend/retriever/graph_store.py`) with `durability="exit"`, so it writes once, when a run pauses or ends, never per node or per token. Each question runs on its own new thread. A paused thread is stored as one encrypted row in `graph_threads`, so it survives restarts. Any other thread is deleted when it finishes. The user's decision reaches `HistoryService.ResolveFactProposal` through `POST /api/facts/proposals/{thread_id}`, which resumes the graph with `Command(resume=...)`. Forgetting or deleting the question, or deleting the chat, removes its proposal and its paused thread.
+
 ## Encryption at rest
 
 Messages and chat titles are encrypted by the application before they reach any storage, so someone who copies `chat.db`, a backup or Qdrant's files, but not the key, sees only ciphertext.
