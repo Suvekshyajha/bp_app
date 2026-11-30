@@ -980,20 +980,24 @@ Then restart both services. The generated `*_pb2.py` and `*_pb2_grpc.py` files a
 
 login:
 
-<img width="842" height="800" alt="image" src="https://github.com/user-attachments/assets/ae838513-470a-4c49-a964-f03f588b5a5e" />
+<img width="1887" height="849" alt="image" src="https://github.com/user-attachments/assets/3a99f6b9-1f43-4c17-bbba-9f83c70f758b" />
 
 signup:
 
-<img width="1432" height="952" alt="image" src="https://github.com/user-attachments/assets/8d7f11bf-74e6-4f61-b5bb-fde868609ec8" />
+<img width="1899" height="868" alt="image" src="https://github.com/user-attachments/assets/aa3ac9f6-71c8-4079-a1a9-141447f15f8d" />
 
 chat app:
 
-<img width="1887" height="953" alt="image" src="https://github.com/user-attachments/assets/32d0b6b5-d949-4494-bea3-a4cdd948ab51" />
+<img width="1916" height="859" alt="image" src="https://github.com/user-attachments/assets/aa200b92-79e2-4b74-b3af-6a64f5daa3af" />
+
 
 doc ingestion feature:
 
-<img width="986" height="130" alt="image" src="https://github.com/user-attachments/assets/9607bdee-c3ce-4dbf-be2c-d3556f5505ed" />
+<img width="1516" height="854" alt="image" src="https://github.com/user-attachments/assets/5260e289-3816-4ac3-b266-151b88a0b583" />
+
 
 doc attachment:
 
-<img width="1783" height="849" alt="image" src="https://github.com/user-attachments/assets/25672914-1c16-4fbc-af99-485d45ddfa52" />
+<img width="836" height="216" alt="image" src="https://github.com/user-attachments/assets/e4e1f786-342e-419d-b21b-727d39235dda" />
+
+
