@@ -111,22 +111,21 @@ export function LoginPage({
           {/* Pictures only: nothing here can be used */}
           <div className="login-preview" aria-hidden="true">
             <div className="preview-card preview-card--chat">
-              <ChatIcon />
-              <span className="preview-line preview-line--medium" />
+              <span className="preview-label"><ChatIcon /> Ask</span>
+              <span className="preview-text">What did we plan for the trip?</span>
               <span className="preview-line preview-line--short" />
-              <span className="preview-line preview-line--tint" />
+              <span className="preview-reply">Pokhara, in May</span>
             </div>
             <div className="preview-card preview-card--document">
-              <FileIcon />
+              <span className="preview-label"><FileIcon /> notes.pdf</span>
               <span className="preview-line" />
               <span className="preview-line preview-line--medium" />
-              <span className="preview-line" />
               <span className="preview-line preview-line--short" />
             </div>
             <div className="preview-card preview-card--recent">
-              <ChatIcon />
-              <span className="preview-line" />
-              <span className="preview-line preview-line--short" />
+              <span className="preview-label"><ChatIcon /> Remembered</span>
+              <span className="preview-text">Prefers short answers</span>
+              <span className="preview-line preview-line--medium" />
             </div>
           </div>
         </div>
