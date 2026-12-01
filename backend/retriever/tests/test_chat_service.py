@@ -124,7 +124,7 @@ async def stubs():
     doc_states.clear()
     fail_index_delete["on"] = False
 
-    server = grpc.aio.server(interceptors=[service.ServiceTokenInterceptor(TOKEN)])
+    server = grpc.aio.server(interceptors=service.server_interceptors(TOKEN))
     chat_pb2_grpc.add_ChatServiceServicer_to_server(service.ChatServicer(), server)
     chat_pb2_grpc.add_HistoryServiceServicer_to_server(service.HistoryServicer(), server)
     port = server.add_insecure_port("127.0.0.1:0")
@@ -430,3 +430,46 @@ async def test_a_document_that_is_not_ready_saves_nothing(stubs):
         metadata=auth,
     )
     assert list(page.messages) == []
+
+
+# ---------- One log line per refused call ----------
+
+@pytest.mark.asyncio
+async def test_a_refused_call_is_logged_once_without_the_question(stubs, caplog):
+    chat, _, auth = stubs
+    question = "x" * (service.MAX_QUERY_CHARS + 1)
+
+    with caplog.at_level("WARNING", logger=service.logger.name):
+        with pytest.raises(grpc.aio.AioRpcError) as error:
+            await ask(chat, auth, "u1", "conv-0001-aaaa", question)
+
+    assert error.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+    refused = [r for r in caplog.records if "refused" in r.getMessage()]
+    assert len(refused) == 1
+    assert "Chat refused: INVALID_ARGUMENT user=u1" in refused[0].getMessage()
+    assert question not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_call_with_a_bad_token_is_logged(stubs, caplog):
+    _, history, _ = stubs
+
+    with caplog.at_level("WARNING", logger=service.logger.name):
+        with pytest.raises(grpc.aio.AioRpcError):
+            await history.ListConversations(
+                chat_pb2.ListConversationsRequest(user_id="u1"), metadata=[]
+            )
+
+    assert "ListConversations refused: UNAUTHENTICATED" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_successful_call_logs_no_refusal(stubs, caplog):
+    _, history, auth = stubs
+
+    with caplog.at_level("WARNING", logger=service.logger.name):
+        await history.ListConversations(
+            chat_pb2.ListConversationsRequest(user_id="u1"), metadata=auth
+        )
+
+    assert "refused" not in caplog.text
