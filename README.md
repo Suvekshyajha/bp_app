@@ -540,6 +540,8 @@ On Render it is **required**. `render.yaml` sets `APP_ENV=production`, and with 
 
 To run locally against Postgres, put the same `DATABASE_URL` in the `.env` of the orchestrator, retriever and ingestion service. A `DATABASE_URL` in the `.env` of the project root is also picked up by the retriever and ingestion service, so keep it out of there unless you mean that.
 
+Quotes around the address (`"postgresql://..."`) and extra spaces are removed, so a pasted value works. To check an address, run `python -m common.db_check` from a service folder (it reads that folder's `.env`) or in Render's shell: it prints `database ok: host:port/database` or what went wrong, for example `Could not connect to the database at host/db: password authentication failed for user ...`. Errors from a bad address or a failed connection never include the password, at start-up or from this check.
+
 Limits of the free plans:
 
 - Render free has no disk: **accounts, chats and the document list are lost at every restart or sleep**, while their points stay in Qdrant, where nothing can reach them. For lasting data use a paid plan with a disk mounted at `/data` (the disk must be writable by the container's `appuser`).
