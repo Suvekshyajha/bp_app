@@ -93,7 +93,10 @@ check_input -> check_replay -> cut_old -> load_history -> rewrite_question -> pl
 - SQLite by default, Postgres when `DATABASE_URL` is set. There is no migration tool: new retriever columns go in `NEW_COLUMNS` in `retriever/database.py`.
 - Message text, titles and document text are encrypted at rest. The retriever and ingestion need the same `CHAT_ENCRYPTION_KEYS`.
 - SQL is the source of truth for messages; Qdrant indexing happens in the background. When deleting or forgetting, remove search points first so a failure can be retried safely.
-- Never log question, answer or document text.
+- Never log question, answer or document text, or file names.
+- A search hit is used only if its message still exists in SQL (`repository.usable_ids`); tests with made-up hits get the older forgotten-only rule from a fixture in `tests/conftest.py`.
+- Deleting a document calls HistoryService `EraseDocument` first, then ingestion. Entries in saved sources keep their positions because `[C1]` labels point at them.
+- Anything writing sparse vectors goes through `common.search_keys` (`keyed_sparse`, `keyed_mark`).
 
 ## Deployment
 

@@ -47,7 +47,7 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Per-user rate limit:** each user may send 10 messages per 60 seconds (across all their tabs). Over the limit, the app shows a countdown and pauses sending.
 
-- **Login and API protection:** per IP address, at most 10 login attempts per 15 minutes, 5 sign-ups per hour and 300 API requests per minute. Per account, 5 failed logins per 15 minutes, whatever address they come from. On Render the real visitor address comes from Cloudflare (see [Rate limits](#rate-limits)).
+- **Login and API protection:** per IP address, at most 10 login attempts per 15 minutes, 5 sign-ups per hour and 300 API requests per minute. Failed logins are limited per email and address (5 per 15 minutes) and per email overall (50). Each user also has a daily message limit and a limit on changes that cost an AI call, because the AI quotas are shared. Request bodies other than uploads are limited to 64 KB.
 
 - **Clean chat list:** a "New chat" that never got a message leaves the list when you open another chat, and pressing "New chat" again reuses it.
 
@@ -441,13 +441,17 @@ All limits are sliding windows kept in the orchestrator's memory. Over a limit t
 | Document uploads, per user | 5 per 60 s | `DOC_UPLOAD_RATE_LIMIT`, `DOC_UPLOAD_RATE_LIMIT_WINDOW_SECONDS` |
 | Memory searches, per user | 15 per 60 s | (fixed) |
 | Login attempts, per IP | 10 per 15 min | `LOGIN_IP_LIMIT`, `LOGIN_IP_WINDOW_SECONDS` |
-| Failed logins, per account (email) | 5 per 15 min | `LOGIN_FAILURE_LIMIT`, `LOGIN_FAILURE_WINDOW_SECONDS` |
+| Failed logins, per email and address | 5 per 15 min | `LOGIN_FAILURE_LIMIT`, `LOGIN_FAILURE_WINDOW_SECONDS` |
+| Failed logins, per email from all addresses | 50 per 15 min | `LOGIN_ACCOUNT_LIMIT` |
+| Fact changes, forget / remember, per user | 30 per 60 s | `AI_WRITE_LIMIT` |
+| Chat messages, per user per day | 300 per 24 h | `CHAT_DAILY_LIMIT` |
+| Request body (not uploads) | 64 KB | `MAX_BODY_BYTES` |
 | Sign-ups, per IP | 5 per hour | `SIGNUP_IP_LIMIT`, `SIGNUP_IP_WINDOW_SECONDS` |
 | Every `/api` request, per IP | 300 per 60 s | `API_IP_LIMIT`, `API_IP_WINDOW_SECONDS` |
 
 - **The visitor's IP.** With `TRUST_CLOUDFLARE=true` the address comes from Cloudflare's `CF-Connecting-IP` header; otherwise it is the address of the connection. `X-Forwarded-For` is never trusted, because a visitor can put anything in it. Turn `TRUST_CLOUDFLARE` on **only** where Cloudflare is in front and the service cannot be reached around it. Render puts Cloudflare in front of every `*.onrender.com` service, so `render.yaml` turns it on.
 
-- **Failed logins per account** count wrong passwords and unknown emails alike (so the answer never shows which accounts exist). A correct password clears the count. Someone who knows an email can lock that account for up to 15 minutes; that is the usual price of this protection.
+- **Failed logins** are counted before the password is checked, so parallel guesses cannot all get through. Five from one address block only that address for that email, so a stranger's wrong guesses do not lock the owner out; 50 from all addresses together block the email. Unknown emails count the same way (so the answer never shows which accounts exist), and a correct password clears the counts. Someone using many addresses can still reach the higher limit.
 
 - `/api/health` and browser preflight (`OPTIONS`) requests are never limited, and the WebSocket has only the chat limit.
 
@@ -542,6 +546,8 @@ The frontend runs on Vercel. The whole backend runs as **one** Render web servic
 3. Enter `GEMINI_API_KEY`, `GROQ_API_KEY`, `QDRANT_URL` and `QDRANT_API_KEY`. `QDRANT_URL` must be the `https://` address from Qdrant Cloud: with `APP_ENV=production` an `http://` address to another machine stops the backend, because the API key and all data would travel unencrypted. The service tokens and the TLS certificate between the services are made at every start, and `CHAT_ENCRYPTION_KEYS` is made once by Render: copy it somewhere safe.
 4. If your Vercel address is not the one in `render.yaml`, change `CORS_ORIGINS`.
 5. In Vercel set `VITE_API_BASE_URL=https://<service>.onrender.com` and `VITE_WS_URL=wss://<service>.onrender.com/ws/chat`, then redeploy.
+
+**Deleting a document** also removes its excerpts and file name from the sources saved with earlier answers (the place stays, shown as "Deleted document"). The text of those answers, chat summaries and facts you approved are not rewritten.
 
 ### Keeping data in Postgres
 
@@ -764,6 +770,7 @@ CHAT_SERVICE_TOKEN=the_token_you_made_for_the_chat_service
 | `GEMINI_API_KEY` | Required. Used to make the search vectors. The same key goes in the ingestion service. |
 | `GROQ_API_KEY`, `GROQ_MODEL` | Moved here from the orchestrator. The retriever is the only part that calls the AI. |
 | `CHAT_ENCRYPTION_KEYS` | The key that encrypts stored messages and titles. Generate it with the command in [Encryption at rest](#encryption-at-rest). Back it up; never commit it. |
+| `SEARCH_HASH_KEY` | Optional, same value in the retriever and ingestion. Hashes the keyword search vectors so stored words cannot be looked up with a word list. At least 16 characters. After setting it for existing data, stop the app and run `python rekey_search_index.py` in `backend/retriever` once. It does not change the meaning (dense) vectors, and word frequencies still show. |
 | `CHAT_SERVICE_TOKEN` | Required, and the same value in the orchestrator. `CHAT_ALLOW_NO_AUTH=true` skips it for local development only. |
 | `QDRANT_API_KEY` | Optional. Must match the key Qdrant was started with (see [Securing the service links](#securing-the-service-links)). |
 | `CHAT_BIND_HOST`, `CHAT_SERVICE_PORT` | Where the gRPC server listens. Default `127.0.0.1` and `50051`. Use `0.0.0.0` only in Docker or on a server, and then also set the token and TLS. |
