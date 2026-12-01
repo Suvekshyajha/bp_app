@@ -49,10 +49,14 @@ def test_a_blank_url_counts_as_missing(tmp_path, monkeypatch):
 def test_production_with_a_url_uses_postgres(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:secret@db.example/app")
+    # The Postgres driver is not installed with shared_common alone (CI), and
+    # this test is about the choice, not the engine itself
+    chosen = []
+    monkeypatch.setattr(database, "_postgres_engine", lambda url: chosen.append(url) or "pg")
 
-    engine = make_engine(tmp_path / "app.db")  # no connection is made yet
-
-    assert engine.dialect.name == "postgresql"
+    assert make_engine(tmp_path / "app.db") == "pg"
+    assert chosen == ["postgresql://user:secret@db.example/app"]
+    assert not (tmp_path / "app.db").exists()
 
 
 def test_the_override_allows_sqlite_with_a_warning(tmp_path, monkeypatch, caplog):
