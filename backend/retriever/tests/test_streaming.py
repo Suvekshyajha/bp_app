@@ -106,7 +106,7 @@ def test_python_can_stream_from_async_graph_nodes():
 def test_each_token_arrives_before_the_next_one_is_written(session_factory, indexed, retrieved, monkeypatch):
     async def scenario():
         model = GatedModel(["a", "b", "c"])
-        monkeypatch.setattr(turn, "stream_response", model.stream)
+        monkeypatch.setattr(turn.answer, "stream_response", model.stream)
         events = run_turn(ALICE, CHAT, "hello")
 
         try:
@@ -138,7 +138,7 @@ def test_the_first_token_arrives_while_the_model_is_still_blocked(session_factor
     # turn can not be finished, yet token 1 must already be in the consumer's hands.
     async def scenario():
         model = GatedModel(["first", "second"])
-        monkeypatch.setattr(turn, "stream_response", model.stream)
+        monkeypatch.setattr(turn.answer, "stream_response", model.stream)
         events = run_turn(ALICE, CHAT, "hello")
 
         try:
@@ -165,7 +165,7 @@ def test_context_with_document_excerpts_arrives_before_the_model_writes_anything
 
     async def scenario():
         model = GatedModel(["a"])
-        monkeypatch.setattr(turn, "stream_response", model.stream)
+        monkeypatch.setattr(turn.answer, "stream_response", model.stream)
         events = run_turn(ALICE, CHAT, "hello")
 
         try:
@@ -190,7 +190,7 @@ def test_context_then_every_token_in_order_then_exactly_one_done(session_factory
     async def scenario():
         model = GatedModel(pieces)
         model.open_all()  # no gating here: this test is about order and completeness
-        monkeypatch.setattr(turn, "stream_response", model.stream)
+        monkeypatch.setattr(turn.answer, "stream_response", model.stream)
 
         collected = [event async for event in run_turn(ALICE, CHAT, "hello")]
         await drain_background()
@@ -211,7 +211,7 @@ def test_the_tokens_joined_are_the_saved_answer(session_factory, db, indexed, re
     async def scenario():
         model = GatedModel(["one ", "two ", "three"])
         model.open_all()
-        monkeypatch.setattr(turn, "stream_response", model.stream)
+        monkeypatch.setattr(turn.answer, "stream_response", model.stream)
 
         collected = [event async for event in run_turn(ALICE, CHAT, "hello")]
         await drain_background()
@@ -257,7 +257,7 @@ def test_over_grpc_each_token_arrives_before_the_next_one_is_written(
 ):
     async def scenario():
         model = GatedModel(["a", "b", "c"])
-        monkeypatch.setattr(turn, "stream_response", model.stream)
+        monkeypatch.setattr(turn.answer, "stream_response", model.stream)
 
         async with running_server() as chat:
             call = chat.Chat(grpc_request())
@@ -298,7 +298,7 @@ def test_over_grpc_the_first_token_arrives_while_the_model_is_still_blocked(
 ):
     async def scenario():
         model = GatedModel(["first", "second"])
-        monkeypatch.setattr(turn, "stream_response", model.stream)
+        monkeypatch.setattr(turn.answer, "stream_response", model.stream)
 
         async with running_server() as chat:
             call = chat.Chat(grpc_request())
@@ -451,7 +451,7 @@ async def cancel_after_two_tokens(db, model):
         # The server notices the cancel, saves the partial answer and lets go
         await wait_until(
             lambda: model.closed
-            and not turn._running
+            and not turn.jobs._running
             and ("assistant", "ab") in saved_messages(db)
         )
         await drain_background()
@@ -474,18 +474,18 @@ async def cancel_after_two_tokens(db, model):
 def test_cancel_after_two_tokens_saves_the_partial_answer_once_and_releases_the_claim(
     session_factory, db, model, indexed, retrieved, monkeypatch
 ):
-    monkeypatch.setattr(turn, "delete_message_points", lambda ids: None)
+    monkeypatch.setattr(turn.memory, "delete_message_points", lambda ids: None)
 
     received, _ = asyncio.run(cancel_after_two_tokens(db, model))
 
     assert received == ["a", "b"]
     assert model.closed is True  # the model stream was stopped, not left running
     assert saved_messages(db) == [("user", "hello"), ("assistant", "ab")]  # one partial answer, once
-    assert turn._running == {}  # the claim is released: the same id can be sent again now
+    assert turn.jobs._running == {}  # the claim is released: the same id can be sent again now
 
 
 def test_cancel_leaves_no_orphan_task_behind(session_factory, db, model, indexed, retrieved, monkeypatch):
-    monkeypatch.setattr(turn, "delete_message_points", lambda ids: None)
+    monkeypatch.setattr(turn.memory, "delete_message_points", lambda ids: None)
 
     _, leftover = asyncio.run(cancel_after_two_tokens(db, model))
 
@@ -500,14 +500,14 @@ def groq_rate_limit():
 def test_groq_failing_after_two_tokens_gives_those_tokens_then_an_error_and_saves_no_answer(
     session_factory, db, indexed, retrieved, monkeypatch
 ):
-    monkeypatch.setattr(turn, "delete_message_points", lambda ids: None)
+    monkeypatch.setattr(turn.memory, "delete_message_points", lambda ids: None)
 
     async def two_tokens_then_rate_limit(query, context, history=None, documents=None, available_documents=None):
         yield "a"
         yield "b"
         raise groq_rate_limit()
 
-    monkeypatch.setattr(turn, "stream_response", two_tokens_then_rate_limit)
+    monkeypatch.setattr(turn.answer, "stream_response", two_tokens_then_rate_limit)
 
     async def scenario():
         kinds = []
@@ -527,7 +527,7 @@ def test_groq_failing_after_two_tokens_gives_those_tokens_then_an_error_and_save
                     if message.WhichOneof("event") == "token":
                         tokens.append(message.token.text)
 
-            await wait_until(lambda: not turn._running)
+            await wait_until(lambda: not turn.jobs._running)
             await drain_background()
 
         return kinds, tokens, error.value.code()
@@ -539,7 +539,7 @@ def test_groq_failing_after_two_tokens_gives_those_tokens_then_an_error_and_save
     assert code == grpc.StatusCode.RESOURCE_EXHAUSTED
     # No half answer is saved. The question stays, so a retry with the same id works.
     assert saved_messages(db) == [("user", "hello")]
-    assert turn._running == {}
+    assert turn.jobs._running == {}
 
 
 # ---------- step 5: one first_token log line per turn ----------
@@ -614,17 +614,17 @@ def test_no_first_token_line_when_the_model_fails_before_the_first_token(
 
 def test_coalescing_is_off_by_default():
     # The incremental tests above run with it off, so they prove the normal path.
-    assert turn.TOKEN_COALESCE_MS == 0
+    assert turn.answer.TOKEN_COALESCE_MS == 0
 
 
 def test_with_coalescing_on_the_first_token_is_never_delayed(
     session_factory, indexed, retrieved, monkeypatch
 ):
-    monkeypatch.setattr(turn, "TOKEN_COALESCE_MS", 5000)  # a window far longer than the test
+    monkeypatch.setattr(turn.answer, "TOKEN_COALESCE_MS", 5000)  # a window far longer than the test
 
     async def scenario():
         model = GatedModel(["first", "second"])
-        monkeypatch.setattr(turn, "stream_response", model.stream)
+        monkeypatch.setattr(turn.answer, "stream_response", model.stream)
         events = run_turn(ALICE, CHAT, "hello")
 
         try:
@@ -646,7 +646,7 @@ def test_with_coalescing_on_the_first_token_is_never_delayed(
 def test_with_coalescing_on_a_burst_is_merged_but_nothing_is_lost_or_reordered(
     session_factory, model, indexed, retrieved, monkeypatch
 ):
-    monkeypatch.setattr(turn, "TOKEN_COALESCE_MS", 50)
+    monkeypatch.setattr(turn.answer, "TOKEN_COALESCE_MS", 50)
     pieces = [f"t{number} " for number in range(50)]
     model.tokens = pieces  # written back to back, with no pause at all
 
@@ -669,11 +669,11 @@ def test_with_coalescing_on_a_burst_is_merged_but_nothing_is_lost_or_reordered(
 def test_with_coalescing_on_held_text_is_sent_by_the_timer_while_the_model_is_silent(
     session_factory, indexed, retrieved, monkeypatch
 ):
-    monkeypatch.setattr(turn, "TOKEN_COALESCE_MS", 50)
+    monkeypatch.setattr(turn.answer, "TOKEN_COALESCE_MS", 50)
 
     async def scenario():
         model = GatedModel(["a", "b", "c"])
-        monkeypatch.setattr(turn, "stream_response", model.stream)
+        monkeypatch.setattr(turn.answer, "stream_response", model.stream)
         events = run_turn(ALICE, CHAT, "hello")
         received = []
 
@@ -706,11 +706,11 @@ def test_with_coalescing_on_held_text_is_sent_by_the_timer_while_the_model_is_si
 def test_with_coalescing_on_stopping_still_saves_the_held_text(
     session_factory, db, indexed, retrieved, monkeypatch
 ):
-    monkeypatch.setattr(turn, "TOKEN_COALESCE_MS", 5000)  # the timer will not fire in this test
+    monkeypatch.setattr(turn.answer, "TOKEN_COALESCE_MS", 5000)  # the timer will not fire in this test
 
     async def scenario():
         model = GatedModel(["a", "b", "c"])
-        monkeypatch.setattr(turn, "stream_response", model.stream)
+        monkeypatch.setattr(turn.answer, "stream_response", model.stream)
 
         async with running_server() as chat:
             call = chat.Chat(grpc_request())

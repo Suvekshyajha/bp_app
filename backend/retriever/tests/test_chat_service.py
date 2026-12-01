@@ -85,6 +85,8 @@ def _fake_modules():
 
 def _import_service():
     names = ["qdrant_store", "retrieval", "llm", "doc_retrieval", "embeddings", "turn", "main"]
+    # turn is a package: its modules (turn.answer, ...) must be fresh copies too
+    names += [n for n in sys.modules if n.startswith("turn.")]
     saved = {n: sys.modules.get(n) for n in names}
 
     for n in names:
@@ -96,9 +98,10 @@ def _import_service():
         main = importlib.import_module("main")
         main.turn_module = sys.modules["turn"]
     finally:
-        for n in names:
+        # Also the turn.* modules this import loaded for the first time
+        for n in set(names) | {n for n in sys.modules if n.startswith("turn.")}:
             sys.modules.pop(n, None)
-            if saved[n] is not None:
+            if saved.get(n) is not None:
                 sys.modules[n] = saved[n]
 
     return main
@@ -342,7 +345,7 @@ async def test_a_deleted_chat_is_not_re_indexed(stubs):
     repository.delete_conversation("u1", "conv-0001-aaaa")
     indexed.clear()
 
-    await service.turn_module._index("u1", "conv-0001-aaaa", "user", "late", "late-id")
+    await service.turn_module.memory._index("u1", "conv-0001-aaaa", "user", "late", "late-id")
 
     assert indexed == {}
 

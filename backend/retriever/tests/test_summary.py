@@ -221,16 +221,16 @@ def test_turn_passes_the_summary_to_the_model(monkeypatch):
     async def no_update(conversation_id):
         return False
 
-    monkeypatch.setattr(turn, "stream_response", stream)
-    monkeypatch.setattr(turn, "store_message", lambda **kw: kw.get("message_id"))
-    monkeypatch.setattr(turn, "_retrieve", lambda *a, **k: _empty())
+    monkeypatch.setattr(turn.answer, "stream_response", stream)
+    monkeypatch.setattr(turn.memory, "store_message", lambda **kw: kw.get("message_id"))
+    monkeypatch.setattr(turn.memory, "_retrieve", lambda *a, **k: _empty())
     monkeypatch.setattr(summary, "update_summary", no_update)
 
     async def run():
         async for _ in turn.run_turn(USER, CHAT, "next"):
             pass
-        while turn._background:
-            await asyncio.gather(*list(turn._background), return_exceptions=True)
+        while turn.jobs._background:
+            await asyncio.gather(*list(turn.jobs._background), return_exceptions=True)
 
     asyncio.run(run())
 

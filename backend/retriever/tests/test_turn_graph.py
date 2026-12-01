@@ -116,11 +116,11 @@ def answered(query="hello"):
     ids=["no-saved-state", "saved-but-unanswered", "answered-text-changed", "answered-same-text"],
 )
 def test_route_after_check(saved, query, expected):
-    assert turn.route_after_check({"saved": saved, "query": query}) == expected
+    assert turn.replay.route_after_check({"saved": saved, "query": query}) == expected
 
 
 def test_route_after_check_with_no_saved_key_at_all():
-    assert turn.route_after_check({"query": "hello"}) == "fresh"
+    assert turn.replay.route_after_check({"query": "hello"}) == "fresh"
 
 
 # ---------- 3. nodes on their own ----------
@@ -128,7 +128,7 @@ def test_route_after_check_with_no_saved_key_at_all():
 def test_plan_search_does_not_embed_when_there_are_no_documents(session_factory, doc_search):
     state = {"user_id": ALICE, "query": "hello", "document_ids": []}
 
-    update = asyncio.run(turn.node_plan_search(state))
+    update = asyncio.run(turn.search.node_plan_search(state))
 
     assert update == {"library": [], "vectors": None}
     assert doc_search.library_calls == [ALICE]  # it did look at the library...
@@ -139,7 +139,7 @@ def test_plan_search_embeds_once_when_the_library_has_documents(session_factory,
     doc_search.library = [{"document_id": "d1", "filename": "a.pdf"}]
     state = {"user_id": ALICE, "query": "hello", "document_ids": []}
 
-    update = asyncio.run(turn.node_plan_search(state))
+    update = asyncio.run(turn.search.node_plan_search(state))
 
     assert doc_search.embeds == ["hello"]
     assert update["library"] == doc_search.library
@@ -149,7 +149,7 @@ def test_plan_search_embeds_once_when_the_library_has_documents(session_factory,
 def test_plan_search_with_chosen_documents_skips_the_library(session_factory, doc_search):
     state = {"user_id": ALICE, "query": "hello", "document_ids": ["d1"]}
 
-    update = asyncio.run(turn.node_plan_search(state))
+    update = asyncio.run(turn.search.node_plan_search(state))
 
     assert doc_search.library_calls == []
     assert doc_search.embeds == ["hello"]
@@ -173,29 +173,29 @@ def test_retrieve_chat_drops_messages_already_in_the_history(retrieved):
         "vectors": None,
     }
 
-    update = asyncio.run(turn.node_retrieve_chat(state))
+    update = asyncio.run(turn.search.node_retrieve_chat(state))
 
     assert [item["id"] for item in update["chat_results"]] == ["m2"]
     # It asked for extra, because the ones in the history are removed again
-    assert retrieved.calls[0]["limit"] == turn.RETRIEVAL_LIMIT + 1
+    assert retrieved.calls[0]["limit"] == turn.search.RETRIEVAL_LIMIT + 1
 
 
 def test_retrieve_chat_keeps_at_most_the_retrieval_limit(retrieved):
-    retrieved.results = [hit(f"m{i}", "user", f"older {i}") for i in range(turn.RETRIEVAL_LIMIT + 3)]
+    retrieved.results = [hit(f"m{i}", "user", f"older {i}") for i in range(turn.search.RETRIEVAL_LIMIT + 3)]
     state = {"user_id": ALICE, "conversation_id": CHAT, "query": "hello", "history": [], "vectors": None}
 
-    update = asyncio.run(turn.node_retrieve_chat(state))
+    update = asyncio.run(turn.search.node_retrieve_chat(state))
 
-    assert len(update["chat_results"]) == turn.RETRIEVAL_LIMIT
+    assert len(update["chat_results"]) == turn.search.RETRIEVAL_LIMIT
 
 
 def test_emit_context_sends_chat_messages_first_then_document_excerpts(monkeypatch):
     sent = []
-    monkeypatch.setattr(turn, "_writer", lambda: sent.append)
+    monkeypatch.setattr(turn.shared, "_writer", lambda: sent.append)
     chat = [hit("m1", "user", "older")]
     docs = [hit("d1", None, "an excerpt")]
 
-    update = asyncio.run(turn.node_emit_context({"chat_results": chat, "doc_results": docs}))
+    update = asyncio.run(turn.answer.node_emit_context({"chat_results": chat, "doc_results": docs}))
 
     assert sent == [turn.Context(chat + docs)]
     assert update == {"results": chat + docs}
@@ -208,7 +208,7 @@ def events(monkeypatch):
     """What the nodes send: replaces the LangGraph stream writer with a list."""
 
     sent = []
-    monkeypatch.setattr(turn, "_writer", lambda: sent.append)
+    monkeypatch.setattr(turn.shared, "_writer", lambda: sent.append)
     return sent
 
 
@@ -236,7 +236,7 @@ def assistant_rows(db):
 def test_generate_streams_saves_and_ends_with_done(session_factory, db, model, indexed, events):
     state = generate_state()
 
-    update = asyncio.run(turn.node_generate(state))
+    update = asyncio.run(turn.answer.node_generate(state))
 
     assert [e.text for e in events if isinstance(e, Token)] == ["Hel", "lo"]
     assert isinstance(events[-1], Done)
@@ -251,7 +251,7 @@ def test_generate_failure_saves_nothing_and_sends_no_done(session_factory, db, m
     state = generate_state()
 
     with pytest.raises(RuntimeError):
-        asyncio.run(turn.node_generate(state))
+        asyncio.run(turn.answer.node_generate(state))
 
     assert assistant_rows(db) == []
     assert not any(isinstance(e, Done) for e in events)
@@ -264,7 +264,7 @@ def test_generate_cancelled_mid_stream_saves_the_partial_answer_once(session_fac
     state = generate_state()
 
     async def scenario():
-        task = asyncio.create_task(turn.node_generate(state))
+        task = asyncio.create_task(turn.answer.node_generate(state))
 
         while len([e for e in events if isinstance(e, Token)]) < 2:
             await asyncio.sleep(0.01)
@@ -290,7 +290,7 @@ def test_generate_cancelled_before_any_token_saves_no_empty_answer(session_facto
     state = generate_state()
 
     async def scenario():
-        task = asyncio.create_task(turn.node_generate(state))
+        task = asyncio.create_task(turn.answer.node_generate(state))
 
         while not model.calls:
             await asyncio.sleep(0.01)
@@ -314,7 +314,7 @@ def test_the_graph_is_compiled_once():
 
 
 def test_run_turn_uses_the_same_compiled_graph_as_get_graph():
-    assert turn_graph.get_graph(turn._graph_nodes()) is turn_graph.get_graph()
+    assert turn_graph.get_graph(turn.run._graph_nodes()) is turn_graph.get_graph()
 
 
 # ---------- 6. chat results and document excerpts stay apart ----------
@@ -380,8 +380,8 @@ def test_chat_search_and_document_search_really_run_in_parallel(
         meet("docs")
         return original_docs(**kwargs)
 
-    monkeypatch.setattr(turn, "retrieve_messages", chat)
-    monkeypatch.setattr(turn.doc_retrieval, "retrieve_document_chunks", docs)
+    monkeypatch.setattr(turn.memory, "retrieve_messages", chat)
+    monkeypatch.setattr(turn.search.doc_retrieval, "retrieve_document_chunks", docs)
 
     async def scenario():
         events = [
@@ -524,7 +524,7 @@ def test_a_stopped_turn_still_logs_the_generate_node(session_factory, model, ind
     state = generate_state()
 
     async def scenario():
-        task = asyncio.create_task(turn.node_generate(state))
+        task = asyncio.create_task(turn.answer.node_generate(state))
 
         while not events:
             await asyncio.sleep(0.01)

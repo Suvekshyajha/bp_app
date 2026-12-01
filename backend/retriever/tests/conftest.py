@@ -42,8 +42,8 @@ async def drain_background():
 
     import turn
 
-    while turn._background:
-        await asyncio.gather(*list(turn._background), return_exceptions=True)
+    while turn.jobs._background:
+        await asyncio.gather(*list(turn.jobs._background), return_exceptions=True)
 
 
 @pytest.fixture
@@ -114,7 +114,7 @@ def model(monkeypatch):
     import turn
 
     fake = FakeModel()
-    monkeypatch.setattr(turn, "stream_response", fake.stream)
+    monkeypatch.setattr(turn.answer, "stream_response", fake.stream)
     return fake
 
 
@@ -130,7 +130,7 @@ def indexed(monkeypatch):
         stored.append((user_id, conversation_id, role, content))
         return message_id
 
-    monkeypatch.setattr(turn, "store_message", store_message)
+    monkeypatch.setattr(turn.memory, "store_message", store_message)
     return stored
 
 
@@ -161,7 +161,7 @@ def retrieved(monkeypatch):
     import turn
 
     fake = FakeSearch()
-    monkeypatch.setattr(turn, "retrieve_messages", fake)
+    monkeypatch.setattr(turn.memory, "retrieve_messages", fake)
     return fake
 
 @pytest.fixture(autouse=True)
@@ -262,11 +262,11 @@ def doc_search(monkeypatch):
     import turn
 
     fake = FakeDocSearch()
-    monkeypatch.setattr(turn, "embed_query", fake.embed_query)
-    monkeypatch.setattr(turn.doc_retrieval, "document_states", fake.document_states)
-    monkeypatch.setattr(turn.doc_retrieval, "list_documents", fake.list_documents)
-    monkeypatch.setattr(turn.doc_retrieval, "document_names", fake.document_names)
-    monkeypatch.setattr(turn.doc_retrieval, "retrieve_document_chunks", fake.retrieve_document_chunks)
+    monkeypatch.setattr(turn.search, "embed_query", fake.embed_query)
+    monkeypatch.setattr(turn.search.doc_retrieval, "document_states", fake.document_states)
+    monkeypatch.setattr(turn.search.doc_retrieval, "list_documents", fake.list_documents)
+    monkeypatch.setattr(turn.search.doc_retrieval, "document_names", fake.document_names)
+    monkeypatch.setattr(turn.search.doc_retrieval, "retrieve_document_chunks", fake.retrieve_document_chunks)
     return fake
 
 

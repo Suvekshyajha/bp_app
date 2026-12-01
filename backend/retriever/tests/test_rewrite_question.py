@@ -20,7 +20,7 @@ HISTORY = [
 
 def rewrite(query="what does it cost?", history=HISTORY, **extra):
     state = {"user_id": ALICE, "query": query, "history": history, "document_ids": [], **extra}
-    return asyncio.run(turn.node_rewrite_question(state))
+    return asyncio.run(turn.rewrite.node_rewrite_question(state))
 
 
 # ---------- what the model is asked ----------
@@ -49,8 +49,8 @@ def test_only_the_last_turns_are_sent_and_each_is_cut(rewriter):
 
     sent = rewriter.calls[0]["messages"][1]["content"]
     assert "turn-19 " in sent
-    assert f"turn-{19 - turn.REWRITE_HISTORY_TURNS} " not in sent
-    assert len(sent) < turn.REWRITE_HISTORY_TURNS * (turn.REWRITE_TURN_CHARS + 100) + 500
+    assert f"turn-{19 - turn.rewrite.REWRITE_HISTORY_TURNS} " not in sent
+    assert len(sent) < turn.rewrite.REWRITE_HISTORY_TURNS * (turn.rewrite.REWRITE_TURN_CHARS + 100) + 500
 
 
 def test_history_cannot_close_the_conversation_block(rewriter):
@@ -81,7 +81,7 @@ def test_a_failing_model_means_the_original_question(rewriter):
 
 
 def test_a_slow_model_means_the_original_question(rewriter, monkeypatch):
-    monkeypatch.setattr(turn, "REWRITE_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(turn.rewrite, "REWRITE_TIMEOUT_SECONDS", 0.05)
     rewriter.hang = True
 
     assert rewrite() == {"search_query": "what does it cost?"}

@@ -34,11 +34,11 @@ def proposed(session_factory, monkeypatch):
     async def propose(user_id, question, previous_answer="", care_level="normal"):
         return [dict(p) for p in proposals]
 
-    monkeypatch.setattr(turn, "stream_response", stream)
-    monkeypatch.setattr(turn, "store_message", lambda **kw: kw.get("message_id"))
-    monkeypatch.setattr(turn, "_retrieve", nothing)
-    monkeypatch.setattr(turn, "delete_fact_points", lambda ids: None)
-    monkeypatch.setattr(turn, "delete_message_points", lambda ids: None)
+    monkeypatch.setattr(turn.answer, "stream_response", stream)
+    monkeypatch.setattr(turn.memory, "store_message", lambda **kw: kw.get("message_id"))
+    monkeypatch.setattr(turn.memory, "_retrieve", nothing)
+    monkeypatch.setattr(turn.memory, "delete_fact_points", lambda ids: None)
+    monkeypatch.setattr(turn.memory, "delete_message_points", lambda ids: None)
     monkeypatch.setattr(facts, "relevant_facts", nothing)
     monkeypatch.setattr(facts, "propose_facts", propose)
     monkeypatch.setattr(
@@ -54,8 +54,8 @@ def proposed(session_factory, monkeypatch):
 def ask(query="I am vegetarian"):
     async def run():
         events = [e async for e in turn.run_turn(USER, CHAT, query)]
-        while turn._background:
-            await asyncio.gather(*list(turn._background), return_exceptions=True)
+        while turn.jobs._background:
+            await asyncio.gather(*list(turn.jobs._background), return_exceptions=True)
         return events
 
     return asyncio.run(run())

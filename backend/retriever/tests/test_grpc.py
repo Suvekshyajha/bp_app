@@ -127,7 +127,7 @@ def test_model_problems_become_the_right_status(
         raise groq_error(error_class)
         yield  # makes this an async generator
 
-    monkeypatch.setattr(turn, "stream_response", failing_stream)
+    monkeypatch.setattr(turn.answer, "stream_response", failing_stream)
 
     async def scenario():
         async with running_server() as (chat, _):
@@ -261,7 +261,7 @@ def test_history_errors(session_factory):
 def test_the_same_user_message_id_twice_gives_the_same_answer_once(session_factory, model, indexed, retrieved, monkeypatch):
     import turn
 
-    monkeypatch.setattr(turn, "delete_message_points", lambda ids: None)
+    monkeypatch.setattr(turn.memory, "delete_message_points", lambda ids: None)
     key = "22222222-2222-4222-8222-222222222222"
 
     async def scenario():

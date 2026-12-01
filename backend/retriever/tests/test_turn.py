@@ -91,8 +91,8 @@ def test_the_question_cannot_retrieve_itself(session_factory, model, indexed, re
     def fake_store(**kwargs):
         order.append("index")
 
-    monkeypatch.setattr(turn, "retrieve_messages", fake_retrieve)
-    monkeypatch.setattr(turn, "store_message", fake_store)
+    monkeypatch.setattr(turn.memory, "retrieve_messages", fake_retrieve)
+    monkeypatch.setattr(turn.memory, "store_message", fake_store)
 
     async def scenario():
         await collect()
@@ -135,7 +135,7 @@ def test_context_is_capped(session_factory, model, indexed, retrieved):
 
     events = asyncio.run(collect())
 
-    assert len(events[0].results) == turn.RETRIEVAL_LIMIT
+    assert len(events[0].results) == turn.search.RETRIEVAL_LIMIT
 
 
 def test_if_the_search_is_down_the_chat_still_answers(session_factory, db, model, indexed, retrieved):
@@ -152,7 +152,7 @@ def test_if_indexing_fails_the_answer_is_still_saved(session_factory, db, model,
     def broken_store(**kwargs):
         raise RuntimeError("qdrant is down")
 
-    monkeypatch.setattr(turn, "store_message", broken_store)
+    monkeypatch.setattr(turn.memory, "store_message", broken_store)
 
     async def scenario():
         events = await collect()
@@ -256,7 +256,7 @@ QUESTION_ID = "11111111-1111-4111-8111-111111111111"
 def no_index_cleanup(monkeypatch):
     """Deleting old messages also cleans Qdrant; do nothing there in tests."""
 
-    monkeypatch.setattr(turn, "delete_message_points", lambda ids: None)
+    monkeypatch.setattr(turn.memory, "delete_message_points", lambda ids: None)
 
 
 async def collect_with_id(query="hello", regenerate=False, message_id=QUESTION_ID):
@@ -372,7 +372,7 @@ def test_the_claim_is_released_even_when_the_turn_fails(session_factory, model, 
     with pytest.raises(RuntimeError):
         asyncio.run(collect_with_id())
 
-    assert turn._running == {}
+    assert turn.jobs._running == {}
 
 
 # ---------- documents (step 5) ----------
@@ -458,7 +458,7 @@ def test_the_checks_and_the_search_use_the_callers_user_id(session_factory, mode
     assert doc_search.state_calls == [(ALICE, [DOC])]
     assert doc_search.calls[0]["user_id"] == ALICE
     assert doc_search.calls[0]["document_ids"] == [DOC]
-    assert doc_search.calls[0]["limit"] == turn.DOCUMENT_CONTEXT_LIMIT
+    assert doc_search.calls[0]["limit"] == turn.search.DOCUMENT_CONTEXT_LIMIT
 
 
 def test_excerpts_reach_the_model_apart_from_the_chat_context(session_factory, model, indexed, retrieved, doc_search):
@@ -530,7 +530,7 @@ def test_citations_are_saved_with_the_answer_and_come_back_on_replay(session_fac
 
 
 def test_context_for_storage_keeps_document_fields_only_for_excerpts():
-    saved = turn.context_for_storage([hit("user", "old", "m"), doc_hit()])
+    saved = turn.answer.context_for_storage([hit("user", "old", "m"), doc_hit()])
 
     assert "document_id" not in saved[0]
     assert {key: saved[1][key] for key in turn.DOC_FIELDS} == {
@@ -562,7 +562,7 @@ def test_with_no_document_chosen_the_whole_library_is_searched(session_factory, 
     call = doc_search.calls[0]
     assert call["document_ids"] is None  # None = all of this user's documents
     assert call["user_id"] == ALICE
-    assert call["limit"] == turn.DOCUMENT_CONTEXT_LIMIT
+    assert call["limit"] == turn.search.DOCUMENT_CONTEXT_LIMIT
     assert doc_search.embeds == ["What does it say about context window management?"]
     assert [r["id"] for r in model.calls[0]["documents"]] == ["c1"]
     assert [r["id"] for r in events[0].results] == ["c1"]
@@ -737,13 +737,13 @@ def _results_in_turn(doc_search, *per_call):
 
     doc_search.retrieve_document_chunks = search
     import turn
-    turn.doc_retrieval.retrieve_document_chunks = search
+    turn.search.doc_retrieval.retrieve_document_chunks = search
 
 
 def test_chosen_documents_with_no_excerpt_are_searched_once_more(session_factory, model, indexed, retrieved, doc_search, monkeypatch):
     import turn
 
-    monkeypatch.setattr(turn.doc_retrieval, "retrieve_document_chunks", doc_search.retrieve_document_chunks)
+    monkeypatch.setattr(turn.search.doc_retrieval, "retrieve_document_chunks", doc_search.retrieve_document_chunks)
     _results_in_turn(doc_search, [], [doc_hit()])
 
     events = asyncio.run(collect_docs([DOC]))
@@ -757,7 +757,7 @@ def test_chosen_documents_with_no_excerpt_are_searched_once_more(session_factory
 def test_nothing_found_twice_tells_the_model_to_say_so(session_factory, model, indexed, retrieved, doc_search, monkeypatch):
     import turn
 
-    monkeypatch.setattr(turn.doc_retrieval, "retrieve_document_chunks", doc_search.retrieve_document_chunks)
+    monkeypatch.setattr(turn.search.doc_retrieval, "retrieve_document_chunks", doc_search.retrieve_document_chunks)
     _results_in_turn(doc_search, [], [])
 
     asyncio.run(collect_docs([DOC]))
@@ -771,13 +771,13 @@ def test_the_library_retry_uses_a_looser_cutoff(session_factory, model, indexed,
     import turn
 
     doc_search.library = LIBRARY
-    monkeypatch.setattr(turn.doc_retrieval, "retrieve_document_chunks", doc_search.retrieve_document_chunks)
+    monkeypatch.setattr(turn.search.doc_retrieval, "retrieve_document_chunks", doc_search.retrieve_document_chunks)
     _results_in_turn(doc_search, [], [])
 
     asyncio.run(collect())
 
     assert "min_similarity" not in doc_search.calls[0]
-    assert doc_search.calls[1]["min_similarity"] == turn.RETRY_MIN_SIMILARITY
+    assert doc_search.calls[1]["min_similarity"] == turn.search.RETRY_MIN_SIMILARITY
     assert model.calls[0]["documents_chosen"] is False
 
 
