@@ -5,8 +5,14 @@ service uses that Postgres database. Without it each service keeps its own
 SQLite file, which is the default on a developer's machine.
 
 The services use different table names, so they can share one database.
+
+With APP_ENV=production a missing DATABASE_URL stops the service instead:
+the hosted container has no lasting disk, so SQLite would lose every account,
+chat and document at the next restart. ALLOW_SQLITE_IN_PRODUCTION=true allows
+it anyway, for a throwaway demo.
 """
 
+import logging
 import os
 from datetime import timezone
 from pathlib import Path
@@ -17,6 +23,8 @@ from sqlalchemy.pool import NullPool
 from sqlalchemy.types import TypeDecorator
 
 __all__ = ["UTCDateTime", "make_engine", "create_schema"]
+
+logger = logging.getLogger(__name__)
 
 # Any number, as long as every process uses the same one (see create_schema)
 SCHEMA_LOCK_ID = 7_421_905
@@ -95,7 +103,28 @@ def make_engine(sqlite_path: Path, busy_timeout_ms: int | None = None) -> Engine
     if url:
         return _postgres_engine(url)
 
+    _check_sqlite_allowed()
     return _sqlite_engine(sqlite_path, busy_timeout_ms)
+
+
+def _check_sqlite_allowed() -> None:
+    """Refuse SQLite in production, where its file does not survive a restart."""
+
+    if os.getenv("APP_ENV", "").strip().lower() != "production":
+        return
+
+    if os.getenv("ALLOW_SQLITE_IN_PRODUCTION", "").strip().lower() == "true":
+        logger.warning(
+            "APP_ENV=production without DATABASE_URL: using SQLite because "
+            "ALLOW_SQLITE_IN_PRODUCTION=true. All data is lost at every restart."
+        )
+        return
+
+    raise RuntimeError(
+        "DATABASE_URL is required in production; SQLite data would be lost "
+        "on restart. Set DATABASE_URL to a postgresql:// address (or "
+        "ALLOW_SQLITE_IN_PRODUCTION=true for a throwaway demo)."
+    )
 
 
 def create_schema(engine: Engine, metadata) -> None:
