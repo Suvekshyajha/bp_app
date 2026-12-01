@@ -11,6 +11,7 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 - **Cookie-based sessions:** login uses an HttpOnly session cookie. A session lasts 12 minutes and restarts every time you send a message, so only idle users are logged out.
 
 - **Secure chat connection:** the chat WebSocket checks both the website that opened it (Origin) and your session cookie. A bad or expired session closes the connection and logs you out automatically.
+- **Protection from other websites (CSRF):** every API request that changes data (POST, PUT, PATCH, DELETE) must come from an address in `CORS_ORIGINS`, checked by its Origin header (or Referer). Other sites get 403, so they cannot, for example, upload a document into your account while you are logged in. When the cookie is `SameSite=none`, a request with neither header is also refused.
 
 - **Chat with an AI:** your messages are answered by an AI model (Groq, `openai/gpt-oss-120b`).
 
@@ -159,7 +160,7 @@ New files for this feature: `orchestrator/documents.py` and `ingest_client.py`, 
 
 ### Rules the design follows
 
-- Frontend ↔ Orchestrator: REST and WebSocket. Both need a valid session cookie, and the WebSocket also checks the Origin header against `CORS_ORIGINS`.
+- Frontend ↔ Orchestrator: REST and WebSocket. Both need a valid session cookie. The WebSocket and every REST request that changes data also check the Origin header against `CORS_ORIGINS`.
 
 - Orchestrator ↔ Retriever: gRPC (the contract is in `backend/proto/chat.proto`). A question is **one server-streaming call**; history is two plain request/response calls. Every call carries the shared `CHAT_SERVICE_TOKEN`, and the channel can use TLS.
 
@@ -709,7 +710,7 @@ The settings other than the token have the defaults shown above. The orchestrato
 | `CHAT_SERVICE_TOKEN` | Required. The same value as in the retriever's `.env`. Sent with every call. |
 | `CHAT_TLS_CA`, `CHAT_TLS_CLIENT_CERT`, `CHAT_TLS_CLIENT_KEY` | Optional TLS to the retriever. Leave empty on one machine. See [Securing the service links](#securing-the-service-links). |
 | `SESSION_MINUTES` | How long an idle login lasts. It restarts on every chat message. |
-| `CORS_ORIGINS` | Website addresses allowed to call the API and open the chat WebSocket. |
+| `CORS_ORIGINS` | Website addresses allowed to call the API and open the chat WebSocket. Requests that change data from any other address get 403. |
 | `COOKIE_SECURE`, `COOKIE_SAMESITE` | Cookie settings. Local (http): `false` and `lax`. Deployed with the frontend and API on different sites: `true` and `none`. `none` requires `true`, or the orchestrator will not start. |
 | `CHAT_RATE_LIMIT_MESSAGES`, `CHAT_RATE_LIMIT_WINDOW_SECONDS` | Each user may send this many messages in any window of this many seconds. |
 | `TRUST_CLOUDFLARE` | Optional, default `false`. `true` reads the visitor's IP from Cloudflare's `CF-Connecting-IP` header (only when Cloudflare is in front, as on Render). |
