@@ -7,10 +7,15 @@ Writes certs/server.crt and certs/server.key (valid 1 year, for
 
   chat service (retriever) .env:   CHAT_TLS_CERT=../orchestrator/certs/server.crt
                                    CHAT_TLS_KEY=../orchestrator/certs/server.key
+  ingestion .env:                  INGEST_TLS_CERT=../orchestrator/certs/server.crt
+                                   INGEST_TLS_KEY=../orchestrator/certs/server.key
   orchestrator .env:               CHAT_TLS_CA=certs/server.crt
+                                   INGEST_TLS_CA=certs/server.crt
 
-Never commit certs/*.key. For a real deployment use a certificate from your
-own CA or from your hosting provider instead.
+certs/ is git-ignored: never commit it. On Render, backend/render/start.sh
+runs this script at every container start, so each start gets a new pair
+that never leaves the container. The pair that was once committed is leaked
+and must never be used.
 """
 
 import datetime
