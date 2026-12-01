@@ -6,24 +6,17 @@ from dotenv import load_dotenv
 from qdrant_client import QdrantClient, models
 
 from common.settings import DENSE_DIM, MESSAGES_COLLECTION
+from common.qdrant import make_qdrant_client
 from embeddings import embed_messages
 
 
 load_dotenv()
 
-QDRANT_URL = os.getenv("QDRANT_URL")
-
-# Set this when Qdrant runs with an API key (QDRANT__SERVICE__API_KEY on the
-# Qdrant side). Free: it is a built-in setting of the open-source server.
-QDRANT_API_KEY = os.getenv("QDRANT_API_KEY") or None
-
-if not QDRANT_URL:
-    raise ValueError("QDRANT_URL is not configured")
-
-
 COLLECTION_NAME = MESSAGES_COLLECTION
 
-client = QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY, timeout=30)
+# QDRANT_URL and QDRANT_API_KEY (QDRANT__SERVICE__API_KEY on the Qdrant side).
+# https:// is required in production; see common/qdrant.py.
+client = make_qdrant_client(timeout=30)
 
 
 def get_qdrant_client() -> QdrantClient:

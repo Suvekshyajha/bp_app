@@ -9,7 +9,6 @@ after all of them are in, so the retriever (which only searches "ready") never
 sees half a document.
 """
 
-import os
 import uuid
 from datetime import datetime, timezone
 
@@ -18,19 +17,16 @@ from qdrant_client import QdrantClient, models
 
 from common.crypto import encrypt
 from common.settings import CHUNKS_COLLECTION, DENSE_DIM, DOC_NAMESPACE
+from common.qdrant import make_qdrant_client
 from doc_model import Chunk
 
 load_dotenv()
 
-QDRANT_URL = os.getenv("QDRANT_URL", "").strip()
-QDRANT_API_KEY = os.getenv("QDRANT_API_KEY") or None
-
-if not QDRANT_URL:
-    raise ValueError("QDRANT_URL is not configured")
-
 COLLECTION_NAME = CHUNKS_COLLECTION
 
-client = QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY, timeout=30)
+# QDRANT_URL and QDRANT_API_KEY; https:// is required in production (see
+# common/qdrant.py)
+client = make_qdrant_client(timeout=30)
 
 
 def _document_filter(user_id: str, document_id: str) -> models.Filter:

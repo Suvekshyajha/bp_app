@@ -16,12 +16,12 @@ deleted since would be copied back. Once you are happy with the results, delete
 the old collections: they still hold the old (encrypted) text.
 """
 
-import os
 
 from dotenv import load_dotenv
 from qdrant_client import QdrantClient, models
 
 from common.crypto import check_configured, decrypt
+from common.qdrant import make_qdrant_client
 from common.settings import CHUNKS_COLLECTION, DENSE_DIM, MESSAGES_COLLECTION
 
 BATCH_SIZE = 32
@@ -159,11 +159,10 @@ def main() -> None:
     load_dotenv()
     check_configured()  # fail before touching Qdrant if the key is missing
 
-    url = os.getenv("QDRANT_URL")
-    if not url:
-        raise SystemExit("QDRANT_URL is not configured")
-
-    client = QdrantClient(url=url, api_key=os.getenv("QDRANT_API_KEY") or None, timeout=60)
+    try:
+        client = make_qdrant_client(timeout=60)
+    except ValueError as error:
+        raise SystemExit(str(error))
 
     from common.embeddings import embed_passages
 
