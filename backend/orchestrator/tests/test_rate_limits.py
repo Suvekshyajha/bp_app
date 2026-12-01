@@ -22,6 +22,7 @@ LIMITERS = [
     "login_ip_limiter",
     "signup_ip_limiter",
     "login_failure_limiter",
+    "login_account_limiter",
     "api_ip_limiter",
 ]
 
@@ -201,7 +202,7 @@ def test_failed_logins_lock_the_account_for_a_while(api, account, monkeypatch):
 
 def test_switching_addresses_does_not_reset_the_account_limit(api, account, monkeypatch):
     monkeypatch.setattr(rate_limit, "TRUST_CLOUDFLARE", True)
-    shrink(monkeypatch, "login_failure_limiter", 2)
+    shrink(monkeypatch, "login_account_limiter", 2)
 
     assert login(api, password="wrong", ip="1.1.1.1").status_code == 401
     assert login(api, password="wrong", ip="2.2.2.2").status_code == 401

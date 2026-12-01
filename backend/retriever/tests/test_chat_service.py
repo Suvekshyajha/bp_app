@@ -477,3 +477,34 @@ async def test_a_successful_call_logs_no_refusal(stubs, caplog):
         )
 
     assert "refused" not in caplog.text
+
+
+# ---------- Erasing a deleted document ----------
+
+@pytest.mark.asyncio
+async def test_erase_document_changes_only_the_callers_chats(stubs):
+    _, history, auth = stubs
+    repository.get_or_create_conversation("u1", "conv-erase-0001", "q")
+    repository.add_message("conv-erase-0001", "user", "q", attachments=[
+        {"document_id": "doc-1", "filename": "private.pdf"}])
+
+    other = await history.EraseDocument(
+        chat_pb2.EraseDocumentRequest(user_id="u2", document_id="doc-1"), metadata=auth)
+    mine = await history.EraseDocument(
+        chat_pb2.EraseDocumentRequest(user_id="u1", document_id="doc-1"), metadata=auth)
+
+    assert (other.messages, mine.messages) == (0, 1)
+
+
+@pytest.mark.asyncio
+async def test_erase_document_needs_ids_and_the_token(stubs):
+    _, history, auth = stubs
+
+    with pytest.raises(grpc.aio.AioRpcError) as missing:
+        await history.EraseDocument(chat_pb2.EraseDocumentRequest(user_id="u1"), metadata=auth)
+    with pytest.raises(grpc.aio.AioRpcError) as unauthorised:
+        await history.EraseDocument(
+            chat_pb2.EraseDocumentRequest(user_id="u1", document_id="d"), metadata=[])
+
+    assert missing.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+    assert unauthorised.value.code() == grpc.StatusCode.UNAUTHENTICATED

@@ -313,3 +313,20 @@ def rewriter(monkeypatch):
     fake = FakeRewriter()
     monkeypatch.setattr(llm, "async_client", fake, raising=False)
     return fake
+
+
+@pytest.fixture(autouse=True)
+def search_hits_without_rows(request, monkeypatch):
+    """Most tests hand the search fake hits that have no row in SQL. For them
+    only forgotten messages are filtered; test_security_fixes.py checks the
+    real rule (a hit must also still exist)."""
+
+    if request.module.__name__.endswith("test_security_fixes"):
+        return
+
+    import repository
+
+    monkeypatch.setattr(
+        repository, "usable_ids",
+        lambda ids: set(ids) - repository.forgotten_ids(ids),
+    )

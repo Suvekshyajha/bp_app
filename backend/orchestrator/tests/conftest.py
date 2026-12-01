@@ -122,6 +122,11 @@ fake_chat_client.chat = fake_chat
 fake_chat_client.list_conversations = fake_list_conversations
 fake_chat_client.list_messages = fake_list_messages
 fake_chat_client.delete_conversation = fake_delete_conversation
+async def fake_erase_document(user_id, document_id):
+    return 0
+
+
+fake_chat_client.erase_document = fake_erase_document
 fake_chat_client.close = fake_close
 sys.modules["chat_client"] = fake_chat_client
 
