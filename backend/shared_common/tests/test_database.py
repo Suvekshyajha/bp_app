@@ -76,3 +76,128 @@ def test_the_override_must_be_exactly_true(tmp_path, monkeypatch):
 
     with pytest.raises(RuntimeError):
         make_engine(tmp_path / "app.db")
+
+
+# ---------- Quoted addresses and safe errors ----------
+
+from sqlalchemy import Column, Integer, MetaData, Table  # noqa: E402
+
+from common import db_check  # noqa: E402
+from common.database import clean_database_url, create_schema, describe_url  # noqa: E402
+
+SECRET = "SECRETPW"
+GOOD = f"postgresql://user:{SECRET}@db.example:5432/app"
+
+
+def no_secret_in(error: BaseException) -> bool:
+    """The password is in neither the error nor anything chained to it."""
+
+    seen = error
+    while seen is not None:
+        if SECRET in str(seen) or SECRET in repr(seen):
+            return False
+        seen = seen.__cause__ or (None if seen.__suppress_context__ else seen.__context__)
+    return True
+
+
+@pytest.mark.parametrize("raw", [
+    GOOD, f"  {GOOD}  ", f'"{GOOD}"', f"'{GOOD}'", f' "{GOOD}" ',
+])
+def test_quotes_and_spaces_are_removed(raw):
+    assert clean_database_url(raw) == GOOD
+
+
+@pytest.mark.parametrize("raw", [f'"{GOOD}', f"'{GOOD}\"", ""])
+def test_unmatched_quotes_are_left_alone(raw):
+    assert clean_database_url(raw) == raw.strip()
+
+
+@pytest.mark.parametrize("raw", ['""', "''", '" "'])
+def test_quotes_around_nothing_mean_empty(raw):
+    assert clean_database_url(raw) == ""
+
+
+def test_a_quoted_url_reaches_postgres_clean(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", f'"{GOOD}"')
+    chosen = []
+    monkeypatch.setattr(database, "_postgres_engine", lambda url: chosen.append(url) or "pg")
+
+    make_engine(tmp_path / "app.db")
+
+    assert chosen == [GOOD]
+
+
+def test_a_quoted_empty_url_counts_as_missing(tmp_path, monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("DATABASE_URL", '""')
+
+    with pytest.raises(RuntimeError, match="required in production"):
+        make_engine(tmp_path / "app.db")
+
+
+@pytest.mark.parametrize("bad", [
+    f"postgresql://user:{SECRET}@db.example:notaport/app",   # unparseable
+    f"mysql://user:{SECRET}@db.example/app",                 # wrong database
+    f"user:{SECRET}@db.example/app",                         # no scheme
+])
+def test_a_bad_url_gives_a_safe_error(tmp_path, monkeypatch, bad):
+    monkeypatch.setenv("DATABASE_URL", bad)
+
+    with pytest.raises(ValueError) as caught:
+        make_engine(tmp_path / "app.db")
+
+    assert "DATABASE_URL" in str(caught.value)
+    assert no_secret_in(caught.value)
+
+
+def test_describe_url_shows_host_and_database_only():
+    assert describe_url(GOOD) == "db.example:5432/app"
+    assert describe_url("not a url") == "(unreadable address)"
+
+
+def test_a_failed_connection_gives_a_safe_error(tmp_path, monkeypatch, caplog):
+    # A real connection failure without a server: SQLite in a missing folder
+    engine = database._sqlite_engine(tmp_path / "missing" / "app.db", None)
+    monkeypatch.setattr(database, "describe_url", lambda url: "db.example/app")
+    metadata = MetaData()
+    Table("t", metadata, Column("id", Integer, primary_key=True))
+
+    with caplog.at_level(logging.DEBUG):
+        with pytest.raises(RuntimeError) as caught:
+            create_schema(engine, metadata)
+
+    assert str(caught.value).startswith("Could not connect to the database at db.example/app")
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__
+    assert SECRET not in caplog.text
+
+
+# ---------- python -m common.db_check ----------
+
+def test_db_check_needs_an_address(monkeypatch, capsys):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    assert db_check.main() == 1
+    assert "DATABASE_URL is not set" in capsys.readouterr().err
+
+
+def test_db_check_reports_ok_without_the_password(monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("DATABASE_URL", f'"{GOOD}"')
+    # Any engine that can run SELECT 1 stands in for Postgres
+    monkeypatch.setattr(database, "_postgres_engine",
+                        lambda url: database._sqlite_engine(tmp_path / "x.db", None))
+
+    assert db_check.main() == 0
+    out = capsys.readouterr()
+    assert out.out.strip() == "database ok: db.example:5432/app"
+    assert SECRET not in out.out + out.err
+
+
+def test_db_check_reports_a_failure_without_the_password(monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("DATABASE_URL", GOOD)
+    monkeypatch.setattr(database, "_postgres_engine",
+                        lambda url: database._sqlite_engine(tmp_path / "missing" / "x.db", None))
+
+    assert db_check.main() == 1
+    out = capsys.readouterr()
+    assert "Could not connect to the database at db.example:5432/app" in out.err
+    assert SECRET not in out.out + out.err
