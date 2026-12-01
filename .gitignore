@@ -42,3 +42,6 @@ backend/orchestrator/certs/
 
 # pip build metadata, rewritten by every install
 *.egg-info/
+
+# Neon CLI local project link
+.neon

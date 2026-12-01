@@ -549,6 +549,18 @@ The frontend runs on Vercel. The whole backend runs as **one** Render web servic
 
 **Deleting a document** also removes its excerpts and file name from the sources saved with earlier answers (the place stays, shown as "Deleted document"). The text of those answers, chat summaries and facts you approved are not rewritten.
 
+### Keeping original files in a bucket
+
+Optional. With `STORAGE_BUCKET` set, each upload is also stored in an S3-compatible bucket, so a restart in the middle of processing no longer loses the file. The file is encrypted with `CHAT_ENCRYPTION_KEYS` before it leaves the server, the object name holds no file name or user id, the worker fetches it only when the local copy is gone, and deleting the document deletes it (if the bucket cannot be reached, the delete fails and can be retried). The frontend needs no change.
+
+With Neon Object Storage:
+
+1. The Neon project must be in a region that has object storage (see Neon's docs; at the time of writing `us-east-2`, `us-east-1`, `eu-central-1`, `ap-southeast-1`).
+2. Create a **private** bucket in the Neon Console, and a credential with the `storage:read` and `storage:write` scopes. The secret is shown once.
+3. On Render set `STORAGE_BUCKET`, `AWS_ENDPOINT_URL_S3` (the branch's storage endpoint), `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION`.
+
+Documents uploaded before this was set have no stored original. On Neon's free plan, downloads from the bucket share the project's monthly data transfer allowance with the database, and storage does not expire objects by itself. Losing `CHAT_ENCRYPTION_KEYS` makes the stored files unreadable.
+
 ### Keeping data in Postgres
 
 Set `DATABASE_URL` to a Postgres address (for example the pooled address of a Neon project) and all three services use it instead of their SQLite files. Accounts, chats and the document list then survive restarts. Without it nothing changes on your machine.
@@ -1055,7 +1067,7 @@ Some modules read a secret when they are imported (for example the Groq key, or 
 
 - **The job queue is a database table** and the worker is a single process. For several workers, move claiming to Redis or a proper queue.
 
-- **Uploaded files sit on disk unencrypted** for the seconds a job runs, then they are deleted. The original files are not kept.
+- **Uploaded files sit on disk unencrypted** for the seconds a job runs, then they are deleted. Without a storage bucket the original files are not kept (see [Keeping original files](#keeping-original-files-in-a-bucket)).
 
 - **Ingestion shares the encryption key with the retriever on purpose** (one trust zone). Keep both in the same secrets manager.
 

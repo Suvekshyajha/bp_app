@@ -91,6 +91,7 @@ check_input -> check_replay -> cut_old -> load_history -> rewrite_question -> pl
 ### Data
 
 - SQLite by default, Postgres when `DATABASE_URL` is set. There is no migration tool: new retriever columns go in `NEW_COLUMNS` in `retriever/database.py`.
+- Original uploads are kept only when `STORAGE_BUCKET` is set (`ingestion/file_store.py`): encrypted with `encrypt_bytes`, stored before the job row exists, removed before the row on delete. Tests use a fake S3 client in `file_store._client`.
 - Message text, titles and document text are encrypted at rest. The retriever and ingestion need the same `CHAT_ENCRYPTION_KEYS`.
 - SQL is the source of truth for messages; Qdrant indexing happens in the background. When deleting or forgetting, remove search points first so a failure can be retried safely.
 - Never log question, answer or document text, or file names.
