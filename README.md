@@ -354,7 +354,22 @@ On top of that:
 
 ## The chat turn (LangGraph node map)
 
-Every question runs through one LangGraph graph in the retriever. The nodes are in `backend/retriever/turn.py`, and the wiring is in `backend/retriever/turn_graph.py`.
+Every question runs through one LangGraph graph in the retriever. The nodes are in the `backend/retriever/turn/` package, and the wiring is in `backend/retriever/turn_graph.py`.
+
+The nodes are grouped by part of the turn. This replaced the single 1,700-line `turn.py`; the graph, its steps and its behaviour are unchanged.
+
+| Module (`turn/…`) | Nodes | Also holds |
+|---|---|---|
+| `guard.py` | `check_input`, `refuse` | refusal and safety texts |
+| `replay.py` | `check_replay`, `replay` | answer ids for idempotency |
+| `memory.py` | `cut_old`, `load_history` | indexing messages, memory search, forget / remember |
+| `rewrite.py` | `rewrite_question` | |
+| `search.py` | `plan_search`, `retrieve_chat`, `retrieve_docs`, `review_search`, `retry_search` | document checks, embedding the question |
+| `care.py` | `assess_care` | risk phrases, helpline text |
+| `answer.py` | `emit_context`, `save_question`, `generate` | token sending, saving the answer |
+| `approval.py` | `propose_facts`, `approve_facts`, `save_facts` | |
+| `run.py` | (runs the graph) | `run_turn`, `resolve_facts` |
+| `shared.py`, `jobs.py` | | state, events, errors; background tasks and the one-turn-per-question lock |
 
 ```mermaid
 flowchart TD

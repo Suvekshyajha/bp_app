@@ -208,7 +208,7 @@ Each HTTP request and each question gets a short request id. It is sent on to th
 
 ## 4. The LangGraph chat turn, node by node
 
-Files: `backend/retriever/turn.py` (nodes) and `turn_graph.py` (wiring).
+Files: the `backend/retriever/turn/` package (nodes, one module per part of the turn; see `turn/__init__.py`) and `turn_graph.py` (wiring).
 
 ### 4.1 Before the graph (`run_turn`)
 
@@ -294,7 +294,7 @@ Events (`Context`, `Token`, `Done`) are sent through LangGraph's custom stream, 
 - Logs how long the first token took.
 - Passes document names to the model when no document was chosen.
 
-### 4.5 Helper functions in `turn.py`
+### 4.5 Helper functions in the `turn` package
 
 | Function | Does |
 |---|---|
@@ -478,7 +478,7 @@ Checks (`validate.find_problem`): no chunks, empty chunk, over 480 tokens, too m
 | `orchestrator/chat_client.py` | `ChatServiceError` | A gRPC failure with its status code |
 | `orchestrator/ingest_client.py` | `IngestError`, `_get_stub` | An ingestion failure with its status; creates the gRPC channel once |
 | `retriever/repository.py` | `ConversationNotFound`, `InvalidCursor` | Missing or foreign chat; bad page token |
-| `retriever/turn.py` | `TurnState` | The graph state ([4.3](#43-the-state)) |
+| `retriever/turn/shared.py` | `TurnState` | The graph state ([4.3](#43-the-state)) |
 | `shared_common/common/crypto.py` | `EncryptionConfigError` | Missing or wrong key |
 | `shared_common/common/log.py` | `_Context` | Adds service name and request id to each log line |
 | `encrypt_existing.py` | `_fix`, `encrypt_sqlite`, `encrypt_qdrant` | Decide the new value; rewrite database and index (the old copy has the last two) |
