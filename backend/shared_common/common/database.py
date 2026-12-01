@@ -18,11 +18,14 @@ from datetime import timezone
 from pathlib import Path
 
 from sqlalchemy import DateTime, create_engine, event, text
-from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.engine import URL, Engine, make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.pool import NullPool
 from sqlalchemy.types import TypeDecorator
 
-__all__ = ["UTCDateTime", "make_engine", "create_schema"]
+__all__ = [
+    "UTCDateTime", "make_engine", "create_schema", "clean_database_url", "describe_url",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -47,11 +50,62 @@ class UTCDateTime(TypeDecorator):
         return value
 
 
+def clean_database_url(raw: str) -> str:
+    """The address without surrounding spaces and one pair of matching
+    quotes, which are easy to paste into a .env file or a host's settings."""
+
+    url = raw.strip()
+
+    if len(url) >= 2 and url[0] == url[-1] and url[0] in "\"'":
+        url = url[1:-1].strip()
+
+    return url
+
+
+def describe_url(url: str | URL) -> str:
+    """host:port/database for messages. Never the user name or password."""
+
+    try:
+        parsed = make_url(url)
+    except Exception:
+        return "(unreadable address)"
+
+    host = parsed.host or "localhost"
+    port = f":{parsed.port}" if parsed.port else ""
+    return f"{host}{port}/{parsed.database or ''}"
+
+
+def connection_error(error: DBAPIError, url: str | URL) -> RuntimeError:
+    """A connection failure as a message that is safe to log.
+
+    The driver's first line (for example "password authentication failed for
+    user ...") says what went wrong; the password is masked in case it ever
+    appears. Raise it `from None` so the original, which carries the address,
+    is not chained.
+    """
+
+    reason = str(getattr(error, "orig", None) or error).strip().splitlines()
+    reason = reason[0] if reason else type(error).__name__
+
+    try:
+        password = make_url(url).password
+    except Exception:
+        password = None
+    if password:
+        reason = reason.replace(str(password), "***")
+
+    return RuntimeError(f"Could not connect to the database at {describe_url(url)}: {reason}")
+
+
 def _postgres_engine(url: str) -> Engine:
-    parsed = make_url(url)
+    # Never put the address in a message: it holds the password. `from None`
+    # also keeps the original error (which may quote it) out of tracebacks.
+    try:
+        parsed = make_url(url)
+    except Exception:
+        raise ValueError("DATABASE_URL is not a valid postgresql:// address") from None
 
     if parsed.get_backend_name() not in ("postgresql", "postgres"):
-        # Never put the address in a message: it holds the password
         raise ValueError("DATABASE_URL must start with postgresql://")
 
     return create_engine(
@@ -98,7 +152,7 @@ def make_engine(sqlite_path: Path, busy_timeout_ms: int | None = None) -> Engine
     Load the .env file before calling this.
     """
 
-    url = os.getenv("DATABASE_URL", "").strip()
+    url = clean_database_url(os.getenv("DATABASE_URL", ""))
 
     if url:
         return _postgres_engine(url)
@@ -134,7 +188,14 @@ def create_schema(engine: Engine, metadata) -> None:
     because two of them creating the same table at the same moment fails.
     """
 
-    with engine.begin() as connection:
+    # The first connection of every service happens here. Its errors can
+    # quote the address, so they are replaced by a safe message.
+    try:
+        connection = engine.connect()
+    except DBAPIError as error:
+        raise connection_error(error, engine.url) from None
+
+    with connection, connection.begin():
         if connection.dialect.name == "postgresql":
             connection.execute(
                 text("SELECT pg_advisory_xact_lock(:id)"), {"id": SCHEMA_LOCK_ID}
