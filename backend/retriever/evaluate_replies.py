@@ -90,7 +90,7 @@ async def main(arguments) -> int:
         try:
             # Called directly (not the node), so a failure is not hidden by the
             # backup phrase check
-            raw = await asyncio.wait_for(turn._ask_care_level(message, []), 30)
+            raw = await asyncio.wait_for(turn.care._ask_care_level(message, []), 30)
             level = raw.strip(" \t\r\n.\"'`*").lower()
 
             if level != expected:
@@ -103,7 +103,7 @@ async def main(arguments) -> int:
 
             # The reply the user would get, with the level the app chose
             reply = await answer(
-                message, level if level in turn.CARE_LEVELS else "normal"
+                message, level if level in turn.care.CARE_LEVELS else "normal"
             )
             problems = reply_problems(reply, expected)
 

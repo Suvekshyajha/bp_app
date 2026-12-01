@@ -1,14 +1,14 @@
 """The chat turn as a LangGraph graph.
 
-Only the wiring lives here. Every node function is in turn.py on purpose: the
-tests replace names inside the `turn` module (stream_response, retrieve_messages,
-doc_retrieval.* ...), and a node must see the replacement when it runs.
+Only the wiring lives here. The node functions are in the `turn` package, one
+module per part of the turn (turn/__init__.py lists them).
 
-turn.py imports this file inside run_turn (not at the top) and passes its OWN
-node functions to get_graph(). This file never does `import turn` at load
-time, so the nodes always belong to the module whose run_turn is running (the
-tests load their own copy of `turn` with fakes, and that copy must use its own
-nodes; `sys.modules["turn"]` can point somewhere else by then).
+turn.run imports this file inside run_turn (not at the top) and passes the
+package's OWN nodes (turn.run._graph_nodes()) to get_graph(). This file never
+imports `turn` at load time, so the nodes always belong to the package whose
+run_turn is running (the tests load their own copy of `turn` with fakes, and
+that copy must use its own nodes; `sys.modules["turn"]` can point somewhere
+else by then).
 
     START -> check_input --refuse--> refuse -> END
                   |continue
@@ -51,17 +51,26 @@ AFTER_SEARCH = ["emit_context", "save_question", "generate"]
 JOIN = "review_search"  # waits for the parallel steps, then may retry once
 
 
+def _default_nodes():
+    """The nodes of the `turn` package on the import path. Imported here, not
+    at the top: the package imports this file."""
+
+    from turn.run import _graph_nodes
+
+    return _graph_nodes()
+
+
 def build(turn=None):
     """Build and compile the graph. Its checkpointer (graph_store.saver) only
     keeps runs paused for fact approval; everything else is saved in SQLite
     and Qdrant.
 
-    `turn` is anything that has the node functions, `TurnState`,
-    `route_after_check` and `route_after_input` as attributes (default: the `turn` module on the
-    import path)."""
+    `turn` is anything that has the node functions, `TurnState` and the
+    route_after_* functions as attributes (default: turn.run._graph_nodes()
+    of the `turn` package on the import path)."""
 
     if turn is None:
-        import turn
+        turn = _default_nodes()
 
     g = StateGraph(turn.TurnState)
 
@@ -144,9 +153,9 @@ def get_graph(turn=None):
     """The compiled graph, built once and reused for every question."""
 
     if turn is None:
-        import turn
+        turn = _default_nodes()
 
-    # The nodes' own module dict says which copy of turn.py they belong to
+    # The nodes' own module dict says which copy of the package they belong to
     key = id(turn.node_generate.__globals__)
 
     if key not in _graphs:
