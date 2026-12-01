@@ -84,7 +84,8 @@ def _fake_modules():
 
 
 def _import_service():
-    names = ["qdrant_store", "retrieval", "llm", "doc_retrieval", "embeddings", "turn", "main"]
+    # doc_summary imports llm and doc_retrieval, so it must not keep the fakes
+    names = ["qdrant_store", "retrieval", "llm", "doc_retrieval", "doc_summary", "embeddings", "turn", "main"]
     # turn is a package: its modules (turn.answer, ...) must be fresh copies too
     names += [n for n in sys.modules if n.startswith("turn.")]
     saved = {n: sys.modules.get(n) for n in names}
