@@ -4,6 +4,14 @@
 # If any of them ends, the others are stopped and the container exits, so the
 # host starts it again.
 
+# Stop at once with one clear line, before four services each fail on it
+# (common/database.py applies the same rule in every service)
+if [ "${APP_ENV:-}" = "production" ] && [ -z "${DATABASE_URL// /}" ] \
+    && [ "${ALLOW_SQLITE_IN_PRODUCTION:-}" != "true" ]; then
+    echo "DATABASE_URL is required in production; SQLite data would be lost on restart." >&2
+    exit 1
+fi
+
 # The services share these secrets only with each other, so new ones at every
 # start are fine. A value that is already set is kept.
 new_token() { python -c "import secrets; print(secrets.token_urlsafe(32))"; }
@@ -17,6 +25,27 @@ export CHAT_SERVICE_ADDRESS=127.0.0.1:50051
 export INGEST_BIND_HOST=127.0.0.1
 export INGEST_PORT=8100
 export INGEST_SERVICE_ADDRESS=127.0.0.1:8100
+
+# TLS between the services. A new self-signed pair at every start, like the
+# tokens above: it exists only inside this container, is never committed and
+# is never reused. The services encrypt with it and the orchestrator checks
+# it; the tokens still prove who is calling. A certificate that is already
+# set (CHAT_TLS_CERT) is kept.
+if [ -z "${CHAT_TLS_CERT:-}" ]; then
+    tls_dir="$(mktemp -d)"
+    if ! (cd "$tls_dir" && python /app/orchestrator/make_dev_certs.py > /dev/null); then
+        echo "Could not create the TLS certificate" >&2
+        exit 1
+    fi
+    chmod 600 "$tls_dir/certs/server.key"
+
+    export CHAT_TLS_CERT="$tls_dir/certs/server.crt"
+    export CHAT_TLS_KEY="$tls_dir/certs/server.key"
+    export CHAT_TLS_CA="$CHAT_TLS_CERT"
+    export INGEST_TLS_CERT="$CHAT_TLS_CERT"
+    export INGEST_TLS_KEY="$CHAT_TLS_KEY"
+    export INGEST_TLS_CA="$CHAT_TLS_CERT"
+fi
 
 pids=()
 

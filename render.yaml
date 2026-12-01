@@ -17,16 +17,25 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
+      # Reranking through Cohere's API (uses no memory here). Without a key
+      # the local model is tried, which is not in the image, so search
+      # simply keeps its order.
+      - key: COHERE_API_KEY
+        sync: false
       - key: QDRANT_URL
         sync: false
       - key: QDRANT_API_KEY
         sync: false
-      # Postgres address. Without it the databases are SQLite files, which
-      # the free plan loses at every restart.
+      # Postgres address. Required: with APP_ENV=production the backend
+      # refuses to start without it, because SQLite files are lost at every
+      # restart on the free plan.
       - key: DATABASE_URL
         sync: false
 
       # ---- set for you ----
+      # Production rules: no SQLite fallback (see DATABASE_URL)
+      - key: APP_ENV
+        value: production
       # Render makes this key once. COPY IT somewhere safe: without it the
       # stored chats and documents cannot be read.
       - key: CHAT_ENCRYPTION_KEYS
