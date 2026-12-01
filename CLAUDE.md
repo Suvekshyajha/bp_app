@@ -79,7 +79,8 @@ check_input -> check_replay -> cut_old -> load_history -> rewrite_question -> pl
 - Test fakes for `stream_response` have narrow signatures, so `node_generate` passes optional arguments only when they have a value.
 - `save_question` runs after the searches so a question cannot retrieve itself. `generate` both streams and saves, so a stopped answer is still kept.
 - The browser's `user_message_id` is the idempotency key. Edit, regenerate and retry delete that message and everything after it.
-- LLM calls per question: rewrite, care level and answer on the answer's path; fact proposal after it; chat summary in the background. A failed call other than the answer must not break the chat.
+- LLM calls per question: rewrite, care level and answer on the answer's path; fact proposal after it; chat summary in the background. A "summarize this" request about chosen documents that do not fit the prompt adds one call per group of chunks (`doc_summary.py`, cached in memory, never on disk). A failed call other than the answer must not break the chat.
+- `tests/test_chat_service.py` loads a copy of the service with fake `llm`, `doc_retrieval` and others; a new module that imports one of those must be added to its `names` list, or later tests get the copy holding the fakes.
 
 ### Memory and prompt
 

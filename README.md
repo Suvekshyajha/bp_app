@@ -337,6 +337,7 @@ Document chunks are searched the same hybrid way, but always filtered by the use
 | Situation | What the AI gets |
 |---|---|
 | **Documents ticked, 4 parts or less in total** | All the parts, in reading order. There is nothing to rank, so no relevance check is applied (`RETRIEVAL_SMALL_SELECTION_CHUNKS`). |
+| **Documents ticked, asking about the whole document** ("summarize", "overview", "key points", "what is this about") | Every part, in reading order, up to about 30 pages per document (`DOC_SUMMARY_MAX_PAGES`). If it fits the prompt (`DOC_BUDGET_CHARS`) it is given as it is; otherwise the parts are summarized group by group (`DOC_SUMMARY_GROUP_CHARS`, one model call per group) and the AI gets those summaries, labelled with their pages. A longer document's answer says only the first pages were read. Summaries are kept in memory for the next request (cleared on restart, never on disk). If anything fails, the normal search below is used. (`doc_summary.py`) |
 | **Documents ticked, more parts** | The best 6 parts. Only parts that point away from the question (dense similarity below 0.2, `RETRIEVAL_SELECTED_MIN_SIMILARITY`) are dropped. The user chose the scope, so a weak match is still allowed. |
 | **Nothing ticked** | The best parts of **all** the user's ready documents, with the normal 0.5 threshold, so a question no document covers finds nothing. The AI is also given the names of the documents (at most `MAX_AVAILABLE_DOCUMENTS`). |
 
@@ -779,6 +780,7 @@ CHAT_SERVICE_TOKEN=the_token_you_made_for_the_chat_service
 | `RETRY_MIN_SIMILARITY` | Optional. The looser cutoff of the second search of the whole library when the first found nothing. Default 0.35. |
 | `CRISIS_HELPLINE_TEXT` | Optional. Text the app adds under every reply to a message classed as a risk to life, for example local emergency and helpline numbers. Write `\n` for a new line. Verify every number yourself. Empty by default. |
 | `RETRIEVAL_SMALL_SELECTION_CHUNKS` | Optional. Ticked documents with this many parts or fewer are given to the AI whole. Default 4. |
+| `DOC_SUMMARY_MAX_PAGES`, `DOC_SUMMARY_GROUP_CHARS`, `DOC_SUMMARY_CONCURRENCY`, `DOC_SUMMARY_MODEL`, `DOC_SUMMARY_TIMEOUT_SECONDS`, `DOC_SUMMARY_CACHE_SIZE` | Optional. Whole-document requests: how many pages are read (30), the text per summary call (10000 characters), calls at once (2; Groq's free tier limits tokens per minute), the model (empty = `GROQ_MODEL`; a smaller one such as `openai/gpt-oss-20b` is faster), the time per call (60 s) and how many documents' summaries are kept in memory (32). |
 | `PROMPT_BUDGET_CHARS` | Optional. Size limit of the whole prompt. Default 24000. |
 | `DOC_BUDGET_CHARS` | Optional. How much document text goes into one prompt. Default 12000. |
 | `PAST_BUDGET_CHARS`, `MAX_PAST_MESSAGE_CHARS`, `MAX_HISTORY_MESSAGE_CHARS` | Optional. Size limits for the related past messages (all of them, default 3000; each one, default 600) and for each message of the chat history (default 3000). If Groq still says a request is too large, it is sent again with less history, document text and past messages. |
