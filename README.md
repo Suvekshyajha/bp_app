@@ -350,7 +350,7 @@ On top of that:
 
 - The retriever never writes to the document collection.
 
-- **Reranking (cross-encoder).** The hybrid search above is a bi-encoder: the question and each text are embedded separately. Its candidates are then re-ordered by a local cross-encoder (`backend/retriever/rerank.py`, default `Xenova/ms-marco-MiniLM-L-6-v2` through fastembed), which reads the question and each text together, and the best ones are kept. This applies to past messages and document excerpts. The model runs on the server, so no text is sent out and no API key is needed. If the model fails, the hybrid order is kept. Settings: `RERANK_ENABLED` (default `true`), `RERANK_MODEL`, `RERANK_MAX_CHARS` (default `2000`). For non-English chats try `jinaai/jina-reranker-v2-base-multilingual`.
+- **Reranking (cross-encoder).** The hybrid search above is a bi-encoder: the question and each text are embedded separately. Its candidates are then re-ordered by a cross-encoder (`backend/retriever/rerank.py`), which reads the question and each text together, and the best ones are kept. This applies to past messages and document excerpts. Two providers: with `COHERE_API_KEY` set, Cohere's Rerank API (`rerank-v4.0-fast`, multilingual; uses no memory on the server, but the question and candidate texts are sent to Cohere); without it, a local model (`Xenova/ms-marco-MiniLM-L-6-v2` through fastembed; about 150 MB of memory, no text sent out). If reranking fails, times out (`RERANK_TIMEOUT_SECONDS`, default 3) or hits Cohere's rate limit, the hybrid order is kept, and after a rate limit Cohere is not called again until it allows. Settings: `RERANK_ENABLED` (default `true`), `RERANK_PROVIDER` (`cohere` or `local`), `RERANK_MODEL`, `RERANK_MAX_CHARS` (default `2000`). On Render set `COHERE_API_KEY`: the local model is not in the image.
 
 ## The chat turn (LangGraph node map)
 
@@ -501,12 +501,15 @@ The retriever and the ingestion service both trust the user id they are given, s
 
 Make each one with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. A service refuses to start without its token, and refuses an example value such as `change_me`. A token shorter than 16 characters only gives a warning. For local development only, `CHAT_ALLOW_NO_AUTH=true` or `INGEST_ALLOW_NO_AUTH=true` lets a service start without a token, and only while it listens on this machine (`CHAT_BIND_HOST` / `INGEST_BIND_HOST` left at `127.0.0.1`). The orchestrator also stops at start-up if `INGEST_SERVICE_TOKEN` is missing.
 
-**TLS for the chat service (optional).** For a quick local test, run `python make_dev_certs.py` in `backend/orchestrator`. It writes a self-signed certificate valid for one year for `localhost` and `127.0.0.1` into `certs/` (never commit `certs/*.key`). Then set:
+**TLS between the services (optional locally, on by default on Render).** For a quick local test, run `python make_dev_certs.py` in `backend/orchestrator`. It writes a self-signed certificate valid for one year for `localhost` and `127.0.0.1` into `certs/` (never commit `certs/*.key`). Then set:
 
 | File | Setting |
 |---|---|
 | `backend/retriever/.env` | `CHAT_TLS_CERT=../orchestrator/certs/server.crt` and `CHAT_TLS_KEY=../orchestrator/certs/server.key` (paths to the files) |
-| `backend/orchestrator/.env` | `CHAT_TLS_CA=certs/server.crt` |
+| `backend/ingestion/.env` | `INGEST_TLS_CERT=../orchestrator/certs/server.crt` and `INGEST_TLS_KEY=../orchestrator/certs/server.key` |
+| `backend/orchestrator/.env` | `CHAT_TLS_CA=certs/server.crt` and `INGEST_TLS_CA=certs/server.crt` |
+
+On Render, TLS is on by default: `backend/render/start.sh` makes a new self-signed pair at every start (like the service tokens), uses it for both the retriever and the ingestion service, and gives the orchestrator the certificate to check. The pair never leaves the container and is never committed. Setting `CHAT_TLS_CERT` on Render skips this and keeps your own certificate.
 
 For **mutual TLS**, also set `CHAT_TLS_CLIENT_CA` in the retriever, and `CHAT_TLS_CLIENT_CERT` plus `CHAT_TLS_CLIENT_KEY` in the orchestrator. Setting only one of the client certificate and key stops the orchestrator on purpose, because half a pair would silently turn mutual TLS off. In a real deployment use a certificate from your own CA or your hosting provider.
 
@@ -520,13 +523,15 @@ The frontend runs on Vercel. The whole backend runs as **one** Render web servic
 
 1. Create a cluster on Qdrant Cloud and note its `https://...` address and API key.
 2. Push the code to GitHub. In Render choose **New > Blueprint** and pick the repository and branch (`render.yaml`).
-3. Enter `GEMINI_API_KEY`, `GROQ_API_KEY`, `QDRANT_URL` and `QDRANT_API_KEY`. The service tokens are made at every start, and `CHAT_ENCRYPTION_KEYS` is made once by Render: copy it somewhere safe.
+3. Enter `GEMINI_API_KEY`, `GROQ_API_KEY`, `QDRANT_URL` and `QDRANT_API_KEY`. The service tokens and the TLS certificate between the services are made at every start, and `CHAT_ENCRYPTION_KEYS` is made once by Render: copy it somewhere safe.
 4. If your Vercel address is not the one in `render.yaml`, change `CORS_ORIGINS`.
 5. In Vercel set `VITE_API_BASE_URL=https://<service>.onrender.com` and `VITE_WS_URL=wss://<service>.onrender.com/ws/chat`, then redeploy.
 
 ### Keeping data in Postgres
 
-Set `DATABASE_URL` to a Postgres address (for example the pooled address of a Neon project) and all three services use it instead of their SQLite files. Accounts, chats and the document list then survive restarts. Without it nothing changes.
+Set `DATABASE_URL` to a Postgres address (for example the pooled address of a Neon project) and all three services use it instead of their SQLite files. Accounts, chats and the document list then survive restarts. Without it nothing changes on your machine.
+
+On Render it is **required**. `render.yaml` sets `APP_ENV=production`, and with that setting the backend refuses to start without `DATABASE_URL` (`DATABASE_URL is required in production; SQLite data would be lost on restart.`) instead of silently using SQLite files that the free plan wipes at every restart. For a throwaway demo where losing data is fine, set `ALLOW_SQLITE_IN_PRODUCTION=true`.
 
 1. Install the requirements again, which adds the Postgres driver.
 2. Stop the app, then copy the existing data once, from `backend`: set `$env:DATABASE_URL` and run `.venv\Scripts\python.exe migrate_to_postgres.py`.
@@ -712,6 +717,7 @@ The settings other than the token have the defaults shown above. The orchestrato
 | `SESSION_MINUTES` | How long an idle login lasts. It restarts on every chat message. |
 | `CORS_ORIGINS` | Website addresses allowed to call the API and open the chat WebSocket. Requests that change data from any other address get 403. |
 | `COOKIE_SECURE`, `COOKIE_SAMESITE` | Cookie settings. Local (http): `false` and `lax`. Deployed with the frontend and API on different sites: `true` and `none`. `none` requires `true`, or the orchestrator will not start. |
+| `APP_ENV` | `production` turns on the production rules: every service refuses to start without `DATABASE_URL`. Leave unset locally. `ALLOW_SQLITE_IN_PRODUCTION=true` lifts that rule for a throwaway demo. |
 | `CHAT_RATE_LIMIT_MESSAGES`, `CHAT_RATE_LIMIT_WINDOW_SECONDS` | Each user may send this many messages in any window of this many seconds. |
 | `TRUST_CLOUDFLARE` | Optional, default `false`. `true` reads the visitor's IP from Cloudflare's `CF-Connecting-IP` header (only when Cloudflare is in front, as on Render). |
 | `LOGIN_IP_LIMIT`, `LOGIN_FAILURE_LIMIT`, `SIGNUP_IP_LIMIT`, `API_IP_LIMIT` (and their `_WINDOW_SECONDS`) | Optional. See [Rate limits](#rate-limits). |
@@ -749,7 +755,8 @@ CHAT_SERVICE_TOKEN=the_token_you_made_for_the_chat_service
 | `CARE_GROQ_API_KEY` | Optional. A separate Groq key used only for that judgement. Without it `GROQ_API_KEY` is used. Groq applies rate limits per organization, so a key from the same organization shares the same limits. |
 | `SUMMARY_MODEL`, `SUMMARY_TRIGGER_FRACTION`, `SUMMARY_KEEP_FRACTION`, `SUMMARY_MAX_CHARS`, `SUMMARY_TIMEOUT_SECONDS` | Optional. Chat summaries: the model (default `GROQ_MODEL`; a small one is enough), when to summarize (default when the history passes 0.5 of `PROMPT_BUDGET_CHARS`), how much recent history to keep (0.25), the longest summary (2000 characters) and the timeout (30 s). |
 | `FACTS_ENABLED`, `FACTS_MODEL`, `FACTS_LIMIT`, `FACTS_MIN_SIMILARITY`, `FACTS_TIMEOUT_SECONDS` | Optional. Facts about the user: on or off (default `true`), the model that proposes them (default `GROQ_MODEL`), how many related facts go into a prompt (5) and how similar they must be (0.45), and the timeout (20 s). |
-| `RERANK_ENABLED`, `RERANK_MODEL`, `RERANK_MAX_CHARS` | Optional. The cross-encoder reranker: on or off (default `true`; set `false` on a small server, it needs about 150 MB of memory), the model (default `Xenova/ms-marco-MiniLM-L-6-v2`, English; try `jinaai/jina-reranker-v2-base-multilingual` for other languages) and how much of each text it reads (2000). |
+| `RERANK_ENABLED`, `RERANK_MODEL`, `RERANK_MAX_CHARS` | Optional. The cross-encoder reranker: on or off (default `true`), the model (default `rerank-v4.0-fast` with Cohere, `Xenova/ms-marco-MiniLM-L-6-v2` locally; try `jinaai/jina-reranker-v2-base-multilingual` locally for other languages) and how much of each text it reads (2000). |
+| `COHERE_API_KEY`, `RERANK_PROVIDER`, `RERANK_TIMEOUT_SECONDS` | Optional. With a Cohere key, reranking uses Cohere's API instead of the local model (about 150 MB of memory). `RERANK_PROVIDER` forces `cohere` or `local`; the timeout (default 3 s) keeps a slow API from delaying answers. |
 | `RETRY_MIN_SIMILARITY` | Optional. The looser cutoff of the second search of the whole library when the first found nothing. Default 0.35. |
 | `CRISIS_HELPLINE_TEXT` | Optional. Text the app adds under every reply to a message classed as a risk to life, for example local emergency and helpline numbers. Write `\n` for a new line. Verify every number yourself. Empty by default. |
 | `RETRIEVAL_SMALL_SELECTION_CHUNKS` | Optional. Ticked documents with this many parts or fewer are given to the AI whole. Default 4. |
