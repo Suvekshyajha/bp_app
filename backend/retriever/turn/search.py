@@ -6,6 +6,7 @@ import logging
 import os
 
 import doc_retrieval
+import doc_summary
 import facts
 import repository
 from embeddings import embed_query
@@ -182,6 +183,14 @@ async def node_retrieve_docs(state: TurnState) -> dict:
 
     document_ids = state.get("document_ids") or []
     doc_results: list[dict] = []
+
+    # "Summarize this" about chosen documents: all of them, not the best
+    # matches (doc_summary.py). None means it failed: search as usual.
+    if document_ids and doc_summary.wants_whole_document(state["query"]):
+        whole = await doc_summary.whole_document_context(state["user_id"], list(document_ids))
+
+        if whole:
+            return {"doc_results": whole}
 
     if document_ids:
         doc_results = await _retrieve_documents(

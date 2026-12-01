@@ -609,3 +609,74 @@ def document_names(user_id: str, document_ids: list[str]) -> dict[str, str]:
         for point in points
         if (point.payload or {}).get("document_id")
     }
+
+
+def read_document_chunks(
+    user_id: str,
+    document_ids: list[str],
+    max_chars_per_document: int,
+) -> list[dict]:
+    """Every chunk of each chosen document, in reading order, for a request
+    about the whole document (doc_summary.py).
+
+    One entry per document that has finished chunks, in the order given:
+    {"document_id", "items", "total_chunks", "complete"}. `items` are in the
+    shape of retrieve_document_chunks, from chunk 0 on, until the next one
+    would pass `max_chars_per_document`; `complete` says whether every chunk
+    fit. Same filter as every other read here (user id + document id +
+    ready), so nothing of another user can come back.
+    """
+
+    if not user_id:
+        raise ValueError("user_id is required")
+
+    if not document_ids or not _collection_exists():
+        return []
+
+    documents = []
+
+    for document_id in dict.fromkeys(document_ids):
+        query_filter = build_filter(user_id, [document_id], ready_only=True)
+        points: list = []
+        offset = None
+
+        while True:
+            batch, offset = client.scroll(
+                collection_name=CHUNKS_COLLECTION,
+                scroll_filter=query_filter,
+                limit=256,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            points.extend(batch)
+
+            if offset is None:
+                break
+
+        if not points:
+            continue
+
+        points.sort(key=lambda point: (point.payload or {}).get("chunk_index", 0))
+
+        items: list[dict] = []
+        used = 0
+
+        for point in points:
+            item = _result_item(point, 1.0)
+            size = len(item["payload"]["content"])
+
+            if items and used + size > max_chars_per_document:
+                break
+
+            items.append(item)
+            used += size
+
+        documents.append({
+            "document_id": document_id,
+            "items": items,
+            "total_chunks": len(points),
+            "complete": len(items) == len(points),
+        })
+
+    return documents
