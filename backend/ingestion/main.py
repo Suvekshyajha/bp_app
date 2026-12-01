@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 import grpc
 
 import auth
+import file_store
 import ingest_pb2_grpc
 import limits
 import models  # noqa: F401  (registers the tables)
@@ -38,6 +39,7 @@ def build_server(address: str) -> tuple[grpc.Server, int]:
     """
 
     auth.init_from_env()
+    file_store.check_configured()
 
     limits.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     create_schema(engine, Base.metadata)

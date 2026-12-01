@@ -96,6 +96,22 @@ def decrypt(value: str) -> str:
         ) from error
 
 
+def encrypt_bytes(data: bytes) -> bytes:
+    """A whole file, for storage outside the database."""
+
+    return _keys().encrypt(data)
+
+
+def decrypt_bytes(data: bytes) -> bytes:
+    try:
+        return _keys().decrypt(data)
+    except InvalidToken as error:
+        raise EncryptionConfigError(
+            "Could not decrypt a stored file: wrong or missing key in "
+            "CHAT_ENCRYPTION_KEYS."
+        ) from error
+
+
 def rekey(value: str) -> str:
     """Re-encrypt with the newest key (used when rotating keys)."""
 

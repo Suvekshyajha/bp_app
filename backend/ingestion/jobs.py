@@ -17,6 +17,7 @@ import logging
 import os
 import time
 
+import file_store
 import limits
 import qdrant_docs
 import repository
@@ -105,7 +106,11 @@ def process_document(document_id: str) -> None:
         repository.set_stage(document_id, "parsing")
         logger.info("stage=parsing document=%s", document_id)
         mark = time.monotonic()
-        parsed = parse_in_child(_file_path(document_id), document["source_type"])
+        path = _file_path(document_id)
+        if file_store.enabled() and not os.path.exists(path):
+            limits.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+            file_store.fetch(user_id, document_id, path)
+        parsed = parse_in_child(path, document["source_type"])
         parsed = _clean(parsed)
         if not parsed.blocks:
             raise ParseError(limits.ERR_NO_TEXT)

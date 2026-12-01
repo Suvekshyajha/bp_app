@@ -44,6 +44,7 @@ def main() -> None:
     setup_logging("ingestion-worker")
     logger = logging.getLogger("worker")
 
+    import file_store
     import limits
     import qdrant_docs
     from database import Base, engine, migrate_schema
@@ -57,6 +58,7 @@ def main() -> None:
         except OSError:
             pass
 
+    file_store.check_configured()
     limits.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     create_schema(engine, Base.metadata)
     migrate_schema()

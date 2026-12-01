@@ -8,6 +8,8 @@ grpcio==1.85.3
 grpcio-tools==1.85.3
 protobuf==7.36.2
 httpx==0.28.1
+# Original files in an S3-compatible bucket (file_store.py), if configured
+boto3==1.44.16
 
 # Pin these with == after you install them:
 #   pip freeze | findstr /i "pypdf python-docx groq"

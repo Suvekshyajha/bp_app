@@ -17,6 +17,7 @@ import uuid
 import grpc
 
 import auth
+import file_store
 import ingest_pb2
 import ingest_pb2_grpc
 import limits
@@ -197,6 +198,19 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
             # picks up a job whose file is missing
             os.replace(temporary, limits.UPLOAD_DIR / document_id)
 
+            # Also before the row exists: the job may run after a restart that
+            # wiped the local copy
+            if file_store.enabled():
+                try:
+                    file_store.put(user_id, document_id, limits.UPLOAD_DIR / document_id)
+                except Exception as error:
+                    logger.error("Could not store an upload in the bucket: %s", type(error).__name__)
+                    _remove(limits.UPLOAD_DIR / document_id)
+                    raise Refused(
+                        Code.UNAVAILABLE,
+                        "File storage is not reachable. Try again in a moment.",
+                    ) from None
+
             document, created = repository.create_document(user_id, file_hash, filename, source_type)
             if not created and document["status"] not in (limits.PENDING, limits.PROCESSING):
                 logger.debug(f"Upload lost a race with a finished upload of document {document_id}.")
@@ -240,6 +254,19 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
                 Code.UNAVAILABLE,
                 "The search index is not reachable. Try again in a moment.",
             ) from None
+
+        if file_store.enabled():
+            try:
+                file_store.delete(user_id, document_id)
+            except Exception as error:
+                logger.error(
+                    "Could not delete the stored file of document %s: %s",
+                    document_id, type(error).__name__,
+                )
+                raise Refused(
+                    Code.UNAVAILABLE,
+                    "File storage is not reachable. Try again in a moment.",
+                ) from None
 
         _remove(limits.UPLOAD_DIR / document_id)
         repository.delete_row(document_id)
