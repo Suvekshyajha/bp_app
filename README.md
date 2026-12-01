@@ -523,7 +523,7 @@ The frontend runs on Vercel. The whole backend runs as **one** Render web servic
 
 1. Create a cluster on Qdrant Cloud and note its `https://...` address and API key.
 2. Push the code to GitHub. In Render choose **New > Blueprint** and pick the repository and branch (`render.yaml`).
-3. Enter `GEMINI_API_KEY`, `GROQ_API_KEY`, `QDRANT_URL` and `QDRANT_API_KEY`. The service tokens and the TLS certificate between the services are made at every start, and `CHAT_ENCRYPTION_KEYS` is made once by Render: copy it somewhere safe.
+3. Enter `GEMINI_API_KEY`, `GROQ_API_KEY`, `QDRANT_URL` and `QDRANT_API_KEY`. `QDRANT_URL` must be the `https://` address from Qdrant Cloud: with `APP_ENV=production` an `http://` address to another machine stops the backend, because the API key and all data would travel unencrypted. The service tokens and the TLS certificate between the services are made at every start, and `CHAT_ENCRYPTION_KEYS` is made once by Render: copy it somewhere safe.
 4. If your Vercel address is not the one in `render.yaml`, change `CORS_ORIGINS`.
 5. In Vercel set `VITE_API_BASE_URL=https://<service>.onrender.com` and `VITE_WS_URL=wss://<service>.onrender.com/ws/chat`, then redeploy.
 
@@ -796,7 +796,7 @@ The ingestion worker will not start without `GEMINI_API_KEY`, the ingestion serv
 |---|---|
 | `INGEST_SERVICE_TOKEN` | Required, and the same value in the ingestion service and the orchestrator. |
 | `CHAT_ENCRYPTION_KEYS` (ingestion) | The same keys as the retriever. Document text and file names are encrypted with them. |
-| `QDRANT_URL`, `QDRANT_API_KEY` | The same Qdrant as the retriever. |
+| `QDRANT_URL`, `QDRANT_API_KEY` | The same Qdrant as the retriever. `http://` is fine to this machine (`localhost`) or a Docker service name (`qdrant`); anywhere else use `https://`, which `APP_ENV=production` requires. The client is built in one place, `common/qdrant.py`. |
 | `INGEST_BIND_HOST`, `INGEST_PORT` | Where the ingestion service listens (gRPC). Default `127.0.0.1` and `8100`. |
 | `GROQ_API_KEY`, `INGEST_ANALYSIS_MODEL`, `INGEST_ANALYSIS_ENABLED` | Stage 1 of chunking: an AI model picks how a document is split. Without a key, or with `INGEST_ANALYSIS_ENABLED=false`, fixed rules choose and the upload still works. |
 | `MAX_UPLOAD_MB`, `MAX_DOCS_PER_USER` | 10 MB and 20 documents. Keep `MAX_UPLOAD_MB` equal in the orchestrator, the ingestion service and (as `VITE_MAX_UPLOAD_MB`) the frontend. |
