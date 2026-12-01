@@ -208,4 +208,7 @@ def get_current_user(
     if not user:
         raise HTTPException(status_code=401, detail="Not logged in.")
 
+    # For the one log line main.py writes when the request fails
+    request.state.user_id = user.id
+
     return user

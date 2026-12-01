@@ -32,7 +32,6 @@ MAX_PAGE_SIZE = 100
 
 
 def to_http_error(error: ChatServiceError) -> HTTPException:
-    logger.warning("Chat service error: %s %s", error.code.name, error.message)  # [log]
     if error.code == grpc.StatusCode.NOT_FOUND:
         return HTTPException(status_code=404, detail="Conversation not found.")
 
@@ -93,7 +92,7 @@ async def delete_conversation(
     404 if the chat does not exist or belongs to someone else.
     """
 
-    logger.info("Delete conversation: user=%s conversation=%s", user.id, conversation_id)  # [log]
+    logger.info("Delete conversation: user=%s conversation=%s", user.id, conversation_id)
     if not CONVERSATION_ID_PATTERN.match(conversation_id):
         raise HTTPException(status_code=404, detail="Conversation not found.")
 
@@ -122,7 +121,7 @@ async def set_message_forgotten(
     404 if there is no such question in one of the user's chats.
     """
 
-    logger.info("Set forgotten=%s: user=%s conversation=%s", data.forgotten, user.id, conversation_id)  # [log]
+    logger.info("Set forgotten=%s: user=%s conversation=%s", data.forgotten, user.id, conversation_id)
     if not CONVERSATION_ID_PATTERN.match(conversation_id) or not CONVERSATION_ID_PATTERN.match(message_id):
         raise HTTPException(status_code=404, detail="Message not found.")
 
@@ -263,7 +262,7 @@ async def delete_fact(fact_id: str, user: User = Depends(get_current_user)):
 async def delete_all_facts(user: User = Depends(get_current_user)):
     """Forget every fact about the user."""
 
-    logger.info("Delete all facts: user=%s", user.id)  # [log]
+    logger.info("Delete all facts: user=%s", user.id)
 
     try:
         await chat_client.delete_facts(user.id, None)

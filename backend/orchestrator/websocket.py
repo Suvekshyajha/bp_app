@@ -143,9 +143,9 @@ async def answer_question(
     cancels the gRPC call, and the service stops writing.
     """
 
-    set_request_id()  # [log]
-    _started = time.monotonic()  # [log]
-    logger.info("Question started: conversation=%s documents=%d regenerate=%s", conversation_id, len(document_ids or ()), regenerate)  # [log]
+    set_request_id()
+    _started = time.monotonic()
+    logger.info("Question started: conversation=%s documents=%d regenerate=%s", conversation_id, len(document_ids or ()), regenerate)
     results: list[dict] = []
     parts: list[str] = []
     final_answer: str | None = None
@@ -242,7 +242,7 @@ async def answer_question(
         return  # "done" was already sent
 
     answer = final_answer if final_answer is not None else "".join(parts)
-    logger.info("Question answered: conversation=%s cancelled=%s chars=%d ms=%d", conversation_id, cancelled, len(final_answer or "".join(parts)), int((time.monotonic() - _started) * 1000))  # [log]
+    logger.info("Question answered: conversation=%s cancelled=%s chars=%d ms=%d", conversation_id, cancelled, len(final_answer or "".join(parts)), int((time.monotonic() - _started) * 1000))
 
     await send({
         "type": "done",

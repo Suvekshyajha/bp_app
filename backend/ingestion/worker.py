@@ -33,7 +33,7 @@ def run_once() -> bool:
     if claimed is None:
         return False
 
-    logging.getLogger("worker").info("Claimed document=%s", claimed["id"])  # [log]
+    logging.getLogger("worker").info("Claimed document=%s", claimed["id"])
     jobs.process_document(claimed["id"])
     return True
 

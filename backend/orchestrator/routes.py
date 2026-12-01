@@ -65,7 +65,6 @@ def signup(
     allowed, retry_after = signup_ip_limiter.allow(client_ip(request))
 
     if not allowed:
-        logger.warning("Sign-up rate limit reached")  # [log]
         raise too_many(retry_after, "sign-ups from your network")
 
     email = str(data.email).lower()
@@ -112,7 +111,6 @@ def login(
     allowed, retry_after = login_ip_limiter.allow(client_ip(request))
 
     if not allowed:
-        logger.warning("Login rate limit reached (address)")  # [log]
         raise too_many(retry_after, "login attempts")
 
     email = str(data.email).lower()
@@ -122,7 +120,6 @@ def login(
     allowed, retry_after = login_failure_limiter.check(email)
 
     if not allowed:
-        logger.warning("Login rate limit reached (account)")  # [log]
         raise too_many(retry_after, "failed login attempts for this account")
 
     user = db.query(User).filter(
@@ -142,7 +139,7 @@ def login(
     login_failure_limiter.reset(email)
 
     # A new session on every login
-    logger.info("Login: user=%s", user.id)  # [log]
+    logger.info("Login: user=%s", user.id)
     set_session_cookie(response, create_session(db, user.id))
 
     return {

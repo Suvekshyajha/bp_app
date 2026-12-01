@@ -4,7 +4,9 @@ import math
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from history import router as history_router
 import models  # noqa: F401  (registers the tables)
 import chat_client
@@ -76,7 +78,6 @@ async def limit_requests_per_address(request: Request, call_next):
 
         if not allowed:
             wait = max(1, math.ceil(retry_after))
-            logger.warning("API rate limit reached")  # [log]
             return JSONResponse(
                 status_code=429,
                 content={"detail": f"Too many requests. Please wait {wait} seconds and try again."},
@@ -101,6 +102,24 @@ async def check_origin(request: Request, call_next):
         return JSONResponse(status_code=403, content={"detail": "Origin not allowed"})
 
     return await call_next(request)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def log_http_error(request: Request, error: StarletteHTTPException):
+    """One log line for every refused request: status, route, user and the
+    message the browser gets. Routes raise HTTPException without logging."""
+
+    # The route template (/api/documents/{document_id}), not the ids
+    path = request.url.path
+    for name, value in request.path_params.items():
+        path = path.replace(f"/{value}", f"/{{{name}}}")
+    level = logging.ERROR if error.status_code >= 500 else logging.WARNING
+    logger.log(
+        level, "%s %s refused: status=%d user=%s detail=%s",
+        request.method, path, error.status_code,
+        getattr(request.state, "user_id", "-"), error.detail,
+    )
+    return await http_exception_handler(request, error)
 
 
 app.add_middleware(

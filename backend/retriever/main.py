@@ -126,9 +126,68 @@ def to_retrieved_message(item: dict) -> chat_pb2.RetrievedMessage:
 
 # ---------- Who may call this service ----------
 
-def _trace(context) -> None:
-    """Continue the caller's trace: its request id arrives in the gRPC metadata."""
-    set_request_id(dict(context.invocation_metadata() or ()).get("x-request-id"))
+class CallLogInterceptor(grpc.aio.ServerInterceptor):
+    """Continues the caller's trace and logs every refused or failed call once.
+
+    The request id arrives in the gRPC metadata. Servicers abort without
+    logging; this writes one line with the method, status code, user and
+    the message the caller gets (never the question or any stored text).
+    """
+
+    async def intercept_service(self, continuation, handler_call_details):
+        handler = await continuation(handler_call_details)
+        if handler is None:
+            return None
+
+        method = handler_call_details.method.rsplit("/", 1)[-1]
+        request_id = dict(handler_call_details.invocation_metadata or ()).get("x-request-id")
+
+        def failed(request, context, error):
+            if isinstance(error, grpc.aio.AbortError):
+                logger.warning(
+                    "%s refused: %s user=%s detail=%s",
+                    method, context.code().name if context.code() else "-",
+                    getattr(request, "user_id", "") or "-", context.details() or "",
+                )
+            else:
+                logger.exception("%s failed: user=%s", method, getattr(request, "user_id", "") or "-")
+
+        if handler.unary_unary:
+            inner = handler.unary_unary
+
+            async def unary_unary(request, context):
+                set_request_id(request_id)
+                try:
+                    return await inner(request, context)
+                except Exception as error:
+                    failed(request, context, error)
+                    raise
+
+            return grpc.unary_unary_rpc_method_handler(
+                unary_unary,
+                request_deserializer=handler.request_deserializer,
+                response_serializer=handler.response_serializer,
+            )
+
+        if handler.unary_stream:
+            inner = handler.unary_stream
+
+            async def unary_stream(request, context):
+                set_request_id(request_id)
+                try:
+                    async for response in inner(request, context):
+                        yield response
+                except Exception as error:
+                    failed(request, context, error)
+                    raise
+
+            return grpc.unary_stream_rpc_method_handler(
+                unary_stream,
+                request_deserializer=handler.request_deserializer,
+                response_serializer=handler.response_serializer,
+            )
+
+        return handler
 
 
 class ServiceTokenInterceptor(grpc.aio.ServerInterceptor):
@@ -157,10 +216,19 @@ class ServiceTokenInterceptor(grpc.aio.ServerInterceptor):
             given = given.encode()
 
         if not hmac.compare_digest(given, self._expected):
-            logger.warning("Service call refused (bad token): method=%s", handler_call_details.method)  # [log]
             return self._deny
 
         return await continuation(handler_call_details)
+
+
+def server_interceptors(token: str | None) -> list:
+    """Logging first, so it also logs calls the token check refuses. No
+    token only with CHAT_ALLOW_NO_AUTH, for local development."""
+
+    interceptors = [CallLogInterceptor()]
+    if token:
+        interceptors.append(ServiceTokenInterceptor(token))
+    return interceptors
 
 
 def read_file(path: str) -> bytes:
@@ -231,7 +299,6 @@ class ChatServicer(chat_pb2_grpc.ChatServiceServicer):
     async def Chat(self, request, context):
         # Hidden characters are removed BEFORE the question is saved or sent
         # to the model, so they can never carry instructions.
-        _trace(context)  # [log]
         query = strip_hidden_characters(request.query).strip()
 
         if (
@@ -239,14 +306,12 @@ class ChatServicer(chat_pb2_grpc.ChatServiceServicer):
             or not request.conversation_id
             or not query
         ):
-            logger.warning("Chat refused: %s: %s", grpc.StatusCode.INVALID_ARGUMENT.name, "user_id, conversation_id and query are required")  # [log]
             await context.abort(
                 grpc.StatusCode.INVALID_ARGUMENT,
                 "user_id, conversation_id and query are required",
             )
 
         if len(query) > MAX_QUERY_CHARS:
-            logger.warning("Chat refused: %s: %s", grpc.StatusCode.INVALID_ARGUMENT.name, f"query must be at most {MAX_QUERY_CHARS} characters")  # [log]
             await context.abort(
                 grpc.StatusCode.INVALID_ARGUMENT,
                 f"query must be at most {MAX_QUERY_CHARS} characters",
@@ -260,7 +325,6 @@ class ChatServicer(chat_pb2_grpc.ChatServiceServicer):
             try:
                 extra["user_message_id"] = str(uuid.UUID(request.user_message_id))
             except ValueError:
-                logger.warning("Chat refused: %s: %s", grpc.StatusCode.INVALID_ARGUMENT.name, "user_message_id must be a UUID")  # [log]
                 await context.abort(
                     grpc.StatusCode.INVALID_ARGUMENT,
                     "user_message_id must be a UUID",
@@ -272,7 +336,6 @@ class ChatServicer(chat_pb2_grpc.ChatServiceServicer):
         document_ids = list(dict.fromkeys(request.document_ids))
 
         if len(document_ids) > MAX_DOCUMENT_IDS:
-            logger.warning("Chat refused: %s: %s", grpc.StatusCode.INVALID_ARGUMENT.name, f"at most {MAX_DOCUMENT_IDS} documents can be searched at once")  # [log]
             await context.abort(
                 grpc.StatusCode.INVALID_ARGUMENT,
                 f"at most {MAX_DOCUMENT_IDS} documents can be searched at once",
@@ -283,7 +346,6 @@ class ChatServicer(chat_pb2_grpc.ChatServiceServicer):
                 dict.fromkeys(str(uuid.UUID(value)) for value in document_ids)
             )
         except ValueError:
-            logger.warning("Chat refused: %s: %s", grpc.StatusCode.INVALID_ARGUMENT.name, "document_ids must be UUIDs")  # [log]
             await context.abort(
                 grpc.StatusCode.INVALID_ARGUMENT,
                 "document_ids must be UUIDs",
@@ -336,45 +398,38 @@ class ChatServicer(chat_pb2_grpc.ChatServiceServicer):
                         )
 
         except TurnInProgress:
-            logger.warning("Chat refused: %s: %s", grpc.StatusCode.ABORTED.name, "This message is already being answered.")  # [log]
             await context.abort(
                 grpc.StatusCode.ABORTED,
                 "This message is already being answered.",
             )
 
         except ConversationNotFound:
-            logger.warning("Chat refused: %s: %s", grpc.StatusCode.NOT_FOUND.name, "Conversation not found.")  # [log]
             await context.abort(grpc.StatusCode.NOT_FOUND, "Conversation not found.")
 
         except DocumentNotFound:
             # The orchestrator tells this apart from a missing chat by the
             # text, which starts with "Document"
-            logger.warning("Chat refused: %s: %s", grpc.StatusCode.NOT_FOUND.name, "Document not found.")  # [log]
             await context.abort(grpc.StatusCode.NOT_FOUND, "Document not found.")
 
         except DocumentNotReady:
-            logger.warning("Chat refused: %s: %s", grpc.StatusCode.FAILED_PRECONDITION.name, "Document is still being processed.")  # [log]
             await context.abort(
                 grpc.StatusCode.FAILED_PRECONDITION,
                 "Document is still being processed.",
             )
 
         except groq.RateLimitError:
-            logger.warning("Chat refused: %s: %s", grpc.StatusCode.RESOURCE_EXHAUSTED.name, "The language model is busy. Try again shortly.")  # [log]
             await context.abort(
                 grpc.StatusCode.RESOURCE_EXHAUSTED,
                 "The language model is busy. Try again shortly.",
             )
 
         except groq.APITimeoutError:
-            logger.warning("Chat refused: %s: %s", grpc.StatusCode.DEADLINE_EXCEEDED.name, "The language model took too long to answer.")  # [log]
             await context.abort(
                 grpc.StatusCode.DEADLINE_EXCEEDED,
                 "The language model took too long to answer.",
             )
 
         except groq.APIConnectionError:
-            logger.warning("Chat refused: %s: %s", grpc.StatusCode.UNAVAILABLE.name, "Could not reach the language model.")  # [log]
             await context.abort(
                 grpc.StatusCode.UNAVAILABLE,
                 "Could not reach the language model.",
@@ -382,7 +437,6 @@ class ChatServicer(chat_pb2_grpc.ChatServiceServicer):
 
         except Exception:
             logger.exception("Chat turn failed")
-            logger.warning("Chat refused: %s: %s", grpc.StatusCode.INTERNAL.name, "Internal error.")  # [log]
             await context.abort(grpc.StatusCode.INTERNAL, "Internal error.")
 
 
@@ -391,9 +445,7 @@ class ChatServicer(chat_pb2_grpc.ChatServiceServicer):
 class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
 
     async def ListConversations(self, request, context):
-        _trace(context)  # [log]
         if not request.user_id:
-            logger.warning("ListConversations refused: %s: %s", grpc.StatusCode.INVALID_ARGUMENT.name, "user_id is required")  # [log]
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required")
 
         try:
@@ -405,7 +457,6 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             )
 
         except InvalidCursor:
-            logger.warning("ListConversations refused: %s: %s", grpc.StatusCode.INVALID_ARGUMENT.name, "Invalid cursor.")  # [log]
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid cursor.")
 
         return chat_pb2.ListConversationsResponse(
@@ -422,9 +473,7 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         )
 
     async def ListMessages(self, request, context):
-        _trace(context)  # [log]
         if not request.user_id or not request.conversation_id:
-            logger.warning("ListMessages refused: %s: %s", grpc.StatusCode.INVALID_ARGUMENT.name, "user_id and conversation_id are required")  # [log]
             await context.abort(
                 grpc.StatusCode.INVALID_ARGUMENT,
                 "user_id and conversation_id are required",
@@ -440,11 +489,9 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             )
 
         except ConversationNotFound:
-            logger.warning("ListMessages refused: %s: %s", grpc.StatusCode.NOT_FOUND.name, "Conversation not found.")  # [log]
             await context.abort(grpc.StatusCode.NOT_FOUND, "Conversation not found.")
 
         except InvalidCursor:
-            logger.warning("ListMessages refused: %s: %s", grpc.StatusCode.INVALID_ARGUMENT.name, "Invalid cursor.")  # [log]
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid cursor.")
 
         # Facts waiting for approval are shown on the answer to their question
@@ -485,9 +532,7 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         )
 
     async def DeleteConversation(self, request, context):
-        _trace(context)  # [log]
         if not request.user_id or not request.conversation_id:
-            logger.warning("DeleteConversation refused: %s: %s", grpc.StatusCode.INVALID_ARGUMENT.name, "user_id and conversation_id are required")  # [log]
             await context.abort(
                 grpc.StatusCode.INVALID_ARGUMENT,
                 "user_id and conversation_id are required",
@@ -524,7 +569,6 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
                 )
             except Exception:
                 logger.exception("Could not delete the chat from the search index")
-                logger.warning("DeleteConversation refused: %s: %s", grpc.StatusCode.UNAVAILABLE.name, "Could not reach the search index.")  # [log]
                 await context.abort(
                     grpc.StatusCode.UNAVAILABLE,
                     "Could not reach the search index.",
@@ -537,14 +581,12 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             )
 
         except ConversationNotFound:
-            logger.warning("DeleteConversation refused: %s: %s", grpc.StatusCode.NOT_FOUND.name, "Conversation not found.")  # [log]
             await context.abort(grpc.StatusCode.NOT_FOUND, "Conversation not found.")
 
         return chat_pb2.DeleteConversationResponse()
 
 
     async def ListMemories(self, request, context):
-        _trace(context)  # [log]
         if not request.user_id or len(request.search) > MAX_QUERY_CHARS:
             await context.abort(
                 grpc.StatusCode.INVALID_ARGUMENT,
@@ -586,9 +628,7 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         )
 
     async def SetMessageForgotten(self, request, context):
-        _trace(context)  # [log]
         if not request.user_id or not request.conversation_id or not request.message_id:
-            logger.warning("SetMessageForgotten refused: %s: %s", grpc.StatusCode.INVALID_ARGUMENT.name, "ids are required")  # [log]
             await context.abort(
                 grpc.StatusCode.INVALID_ARGUMENT,
                 "user_id, conversation_id and message_id are required",
@@ -603,7 +643,6 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             )
 
         except (ConversationNotFound, MessageNotFound):
-            logger.warning("SetMessageForgotten refused: %s: %s", grpc.StatusCode.NOT_FOUND.name, "Message not found.")  # [log]
             await context.abort(grpc.StatusCode.NOT_FOUND, "Message not found.")
 
         except Exception:
@@ -617,7 +656,6 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
     # ---------- Facts ----------
 
     async def ListFacts(self, request, context):
-        _trace(context)  # [log]
         if not request.user_id:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required")
 
@@ -630,7 +668,6 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         )
 
     async def ResolveFactProposal(self, request, context):
-        _trace(context)  # [log]
         if not request.user_id or not request.thread_id:
             await context.abort(
                 grpc.StatusCode.INVALID_ARGUMENT, "user_id and thread_id are required"
@@ -652,7 +689,6 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         return chat_pb2.ResolveFactProposalResponse(remembered=remembered)
 
     async def CreateFact(self, request, context):
-        _trace(context)  # [log]
         content = _fact_text(request.content)
 
         if not request.user_id or not content:
@@ -675,7 +711,6 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         return chat_pb2.FactResponse(fact=to_fact(item))
 
     async def UpdateFact(self, request, context):
-        _trace(context)  # [log]
         content = _fact_text(request.content)
 
         if not request.user_id or not request.fact_id or not content:
@@ -695,7 +730,6 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         return chat_pb2.FactResponse(fact=to_fact(item))
 
     async def DeleteFacts(self, request, context):
-        _trace(context)  # [log]
         if not request.user_id or (not request.all and not request.fact_ids):
             await context.abort(
                 grpc.StatusCode.INVALID_ARGUMENT, "user_id and fact_ids (or all) are required"
@@ -771,10 +805,7 @@ async def serve():
     await asyncio.to_thread(warm_up)
     await asyncio.to_thread(rerank.warm_up)
 
-    if token:
-        server = grpc.aio.server(interceptors=[ServiceTokenInterceptor(token)])
-    else:
-        server = grpc.aio.server()  # CHAT_ALLOW_NO_AUTH, local development
+    server = grpc.aio.server(interceptors=server_interceptors(token))
 
 
     chat_pb2_grpc.add_ChatServiceServicer_to_server(ChatServicer(), server)
