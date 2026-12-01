@@ -350,6 +350,13 @@ def build_document_block(documents: list[dict], budget_chars: int | None = None)
     lines: list[str] = []
     used = 0
 
+    # A whole document (doc_summary.py) is in reading order: dropping the last
+    # parts would silently lose its end, so every part gets an equal share
+    share = None
+
+    if documents and all(d.get("payload", {}).get("whole_document") for d in documents):
+        share = max(budget // len(documents) - 2, 0)
+
     for number, item in enumerate(documents, start=1):
         payload = item.get("payload", {})
 
@@ -363,6 +370,10 @@ def build_document_block(documents: list[dict], budget_chars: int | None = None)
             continue
 
         line = f"[C{number}] [{filename}, part {part}] {content}"
+
+        if share is not None:
+            line = line[:share]
+
         room = budget - used
 
         if room <= 0:
