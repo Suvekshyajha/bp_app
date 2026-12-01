@@ -49,6 +49,10 @@ async def _index(
                 content=content,
                 message_id=message_id,
             )
+
+            # Deleted or forgotten while it was being embedded: take it out
+            if not await asyncio.to_thread(repository.usable_ids, [message_id]):
+                await asyncio.to_thread(delete_message_points, [message_id])
     except Exception:
         logger.exception("Could not index the %s message in Qdrant", role)
 

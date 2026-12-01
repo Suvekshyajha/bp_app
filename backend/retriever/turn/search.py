@@ -165,11 +165,12 @@ async def node_retrieve_chat(state: TurnState) -> dict:
     )
 
     if found:
-        # The index should not hold forgotten messages; checked again in case
-        forgotten = await asyncio.to_thread(
-            repository.forgotten_ids, [item["id"] for item in found]
+        # The index should hold neither forgotten nor deleted messages, but
+        # only SQL knows for sure
+        usable = await asyncio.to_thread(
+            repository.usable_ids, [item["id"] for item in found]
         )
-        found = [item for item in found if item["id"] not in forgotten]
+        found = [item for item in found if item["id"] in usable]
 
     return {
         "chat_results": drop_messages_already_in_history(found, history)[:RETRIEVAL_LIMIT],

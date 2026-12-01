@@ -22,6 +22,7 @@ from database import Base, engine, migrate_schema
 from common.database import create_schema
 from embeddings import warm_up
 from facts_store import create_facts_collection, delete_fact_points
+import doc_summary
 from qdrant_store import create_collection, delete_conversation_points
 from repository import ConversationNotFound, InvalidCursor
 from retrieval import strip_hidden_characters
@@ -626,6 +627,24 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             ],
             next_page_token=next_cursor or "",
         )
+
+    async def EraseDocument(self, request, context):
+        if not request.user_id or not request.document_id:
+            await context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT, "user_id and document_id are required"
+            )
+
+        try:
+            changed = await asyncio.to_thread(
+                repository.erase_document, request.user_id, request.document_id
+            )
+        except Exception:
+            logger.exception("Could not erase the document from the chats")
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "Could not erase the document.")
+
+        doc_summary.forget(request.user_id, request.document_id)
+
+        return chat_pb2.EraseDocumentResponse(messages=changed)
 
     async def SetMessageForgotten(self, request, context):
         if not request.user_id or not request.conversation_id or not request.message_id:

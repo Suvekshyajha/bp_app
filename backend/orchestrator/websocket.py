@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 import chat_client
 from chat_client import ChatServiceError
-from rate_limit import chat_limiter
+from rate_limit import chat_daily_limiter, chat_limiter
 
 from database import SessionLocal
 from models import User
@@ -388,6 +388,21 @@ async def chat(websocket: WebSocket):
                         "You are sending messages too quickly. "
                         f"Please wait {wait} seconds and try again."
                     ),
+                    "conversation_id": conversation_id,
+                    "retry_after": wait,
+                })
+                continue
+
+            # ...and a daily share, because the AI quotas are everyone's
+            allowed, retry_after = chat_daily_limiter.allow(user_id)
+
+            if not allowed:
+                wait = max(1, math.ceil(retry_after))
+
+                logger.warning("Daily message limit reached for user: %s", user_id)
+
+                await send({
+                    "error": "You have reached today's message limit. Please try again later.",
                     "conversation_id": conversation_id,
                     "retry_after": wait,
                 })

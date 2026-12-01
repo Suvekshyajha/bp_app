@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.datastructures import UploadFile
 
+import chat_client
 import ingest_client
 from auth import get_current_user
 from ingest_client import IngestError
@@ -183,6 +184,16 @@ async def get_document(document_id: str, user: User = Depends(get_current_user))
 async def delete_document(document_id: str, user: User = Depends(get_current_user)):
     logger.info("Delete requested: user=%s document=%s", user.id, document_id)
     document_id = checked_document_id(document_id)
+
+    # First the copies of its text kept with answers: if this fails the
+    # document is still there and the delete can be tried again
+    try:
+        await chat_client.erase_document(user.id, document_id)
+    except chat_client.ChatServiceError:
+        raise HTTPException(
+            status_code=503,
+            detail="The chat service is unavailable. Please try again shortly.",
+        ) from None
 
     try:
         await ingest_client.delete_document(user.id, document_id)

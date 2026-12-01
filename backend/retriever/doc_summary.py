@@ -226,6 +226,17 @@ async def _ask_and_keep(key: tuple, filename: str, group: list[dict], words: int
     return summary
 
 
+def forget(user_id: str, document_id: str) -> None:
+    """Drop what is kept in memory about a deleted document."""
+
+    for key in [k for k in _cache if k[:2] == (user_id, document_id)]:
+        del _cache[key]
+
+    for key, task in list(_running.items()):
+        if key[:2] == (user_id, document_id):
+            task.cancel()
+
+
 def _start(wanted: list[tuple]) -> list[asyncio.Task]:
     """One task per (key, filename, group, words), joining a task already
     running for the same text. If one fails, the others of this call are
@@ -246,6 +257,11 @@ def _start(wanted: list[tuple]) -> list[asyncio.Task]:
         task = _running.get(key)
 
         if task is None:
+            # One user's share of the model: no more calls queued than one
+            # question may start. What is left out is asked for next time.
+            if sum(1 for running in _running if running[0] == key[0]) >= DOC_SUMMARY_MAX_CALLS:
+                continue
+
             task = asyncio.create_task(_ask_and_keep(key, filename, group, words))
             _running[key] = task
             task.add_done_callback(functools.partial(finished, key))
@@ -347,9 +363,11 @@ async def whole_document_context(user_id: str, document_ids: list[str]) -> list[
                 else:
                     wanted.append((key, filename, group, words))
 
-        if wanted:
+        tasks = _start(wanted)
+
+        if tasks:
             done, _unfinished = await asyncio.wait(
-                _start(wanted), timeout=DOC_SUMMARY_WAIT_SECONDS,
+                tasks, timeout=DOC_SUMMARY_WAIT_SECONDS,
                 return_when=asyncio.FIRST_EXCEPTION,
             )
 

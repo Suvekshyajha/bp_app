@@ -495,6 +495,16 @@ async def delete_facts(user_id: str, fact_ids: list[str] | None) -> list[str]:
     return list(response.fact_ids)
 
 
+async def erase_document(user_id: str, document_id: str) -> int:
+    """Remove a document's excerpts and name from this user's chats."""
+
+    response = await _history_call(
+        "EraseDocument",
+        chat_pb2.EraseDocumentRequest(user_id=user_id, document_id=document_id),
+    )
+    return response.messages
+
+
 async def close() -> None:
     """Call on app shutdown."""
 

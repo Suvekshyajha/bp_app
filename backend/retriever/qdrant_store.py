@@ -7,6 +7,7 @@ from qdrant_client import QdrantClient, models
 
 from common.settings import DENSE_DIM, MESSAGES_COLLECTION
 from common.qdrant import make_qdrant_client
+from common.search_keys import keyed_mark
 from embeddings import embed_messages
 
 
@@ -105,6 +106,7 @@ def store_message(
                 },
                 payload={
                     "message_id": message_id,
+                    **keyed_mark(),
                     "user_id": user_id,
                     "conversation_id": conversation_id,
                     "role": role,

@@ -40,6 +40,10 @@ services:
       # stored chats and documents cannot be read.
       - key: CHAT_ENCRYPTION_KEYS
         generateValue: true
+      # Keys the keyword search vectors (common/search_keys.py). Add it by hand
+      # and run rekey_search_index.py once for data stored before:
+      - key: SEARCH_HASH_KEY
+        sync: false
       - key: CORS_ORIGINS
         value: https://info-mate-zeta.vercel.app
       # The website and the API are on different sites

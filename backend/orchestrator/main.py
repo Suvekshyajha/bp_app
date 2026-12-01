@@ -15,6 +15,7 @@ import ingest_client
 import routes
 import websocket
 from auth import ALLOWED_ORIGINS
+from body_limit import BodyLimitMiddleware
 from origin_check import cookie_is_cross_site, needs_check, origin_allowed
 from rate_limit import API_LIMIT_EXEMPT_PATHS, api_ip_limiter, client_ip
 from database import Base, engine
@@ -121,6 +122,9 @@ async def log_http_error(request: Request, error: StarletteHTTPException):
     )
     return await http_exception_handler(request, error)
 
+
+# Added before CORS, so a 413 still carries the CORS headers
+app.add_middleware(BodyLimitMiddleware)
 
 app.add_middleware(
     CORSMiddleware,

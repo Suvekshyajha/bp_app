@@ -135,10 +135,10 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
         full_name = _clean_filename(first.info.filename)
         source_type = source_type_from_filename(full_name)
         if not full_name or source_type is None:
-            logger.warning(f"Upload refused: unsupported or missing file type for {full_name or '(no name)'}.")
+            logger.warning("Upload refused: unsupported or missing file type.")
             raise Refused(Code.INVALID_ARGUMENT, "Only .pdf, .docx, .txt and .md files are accepted.")
         filename = full_name[:MAX_FILENAME_CHARS]
-        logger.debug(f"Upload received: {filename} (type {source_type}).")
+        logger.debug(f"Upload received (type {source_type}).")
 
         limits.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         temporary = limits.UPLOAD_DIR / f".tmp-{uuid.uuid4().hex}"
@@ -152,27 +152,27 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
                     block = message.chunk
                     size += len(block)
                     if size > limits.MAX_UPLOAD_BYTES:
-                        logger.warning(f"Upload refused: {filename} is larger than {limits.MAX_UPLOAD_MB} MB.")
+                        logger.warning(f"Upload refused: the file is larger than {limits.MAX_UPLOAD_MB} MB.")
                         raise _too_large()
                     digest.update(block)
                     out.write(block)
 
             if size == 0:
-                logger.warning(f"Upload refused: {filename} is empty.")
+                logger.warning("Upload refused: the file is empty.")
                 raise Refused(Code.INVALID_ARGUMENT, "The file is empty.")
 
-            logger.debug(f"Copied {filename} to a temporary file ({size} bytes).")
+            logger.debug(f"Copied the upload to a temporary file ({size} bytes).")
 
             try:
                 check_file_signature(str(temporary), source_type)
             except ParseError as error:
                 if error.code == limits.ERR_TOO_LARGE:
-                    logger.warning(f"Upload refused: {filename} has too much text.")
+                    logger.warning("Upload refused: the file has too much text.")
                     raise Refused(Code.OUT_OF_RANGE, "The file has too much text.") from None
-                logger.warning(f"File signature check failed for {filename} (expected {source_type}, code {error.code}).")
+                logger.warning(f"File signature check failed (expected {source_type}, code {error.code}).")
                 raise Refused(Code.INVALID_ARGUMENT, "The file content does not match its type.") from None
 
-            logger.debug(f"File signature check passed for {filename}.")
+            logger.debug("File signature check passed.")
 
             file_hash = digest.hexdigest()
             document_id = repository.make_document_id(user_id, file_hash)
@@ -180,14 +180,14 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
             # The same user and the same file again: nothing new, unless it had failed
             existing = repository.get_document(user_id, document_id)
             if existing is not None and existing["status"] == limits.FAILED:
-                logger.info(f"Re-uploading {filename}: document {document_id} had failed before.")
+                logger.info(f"Re-upload: document {document_id} had failed before.")
 
             if existing is not None and existing["status"] != limits.FAILED:
-                logger.info(f"Duplicate upload of {filename}: document {document_id} is already {existing['status']}.")
+                logger.info(f"Duplicate upload: document {document_id} is already {existing['status']}.")
                 return ingest_pb2.UploadResponse(document=_public(existing), existing=True)
 
             if existing is None and repository.count_user_documents(user_id) >= limits.MAX_DOCS_PER_USER:
-                logger.warning(f"Upload refused: document limit ({limits.MAX_DOCS_PER_USER}) reached for {filename}.")
+                logger.warning(f"Upload refused: document limit ({limits.MAX_DOCS_PER_USER}) reached.")
                 raise Refused(
                     Code.FAILED_PRECONDITION,
                     f"You can keep at most {limits.MAX_DOCS_PER_USER} documents. Delete one first.",
@@ -199,11 +199,11 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
 
             document, created = repository.create_document(user_id, file_hash, filename, source_type)
             if not created and document["status"] not in (limits.PENDING, limits.PROCESSING):
-                logger.debug(f"Upload of {filename} lost a race with a finished upload of document {document_id}.")
+                logger.debug(f"Upload lost a race with a finished upload of document {document_id}.")
                 _remove(limits.UPLOAD_DIR / document_id)  # lost a race with a finished upload
                 return ingest_pb2.UploadResponse(document=_public(document), existing=True)
 
-            logger.info(f"Document {document['id']} ({filename}, {size} bytes) {'queued for processing' if created else 'already in progress'}.")
+            logger.info(f"Document {document['id']} ({size} bytes) {'queued for processing' if created else 'already in progress'}.")
             return ingest_pb2.UploadResponse(document=_short(document), queued=created)
 
         finally:

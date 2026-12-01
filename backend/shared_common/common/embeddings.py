@@ -18,6 +18,7 @@ import threading
 import time
 
 from common.settings import DENSE_DIM, DENSE_MAX_CHARS, DENSE_MODEL, SPARSE_MODEL
+from common.search_keys import keyed_sparse
 
 __all__ = [
     "EmbeddingError",
@@ -205,10 +206,11 @@ def _dense_vectors(texts: list[str], policy: tuple[int, float, float]) -> list[l
 
 
 def _sparse_dict(vector) -> dict:
-    return {
+    # Stored and query vectors both pass here, so they are keyed the same way
+    return keyed_sparse({
         "indices": vector.indices.tolist(),
         "values": vector.values.tolist(),
-    }
+    })
 
 
 def _embed_texts(texts: list[str], policy: tuple[int, float, float]) -> list[dict]:

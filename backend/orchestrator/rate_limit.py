@@ -211,16 +211,41 @@ def too_many(retry_after: float, what: str):
     )
 
 
-# Failed logins: per account (email), whatever address they come from, so a
-# guesser cannot get around the address limit by switching addresses. Only
-# failures count, and a correct password clears them. Emails that have no
-# account are counted the same way, so the answer never shows which exist.
+# Logins for one account (email). Each attempt is counted BEFORE the password
+# is checked, so parallel guesses cannot all slip through, and a correct
+# password clears the counts. Emails that have no account are counted the same
+# way, so the answer never shows which exist.
+#
+# Per email AND address, the tight limit: a stranger's wrong guesses lock out
+# only the stranger, not the account's owner.
 LOGIN_FAILURE_LIMIT = int(os.getenv("LOGIN_FAILURE_LIMIT", "5"))
 LOGIN_FAILURE_WINDOW_SECONDS = float(os.getenv("LOGIN_FAILURE_WINDOW_SECONDS", "900"))
 
 login_failure_limiter = SlidingWindowRateLimiter(
     max_events=LOGIN_FAILURE_LIMIT,
     window_seconds=LOGIN_FAILURE_WINDOW_SECONDS,
+)
+
+
+# Per email from ALL addresses, a much higher limit, so a guesser who switches
+# addresses is still stopped
+LOGIN_ACCOUNT_LIMIT = int(os.getenv("LOGIN_ACCOUNT_LIMIT", "50"))
+
+login_account_limiter = SlidingWindowRateLimiter(
+    max_events=LOGIN_ACCOUNT_LIMIT,
+    window_seconds=LOGIN_FAILURE_WINDOW_SECONDS,
+)
+
+
+# The AI services' quotas are shared by everyone, so each user gets a share.
+# Changes that cost an embedding call (facts, forget / remember):
+ai_write_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("AI_WRITE_LIMIT", "30")), window_seconds=60
+)
+
+# Chat messages per user per day (the per-minute limit alone allows 14,400)
+chat_daily_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("CHAT_DAILY_LIMIT", "300")), window_seconds=86400
 )
 
 

@@ -18,6 +18,9 @@ service HistoryService {
     rpc SetMessageForgotten (SetMessageForgottenRequest) returns (SetMessageForgottenResponse);
     // The user's questions from all chats: what the assistant can remember
     rpc ListMemories (ListMemoriesRequest) returns (ListMemoriesResponse);
+
+    // Removes a deleted document's excerpts and file name from the user's chats
+    rpc EraseDocument (EraseDocumentRequest) returns (EraseDocumentResponse);
     // Long-term facts about the user: list, add, edit, delete
     rpc ListFacts (ListFactsRequest) returns (ListFactsResponse);
     rpc CreateFact (CreateFactRequest) returns (FactResponse);
@@ -201,6 +204,15 @@ message Memory {
 message ListMemoriesResponse {
     repeated Memory memories = 1;
     string next_page_token = 2;
+}
+
+message EraseDocumentRequest {
+    string user_id = 1;
+    string document_id = 2;
+}
+
+message EraseDocumentResponse {
+    int32 messages = 1;   // how many messages were changed
 }
 
 // ---------- Facts ----------

@@ -369,6 +369,75 @@ def _erase_sources(db, user_id: str, message_ids: set[str]) -> None:
             answer.context = json.dumps(kept) if kept else None
 
 
+DELETED_DOCUMENT = "Deleted document"
+
+
+def erase_document(user_id: str, document_id: str) -> int:
+    """Remove a deleted document's excerpts and file name from the user's
+    saved answers and questions. Returns how many messages changed.
+
+    Each entry keeps its place and document id: the [C1] labels in an answer
+    point at positions in this list.
+    """
+
+    changed = 0
+
+    with SessionLocal() as db:
+        rows = (
+            db.query(Message)
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .filter(
+                Conversation.user_id == user_id,
+                or_(Message.context.isnot(None), Message.attachments.isnot(None)),
+            )
+        )
+
+        for message in rows:
+            touched = False
+
+            for field, blank in (
+                ("context", {"content": "This document was deleted.", "section_title": None, "page": None}),
+                ("attachments", {}),
+            ):
+                items = parse_context(getattr(message, field))
+                hits = [
+                    item for item in items
+                    if isinstance(item, dict) and item.get("document_id") == document_id
+                ]
+
+                for item in hits:
+                    item.update(blank, filename=DELETED_DOCUMENT)
+
+                if hits:
+                    setattr(message, field, json.dumps(items))
+                    touched = True
+
+            changed += touched
+
+        db.commit()
+
+    return changed
+
+
+# ---------- F-06: only messages that still exist ----------
+
+def usable_ids(message_ids: list[str]) -> set[str]:
+    """Which of these messages exist and are not forgotten. The search index
+    can hold a point whose message was deleted while it was being indexed."""
+
+    if not message_ids:
+        return set()
+
+    with SessionLocal() as db:
+        rows = (
+            db.query(Message.id)
+            .filter(Message.id.in_(message_ids), _REMEMBERED)
+            .all()
+        )
+
+    return {row.id for row in rows}
+
+
 def owns_conversation(user_id: str, conversation_id: str) -> bool:
     with SessionLocal() as db:
         conversation = db.get(Conversation, conversation_id)

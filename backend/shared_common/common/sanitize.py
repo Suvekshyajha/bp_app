@@ -85,11 +85,6 @@ INJECTION_PATTERNS = re.compile(
     re.IGNORECASE | re.VERBOSE,
 )
 
-# How much of a match is written to the log (the text may be someone's
-# document, so only a short piece of it is kept)
-LOGGED_MATCH_CHARS = 60
-
-
 def find_injection(text: str) -> str | None:
     """The first phrase in `text` that looks like a prompt injection, or None."""
 
@@ -133,9 +128,7 @@ def clean_for_prompt(text: str) -> str:
     suspicious = find_injection(text)
 
     if suspicious:
-        logger.warning(
-            "Possible prompt injection in stored text (left in place): %r",
-            suspicious[:LOGGED_MATCH_CHARS],
-        )
+        # Never the text: it is someone's message or document
+        logger.warning("Possible prompt injection in stored text (left in place)")
 
     return text

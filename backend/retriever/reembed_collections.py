@@ -22,6 +22,7 @@ from qdrant_client import QdrantClient, models
 
 from common.crypto import check_configured, decrypt
 from common.qdrant import make_qdrant_client
+from common.search_keys import keyed_mark
 from common.settings import CHUNKS_COLLECTION, DENSE_DIM, MESSAGES_COLLECTION
 
 BATCH_SIZE = 32
@@ -131,7 +132,8 @@ def _move(client, sources, target, indexes, text_of, embed) -> int:
                                 values=vector["sparse"]["values"],
                             ),
                         },
-                        payload=point.payload,
+                        # New vectors are already keyed (see rekey_search_index.py)
+                        payload={**point.payload, **keyed_mark()},
                     )
                     for point, vector in zip(missing, vectors)
                 ],

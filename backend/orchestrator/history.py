@@ -15,7 +15,7 @@ import chat_client
 from auth import get_current_user
 from chat_client import ChatServiceError
 from models import User
-from rate_limit import memory_search_limiter
+from rate_limit import ai_write_limiter, memory_search_limiter, too_many
 import logging
 
 logger = logging.getLogger(__name__)
@@ -104,6 +104,17 @@ async def delete_conversation(
     return Response(status_code=204)
 
 
+def limited_user(user: User = Depends(get_current_user)) -> User:
+    """The signed-in user, within their share of changes that cost an AI call."""
+
+    allowed, retry_after = ai_write_limiter.allow(user.id)
+
+    if not allowed:
+        raise too_many(retry_after, "changes")
+
+    return user
+
+
 class ForgottenRequest(BaseModel):
     forgotten: bool  # false = remember it again
 
@@ -113,7 +124,7 @@ async def set_message_forgotten(
     conversation_id: str,
     message_id: str,
     data: ForgottenRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(limited_user),
 ):
     """Make the assistant forget a question and its answer, or remember them
     again. They stay in the chat either way.
@@ -215,7 +226,7 @@ async def list_facts(user: User = Depends(get_current_user)):
 
 
 @router.post("/facts", status_code=201)
-async def create_fact(data: FactRequest, user: User = Depends(get_current_user)):
+async def create_fact(data: FactRequest, user: User = Depends(limited_user)):
     """A fact the user writes themselves."""
 
     try:
@@ -228,7 +239,7 @@ async def create_fact(data: FactRequest, user: User = Depends(get_current_user))
 async def update_fact(
     fact_id: str,
     data: FactRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(limited_user),
 ):
     """Change a fact. It then belongs to the user: forgetting the messages it
     came from no longer removes it."""
@@ -286,7 +297,7 @@ class ResolveRequest(BaseModel):
 async def resolve_fact_proposal(
     thread_id: str,
     data: ResolveRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(limited_user),
 ):
     """Approve, reword or reject the facts proposed from one question.
     Nothing is saved until this is called; items left out are rejected."""

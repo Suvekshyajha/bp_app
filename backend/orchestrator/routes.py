@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from rate_limit import (
     client_ip,
+    login_account_limiter,
     login_failure_limiter,
     login_ip_limiter,
     signup_ip_limiter,
@@ -29,16 +30,19 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+# Far longer than any real password; hashing a huge one only wastes memory
+MAX_PASSWORD_CHARS = 1024
+
 
 class SignupRequest(BaseModel):
     username: str = Field(min_length=2, max_length=50)
     email: EmailStr
-    password: str = Field(min_length=8)
+    password: str = Field(min_length=8, max_length=MAX_PASSWORD_CHARS)
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(max_length=MAX_PASSWORD_CHARS)
 
 
 def user_info(user: User) -> dict:
@@ -115,12 +119,16 @@ def login(
 
     email = str(data.email).lower()
 
-    # Too many wrong passwords for this account: refuse before checking the
-    # password, so guessing stops even from many addresses
-    allowed, retry_after = login_failure_limiter.check(email)
+    # Counted before the password is checked, so parallel guesses cannot all
+    # get in. The address pair first: once it is full, further tries from that
+    # address no longer use up the account's own allowance.
+    pair = f"{email}|{client_ip(request)}"
 
-    if not allowed:
-        raise too_many(retry_after, "failed login attempts for this account")
+    for limiter, key in ((login_failure_limiter, pair), (login_account_limiter, email)):
+        allowed, retry_after = limiter.allow(key)
+
+        if not allowed:
+            raise too_many(retry_after, "failed login attempts for this account")
 
     user = db.query(User).filter(
         User.email == email
@@ -130,13 +138,13 @@ def login(
         data.password,
         user.password_hash,
     ):
-        login_failure_limiter.record(email)
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password."
         )
 
-    login_failure_limiter.reset(email)
+    login_failure_limiter.reset(pair)
+    login_account_limiter.reset(email)
 
     # A new session on every login
     logger.info("Login: user=%s", user.id)

@@ -18,6 +18,7 @@ from qdrant_client import QdrantClient, models
 from common.crypto import encrypt
 from common.settings import CHUNKS_COLLECTION, DENSE_DIM, DOC_NAMESPACE
 from common.qdrant import make_qdrant_client
+from common.search_keys import keyed_mark
 from doc_model import Chunk
 
 load_dotenv()
@@ -107,6 +108,7 @@ def upsert_chunks(
                 },
                 payload={
                     "user_id": user_id,
+                    **keyed_mark(),
                     "document_id": document_id,
                     "chunk_index": chunk.index,
                     "filename": encrypted_filename,
