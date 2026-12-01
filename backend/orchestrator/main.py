@@ -13,6 +13,7 @@ import ingest_client
 import routes
 import websocket
 from auth import ALLOWED_ORIGINS
+from origin_check import cookie_is_cross_site, needs_check, origin_allowed
 from rate_limit import API_LIMIT_EXEMPT_PATHS, api_ip_limiter, client_ip
 from database import Base, engine
 from common.database import create_schema
@@ -81,6 +82,23 @@ async def limit_requests_per_address(request: Request, call_next):
                 content={"detail": f"Too many requests. Please wait {wait} seconds and try again."},
                 headers={"Retry-After": str(wait)},
             )
+
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def check_origin(request: Request, call_next):
+    """Refuse POST, PUT, PATCH and DELETE from other websites (CSRF; see
+    origin_check.py). Same Origin rule as the WebSocket."""
+
+    if needs_check(request.method, request.url.path) and not origin_allowed(
+        request.headers, cookie_is_cross_site()
+    ):
+        logger.warning(
+            "Request refused: origin not allowed: %s %s origin=%s",
+            request.method, request.url.path, request.headers.get("origin", "-"),
+        )
+        return JSONResponse(status_code=403, content={"detail": "Origin not allowed"})
 
     return await call_next(request)
 
