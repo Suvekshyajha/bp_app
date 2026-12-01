@@ -290,7 +290,7 @@ The retriever runs two gRPC services on port 50051 (`backend/proto/chat.proto`):
 
 There is no shared stream between users any more, so a slow answer never holds up another. The stop button cancels the call. Every call carries the service token and a request id as gRPC metadata.
 
-**Inside the retriever** (`turn.py`), each question runs these steps:
+**Inside the retriever** (the `turn` package), each question runs these steps:
 
 1. Check the chat exists and belongs to this user (it is created on the first message).
 
@@ -621,7 +621,9 @@ day2-bp_app/
 │   │   ├── .env              # QDRANT_URL, GROQ_*, CHAT_ENCRYPTION_KEYS, CHAT_SERVICE_TOKEN (not in git)
 │   │   ├── .env.example
 │   │   ├── main.py           # gRPC server: ChatService and HistoryService (token, optional TLS)
-│   │   ├── turn.py           # one chat turn: search, save, ask the LLM, save the answer
+│   │   ├── turn/             # one chat turn (LangGraph nodes), one module per part: guard, replay, memory,
+│   │   │                     #   rewrite, search, care, answer, approval, run (+ shared, jobs)
+│   │   ├── turn_graph.py     # the graph wiring only (which node follows which)
 │   │   ├── repository.py     # all SQLite reads and writes, cursor pagination
 │   │   ├── database.py       # SQLite connection
 │   │   ├── models.py         # conversations and messages (encrypted columns)
