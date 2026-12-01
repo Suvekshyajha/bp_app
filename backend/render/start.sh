@@ -18,6 +18,11 @@ new_token() { python -c "import secrets; print(secrets.token_urlsafe(32))"; }
 export CHAT_SERVICE_TOKEN="${CHAT_SERVICE_TOKEN:-$(new_token)}"
 export INGEST_SERVICE_TOKEN="${INGEST_SERVICE_TOKEN:-$(new_token)}"
 
+# gRPC logs only real errors. Its info lines include a "Handshake failed ...
+# HTTP_REQUEST" every second: Render probing the internal TLS ports with plain
+# HTTP. Those probes are refused and harmless.
+export GRPC_VERBOSITY=ERROR
+
 # The services talk over this machine only
 export CHAT_BIND_HOST=127.0.0.1
 export CHAT_SERVICE_PORT=50051
