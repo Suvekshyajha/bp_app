@@ -39,3 +39,6 @@ backend/orchestrator/certs/
 *.key
 *.pem
 *.crt
+
+# pip build metadata, rewritten by every install
+*.egg-info/
