@@ -504,7 +504,7 @@ Make each one with `python -c "import secrets; print(secrets.token_urlsafe(32))"
 
 | File | Setting |
 |---|---|
-| `backend/retriever/.env` | `CHAT_TLS_CERT=certs/server.crt` and `CHAT_TLS_KEY=certs/server.key` (paths to the files) |
+| `backend/retriever/.env` | `CHAT_TLS_CERT=../orchestrator/certs/server.crt` and `CHAT_TLS_KEY=../orchestrator/certs/server.key` (paths to the files) |
 | `backend/orchestrator/.env` | `CHAT_TLS_CA=certs/server.crt` |
 
 For **mutual TLS**, also set `CHAT_TLS_CLIENT_CA` in the retriever, and `CHAT_TLS_CLIENT_CERT` plus `CHAT_TLS_CLIENT_KEY` in the orchestrator. Setting only one of the client certificate and key stops the orchestrator on purpose, because half a pair would silently turn mutual TLS off. In a real deployment use a certificate from your own CA or your hosting provider.

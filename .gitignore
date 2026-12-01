@@ -34,4 +34,8 @@ venv/
 
 # Backup files and private keys
 *.bak
-server.key
+# Dev TLS certificates (make_dev_certs.py): local only, never committed
+backend/orchestrator/certs/
+*.key
+*.pem
+*.crt

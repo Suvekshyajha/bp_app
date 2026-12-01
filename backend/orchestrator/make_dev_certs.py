@@ -5,8 +5,8 @@
 Writes certs/server.crt and certs/server.key (valid 1 year, for
 "localhost" and 127.0.0.1). Then set:
 
-  chat service (retriever) .env:   CHAT_TLS_CERT=certs/server.crt
-                                   CHAT_TLS_KEY=certs/server.key
+  chat service (retriever) .env:   CHAT_TLS_CERT=../orchestrator/certs/server.crt
+                                   CHAT_TLS_KEY=../orchestrator/certs/server.key
   orchestrator .env:               CHAT_TLS_CA=certs/server.crt
 
 Never commit certs/*.key. For a real deployment use a certificate from your
