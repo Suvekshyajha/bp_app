@@ -75,12 +75,15 @@ def shrink(monkeypatch, name, max_events):
 
 
 def login(api, password=PASSWORD, email=EMAIL, ip=None):
-    headers = {"cf-connecting-ip": ip} if ip else {}
+    # Origin as a browser on the frontend sends it (the CSRF check needs it)
+    headers = {"Origin": ORIGIN}
+    if ip:
+        headers["cf-connecting-ip"] = ip
     return api.post("/api/login", json={"email": email, "password": password}, headers=headers)
 
 
 def signup(api, n):
-    return api.post("/api/signup", json={
+    return api.post("/api/signup", headers={"Origin": ORIGIN}, json={
         "username": f"user{n}", "email": f"user{n}@example.com", "password": "long-password-1",
     })
 
