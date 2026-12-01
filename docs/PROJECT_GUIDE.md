@@ -809,4 +809,3 @@ The retriever and ingestion images include only the keyword (BM25) model. `.dock
 | Idempotent | Sending it twice has the same effect as once |
 | Prompt injection | Text that tries to give the model new orders |
 
-More detail on two topics: [`streaming.md`](streaming.md) and [`turn_graph.md`](turn_graph.md).
