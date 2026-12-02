@@ -19,6 +19,11 @@ os.environ["STORAGE_BUCKET"] = ""
 os.environ["INGEST_DB_PATH"] = os.path.join(_TEMP_DIR, "test_ingest.db")
 os.environ["INGEST_UPLOAD_DIR"] = os.path.join(_TEMP_DIR, "uploads")
 os.environ["INGEST_SERVICE_TOKEN"] = "test-token"
+# The test server and client talk without TLS, whatever a local .env says
+# (an empty value is kept: load_dotenv never replaces a variable that exists)
+os.environ["INGEST_TLS_CERT"] = ""
+os.environ["INGEST_TLS_KEY"] = ""
+os.environ["INGEST_TLS_CA"] = ""
 os.environ.setdefault("QDRANT_URL", "http://localhost:6333")
 os.environ.setdefault("GROQ_API_KEY", "test-key")
 
