@@ -166,6 +166,7 @@ def _document(message: ingest_pb2.Document) -> dict:
             "strategy_used": optional(summary, "strategy_used"),
             "fallback_reason": summary.fallback_reason,
             "chunk_count": optional(summary, "chunk_count"),
+            "ocr_skipped_pages": summary.ocr_skipped_pages,
         }
 
     return {

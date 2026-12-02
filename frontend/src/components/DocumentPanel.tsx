@@ -154,6 +154,14 @@ export function DocumentPanel({
                       {STATUS_LABELS[document.status]}
                     </span>
 
+                    {ready && !!document.skippedPages && (
+                      <span className="doc-hint">
+                        {document.skippedPages === 1
+                          ? "1 scanned page was not read"
+                          : document.skippedPages + " scanned pages were not read"}
+                      </span>
+                    )}
+
                     {document.status === "failed" && (
                       <span className="doc-failure">
                         {describeDocumentError(document.error)}

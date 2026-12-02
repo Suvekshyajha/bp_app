@@ -203,3 +203,18 @@ async def test_close_drops_the_channel(service):
     await real.close()
 
     assert real._channel is None and real._stub is None
+
+
+@pytest.mark.asyncio
+async def test_skipped_scanned_pages_reach_the_browser(service):
+    service.upload_answer = ingest_pb2.UploadResponse(
+        document=ingest_pb2.Document(
+            id=DOC, filename="scan.pdf", status="ready",
+            chunking=ingest_pb2.ChunkingSummary(ocr_skipped_pages=4),
+        ),
+        existing=True,
+    )
+
+    _, body = await real.upload("alice-id", "scan.pdf", io.BytesIO(b"x"))
+
+    assert body["chunking"]["ocr_skipped_pages"] == 4

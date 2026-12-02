@@ -49,6 +49,7 @@ message ChunkingSummary {
     optional string strategy_used = 1;
     string fallback_reason = 2;
     optional int32 chunk_count = 3;
+    int32 ocr_skipped_pages = 4;  // scanned pages that were not read
 }
 
 message Document {
