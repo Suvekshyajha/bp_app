@@ -1053,7 +1053,7 @@ Some modules read a secret when they are imported (for example the Groq key, or 
 
 **A document ends as "Failed"**
 
-- The message under it says why: the file is damaged or not the type its name says, it has no readable text (scanned pages are not supported, there is no OCR), it is too large or too long, or reading it took too long. Fix or replace the file and upload it again.
+- The message under it says why: the file is damaged or not the type its name says, it has no readable text (a scan that OCR could not read, for example one in Nepali), it is too large or too long, or reading it took too long. Fix or replace the file and upload it again.
 
 **A document keeps showing "Deleting"**
 
@@ -1061,7 +1061,7 @@ Some modules read a secret when they are imported (for example the Groq key, or 
 
 **I asked about a document and the answer says it is not there**
 
-- If you ticked the document, the AI gets its best parts (or all of it, when it is short), so check that the file really contains the answer and has text (no OCR). If you ticked **nothing**, only parts that clearly match the question are used, so a vaguely worded question can find nothing. Tick the document, or name it in your question.
+- If you ticked the document, the AI gets its best parts (or all of it, when it is short), so check that the file really contains the answer and has text (OCR of scans reads English and Chinese only). If you ticked **nothing**, only parts that clearly match the question are used, so a vaguely worded question can find nothing. Tick the document, or name it in your question.
 
 **The ingestion service fails to start**
 
@@ -1079,7 +1079,9 @@ Some modules read a secret when they are imported (for example the Groq key, or 
 
 - **The ingestion port must stay on an internal network** (or use TLS), because the ingestion service trusts the user id it receives, like the retriever.
 
-- **No OCR, no web pages, no sharing:** scanned PDFs fail with "no readable text", URLs cannot be ingested, and documents cannot be shared between users.
+- **Scans and pictures:** a PDF page with a picture and fewer than 40 characters of text is read with OCR ([RapidOCR](https://github.com/RapidAI/RapidOCR), on the ingestion machine; `OCR_ENABLED=false` turns it off). At most 30 pages (`MAX_OCR_PAGES`) and 180 seconds (`OCR_TIME_BUDGET_SECONDS`) per document; the document list says how many pages were not read. Only English and Chinese are read, not Devanagari. OCR needs about 700 MB of memory, more than a 512 MB host has.
+- **Picture captions:** off unless `CAPTION_MODEL` in `backend/ingestion/.env` names a Groq [vision model](https://console.groq.com/docs/vision). When on, up to 20 pictures per PDF or DOCX document (at least 100x100 pixels, no repeats) are **sent to Groq**, like text sent for answers, and each description is searchable.
+- **No web pages, no sharing:** URLs cannot be ingested, and documents cannot be shared between users.
 
 - **The rate limiters are in memory.** They reset when the server restarts and are not shared between workers (use Redis for that). The same is true of the "question in progress" locks.
 
