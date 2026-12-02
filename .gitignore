@@ -45,3 +45,6 @@ backend/orchestrator/certs/
 
 # Neon CLI local project link
 .neon
+
+# Uploads and kept originals
+backend/ingestion/data/

@@ -36,6 +36,8 @@ class Base(DeclarativeBase):
 # added to old databases when the service starts.
 NEW_COLUMNS: list[tuple[str, str, str]] = [
     # (table, column, SQL type)
+    ("documents", "size_bytes", "INTEGER"),
+    ("documents", "has_original", "INTEGER"),
 ]
 
 

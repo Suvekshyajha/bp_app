@@ -205,14 +205,17 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
                 try:
                     file_store.put(user_id, document_id, limits.UPLOAD_DIR / document_id)
                 except Exception as error:
-                    logger.error("Could not store an upload in the bucket: %s", type(error).__name__)
+                    logger.error("Could not store an original: %s", type(error).__name__)
                     _remove(limits.UPLOAD_DIR / document_id)
                     raise Refused(
                         Code.UNAVAILABLE,
                         "File storage is not reachable. Try again in a moment.",
                     ) from None
 
-            document, created = repository.create_document(user_id, file_hash, filename, source_type)
+            document, created = repository.create_document(
+                user_id, file_hash, filename, source_type,
+                size_bytes=size, has_original=file_store.enabled(),
+            )
             if not created and document["status"] not in (limits.PENDING, limits.PROCESSING):
                 logger.debug(f"Upload lost a race with a finished upload of document {document_id}.")
                 _remove(limits.UPLOAD_DIR / document_id)  # lost a race with a finished upload
@@ -241,7 +244,8 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
     def DeleteDocument(self, request, user_id: str):
         document_id = request.document_id
 
-        if repository.get_document(user_id, document_id) is None:
+        document = repository.get_document(user_id, document_id)
+        if document is None:
             raise _not_found()
 
         # Same order as deleting a chat: mark, chunks, then the row
@@ -256,7 +260,7 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
                 "The search index is not reachable. Try again in a moment.",
             ) from None
 
-        if file_store.enabled():
+        if document["has_original"] or file_store.enabled():
             try:
                 file_store.delete(user_id, document_id)
             except Exception as error:

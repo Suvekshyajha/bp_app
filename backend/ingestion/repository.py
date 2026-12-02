@@ -45,6 +45,8 @@ def _to_dict(row: Document) -> dict:
         "stage": row.stage,
         "error": row.error,
         "chunk_count": row.chunk_count or 0,
+        "size_bytes": row.size_bytes or 0,
+        "has_original": bool(row.has_original),
         "analysis": row.analysis,
         "report": row.report,
         "created_at": row.created_at,
@@ -56,7 +58,8 @@ def _to_dict(row: Document) -> dict:
 # ---------- API side ----------
 
 def create_document(
-    user_id: str, file_hash: str, filename: str, source_type: str
+    user_id: str, file_hash: str, filename: str, source_type: str,
+    size_bytes: int = 0, has_original: bool = False,
 ) -> tuple[dict, bool]:
     """Add a `pending` document. Returns (document, created).
 
@@ -78,6 +81,8 @@ def create_document(
                 source_type=source_type,
                 status=PENDING,
                 chunk_count=0,
+                size_bytes=size_bytes,
+                has_original=int(has_original),
                 created_at=now,
                 updated_at=now,
             )
@@ -99,6 +104,8 @@ def create_document(
             row.stage = None
             row.error = None
             row.started_at = None
+            row.size_bytes = size_bytes
+            row.has_original = int(has_original)
             row.updated_at = now
             db.commit()
             return _to_dict(row), True

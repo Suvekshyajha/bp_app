@@ -16,6 +16,9 @@ os.environ["CHAT_ENCRYPTION_KEYS"] = Fernet.generate_key().decode()
 # Never a real database: the tests empty their tables
 os.environ["DATABASE_URL"] = ""
 os.environ["STORAGE_BUCKET"] = ""
+# Originals are not kept unless a test turns it on
+os.environ["KEEP_ORIGINALS"] = "false"
+os.environ["ORIGINALS_DIR"] = os.path.join(_TEMP_DIR, "originals")
 os.environ["INGEST_DB_PATH"] = os.path.join(_TEMP_DIR, "test_ingest.db")
 os.environ["INGEST_UPLOAD_DIR"] = os.path.join(_TEMP_DIR, "uploads")
 os.environ["INGEST_SERVICE_TOKEN"] = "test-token"
