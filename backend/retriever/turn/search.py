@@ -233,6 +233,7 @@ async def node_retry_search(state: TurnState) -> dict:
 
     return {
         "doc_results": found,
+        "empty_parts": [],  # the retry is one whole-question search: no per-part labels
         "search_retried": True,
         "no_document_match": not found,
     }

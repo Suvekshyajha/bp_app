@@ -550,3 +550,85 @@ async def collect_all(query="hello", user_message_id=None):
         event
         async for event in run_turn(ALICE, CHAT, query, user_message_id=user_message_id)
     ]
+
+# ---------- 5. a real two-part run ----------
+
+def _doc_hit(document, index):
+    return {"id": f"{document}-{index}", "score": 0.5, "payload": {
+        "document_id": document, "chunk_index": index, "filename": f"{document}.pdf", "content": f"text {document} {index}",
+    }}
+
+
+def _two_part_run(monkeypatch, doc_search, by_docs):
+    """Plan two parts (one per document); retrieval answers by the document ids asked for."""
+
+    async def planned(query, names):
+        return '{"parts": [{"question": "leave in A", "doc": 1}, {"question": "leave in B", "doc": 2}]}'
+
+    def retrieve(**kwargs):
+        return list(by_docs.get(tuple(kwargs["document_ids"] or ()), []))
+
+    monkeypatch.setattr(turn.planning, "_ask_planner", planned)
+    monkeypatch.setattr(turn.search.doc_retrieval, "retrieve_document_chunks", retrieve)
+
+
+def test_a_two_part_turn_runs_both_parts_and_merges_them_once(
+    session_factory, model, indexed, retrieved, doc_search, node_logs, monkeypatch
+):
+    _two_part_run(monkeypatch, doc_search, {
+        ("d1",): [_doc_hit("d1", 0), _doc_hit("d1", 1)],
+        ("d2",): [],
+    })
+
+    async def scenario():
+        events = [e async for e in run_turn(
+            ALICE, CHAT, "compare the leave policy in these two documents", document_ids=["d1", "d2"])]
+        await drain_background()
+        return events
+
+    asyncio.run(scenario())
+
+    names = node_names(node_logs)
+
+    assert names.count("retrieve_part") == 2 and names.count("merge_parts") == 1
+    assert names.index("merge_parts") > max(i for i, n in enumerate(names) if n == "retrieve_part")
+    assert model.calls[0]["empty_parts"] == ["leave in B"]
+    assert [d["payload"]["chunk_index"] for d in model.calls[0]["documents"]] == [0, 1]
+
+
+def test_a_two_part_turn_merges_round_robin(
+    session_factory, model, indexed, retrieved, doc_search, monkeypatch
+):
+    _two_part_run(monkeypatch, doc_search, {
+        ("d1",): [_doc_hit("d1", 0), _doc_hit("d1", 1)],
+        ("d2",): [_doc_hit("d2", 0), _doc_hit("d2", 1)],
+    })
+
+    asyncio.run(collect_two_part())
+
+    ids = [(d["payload"]["document_id"], d["payload"]["chunk_index"]) for d in model.calls[0]["documents"]]
+
+    assert ids == [("d1", 0), ("d2", 0), ("d1", 1), ("d2", 1)]
+    assert "empty_parts" not in model.calls[0]
+
+
+async def collect_two_part():
+    events = [e async for e in run_turn(
+        ALICE, CHAT, "compare the leave policy in these two documents", document_ids=["d1", "d2"])]
+    await drain_background()
+    return events
+
+
+def test_empty_parts_are_not_sent_after_the_retry_found_excerpts(
+    session_factory, model, indexed, retrieved, doc_search, node_logs, monkeypatch
+):
+    _two_part_run(monkeypatch, doc_search, {
+        ("d1",): [], ("d2",): [],
+        ("d1", "d2"): [_doc_hit("d1", 3)],  # only the whole-question retry finds something
+    })
+
+    asyncio.run(collect_two_part())
+
+    assert "retry_search" in node_names(node_logs)
+    assert [d["payload"]["chunk_index"] for d in model.calls[0]["documents"]] == [3]
+    assert "empty_parts" not in model.calls[0]
