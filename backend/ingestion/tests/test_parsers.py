@@ -298,7 +298,7 @@ def test_a_memory_error_in_the_child_is_reported_as_too_large(monkeypatch):
         raise MemoryError
 
     monkeypatch.setattr(parsers, "parse_file", run_out)
-    monkeypatch.setattr(parsers, "_limit_memory", lambda: None)
+    monkeypatch.setattr(parsers, "_limit_memory", lambda source_type: None)
 
     parsers._child_main(FakeConnection(), "x", "docx")
 

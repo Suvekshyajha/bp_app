@@ -61,6 +61,7 @@ def _chunking_summary(report_json: str | None):
         strategy_used=report.get("used_strategy"),
         fallback_reason=report.get("fallback_reason") or "",
         chunk_count=report.get("chunk_count"),
+        ocr_skipped_pages=report.get("ocr_skipped_pages", 0),
     )
 
 

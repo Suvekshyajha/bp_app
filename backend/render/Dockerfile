@@ -45,6 +45,9 @@ RUN for pair in orchestrator:chat retriever:chat orchestrator:ingest ingestion:i
     && rm -rf /tmp/proto \
     && sed -i 's/\r$//' start.sh
 
+# Download the OCR models now: the package folder is read-only at run time
+RUN cd ingestion && python -c "import ocr; ocr.load()"
+
 # Do not run as root. The databases and uploads are kept in /data, where a
 # disk can be mounted to keep them across restarts.
 RUN useradd --create-home appuser && mkdir /data && chown -R appuser /opt/models /data

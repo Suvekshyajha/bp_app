@@ -23,10 +23,21 @@ class Block:
 
 
 @dataclass
+class PendingImage:
+    """A picture waiting for its caption (the worker asks for it)."""
+
+    data: bytes  # JPEG
+    page: int | None
+    after: int  # how many blocks come before it
+
+
+@dataclass
 class ParsedDocument:
     blocks: list[Block]
     source_type: str  # pdf | docx | txt | md
     page_count: int | None
+    images: list[PendingImage] = field(default_factory=list)
+    notes: dict[str, int] = field(default_factory=dict)  # e.g. ocr_skipped_pages
 
 
 @dataclass

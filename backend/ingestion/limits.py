@@ -56,6 +56,28 @@ MAX_TEXT_CHARS = 2_000_000
 PDF_TABLE_SECONDS = _int_env("PDF_TABLE_SECONDS", 20)
 PARSE_TIMEOUT_SECONDS = 60
 
+# ---------- OCR of scanned PDF pages ----------
+
+OCR_ENABLED = os.getenv("OCR_ENABLED", "true").strip().lower() != "false"
+OCR_MIN_TEXT_CHARS = 40  # a page with less text than this, and a picture, is a scan
+MAX_OCR_PAGES = _int_env("MAX_OCR_PAGES", 30)
+OCR_DPI = 200
+MAX_OCR_PIXELS = 6_000_000  # a very large page is rendered smaller
+OCR_TIME_BUDGET_SECONDS = _int_env("OCR_TIME_BUDGET_SECONDS", 180)
+# The OCR engine needs about 700 MB, on top of the parser's own limit
+OCR_EXTRA_MEMORY_MB = 1536
+
+# ---------- Picture captions (on only when CAPTION_MODEL is set) ----------
+
+MAX_IMAGES_PER_DOCUMENT = 20
+MIN_IMAGE_PIXELS = 100 * 100
+MAX_IMAGE_PIXELS = 25_000_000
+CAPTION_IMAGE_SIDE = 1024
+CAPTION_TIMEOUT_SECONDS = 20
+CAPTION_TIME_BUDGET_SECONDS = 90
+CAPTION_MAX_TOKENS = 250
+MAX_CAPTION_CHARS = 1000
+
 # ---------- Chunking ----------
 
 # Chunks stay small so a search finds a precise passage (decision D8, first set

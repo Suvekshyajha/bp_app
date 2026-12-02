@@ -13,6 +13,7 @@ them, so the API process can use check_file_signature() without loading them.
 Any library error is turned into a short safe code, never a stack trace.
 """
 
+import io
 import multiprocessing
 import os
 import re
@@ -20,8 +21,11 @@ import time
 import zipfile
 from xml.etree import ElementTree
 
+import captions
 import limits
 from doc_model import Block, ParsedDocument, assign_section_paths
+from pdf_media import PdfMedia
+from pictures import Collector
 
 
 class ParseError(Exception):
@@ -271,7 +275,29 @@ def _check_docx_elements(path: str) -> None:
                 raise ParseError(limits.ERR_TOO_LARGE)
 
 
-def _parse_docx(path: str) -> tuple[list[Block], int | None]:
+def _has_picture(element) -> bool:
+    return any(child.tag.rsplit("}", 1)[-1] == "blip" for child in element.iter())
+
+
+def _collect_docx_pictures(element, document, collector, after: int) -> None:
+    """The pictures inside one paragraph or table, in the order they appear."""
+
+    from PIL import Image
+
+    for child in element.iter():
+        if child.tag.rsplit("}", 1)[-1] != "blip" or collector.full:
+            continue
+
+        try:
+            key = next(value for name, value in child.attrib.items() if name.endswith("}embed"))
+            with Image.open(io.BytesIO(document.part.related_parts[key].blob)) as image:
+                if collector.wants_size(*image.size):
+                    collector.add(image, None, after)
+        except Exception:
+            continue
+
+
+def _parse_docx(path: str, parsed: ParsedDocument) -> tuple[list[Block], int | None]:
     # Zip-bomb guard: check the unpacked size BEFORE python-docx reads it
     with zipfile.ZipFile(path) as archive:
         unpacked = sum(info.file_size for info in archive.infolist())
@@ -288,6 +314,8 @@ def _parse_docx(path: str) -> tuple[list[Block], int | None]:
     blocks: list[Block] = []
     list_items: list[str] = []
 
+    collector = Collector() if captions.enabled() else None
+
     def flush_list() -> None:
         if list_items:
             blocks.append(Block("list", "\n".join(list_items)))
@@ -296,10 +324,15 @@ def _parse_docx(path: str) -> tuple[list[Block], int | None]:
     for child in document.element.body.iterchildren():
         tag = child.tag.rsplit("}", 1)[-1]
 
+        has_picture = collector is not None and _has_picture(child)
+
         if tag == "p":
             paragraph = Paragraph(child, document)
             text = paragraph.text.strip()
             if not text:
+                if has_picture:
+                    flush_list()
+                    _collect_docx_pictures(child, document, collector, len(blocks))
                 continue
 
             try:
@@ -333,7 +366,13 @@ def _parse_docx(path: str) -> tuple[list[Block], int | None]:
             if rows:
                 blocks.append(Block("table", "\n".join(rows)))
 
+        if has_picture:
+            flush_list()
+            _collect_docx_pictures(child, document, collector, len(blocks))
+
     flush_list()
+    if collector is not None:
+        parsed.images.extend(collector.images)
     return blocks, None
 
 
@@ -487,7 +526,7 @@ def _pdf_page_by_text(page, number: int, blocks: list[Block], total_chars: int) 
     return total_chars
 
 
-def _parse_pdf(path: str) -> tuple[list[Block], int | None]:
+def _parse_pdf(path: str, parsed: ParsedDocument) -> tuple[list[Block], int | None]:
     from pypdf import PdfReader
 
     reader = PdfReader(path)
@@ -514,9 +553,15 @@ def _parse_pdf(path: str) -> tuple[list[Block], int | None]:
     except Exception:
         plumber = None
 
+    media = PdfMedia(path, parsed, captions.enabled())
+
     try:
         for number, page in enumerate(reader.pages, start=1):
-            if plumber is not None and time.monotonic() - started < limits.PDF_TABLE_SECONDS:
+            start = len(blocks)
+            # Time spent on OCR does not count against the table budget
+            spent = time.monotonic() - started - media.ocr_seconds
+
+            if plumber is not None and spent < limits.PDF_TABLE_SECONDS:
                 try:
                     plumber_page = plumber.pages[number - 1]
                     tables = _pdf_tables(plumber_page)
@@ -530,6 +575,7 @@ def _parse_pdf(path: str) -> tuple[list[Block], int | None]:
 
                         blocks.extend(page_blocks)
                         plumber_page.flush_cache()
+                        media.page(number, blocks, start)
                         continue
 
                     plumber_page.flush_cache()
@@ -540,7 +586,9 @@ def _parse_pdf(path: str) -> tuple[list[Block], int | None]:
                     plumber = None
 
             total_chars = _pdf_page_by_text(page, number, blocks, total_chars)
+            media.page(number, blocks, start)
     finally:
+        media.finish()
         if plumber is not None:
             plumber.close()
 
@@ -565,8 +613,11 @@ def parse_file(path: str, source_type: str) -> ParsedDocument:
 
     check_file_signature(path, source_type)
 
+    parsed = ParsedDocument(blocks=[], source_type=source_type, page_count=None)
+
     try:
-        blocks, page_count = _PARSERS[source_type](path)
+        extra = (parsed,) if source_type in ("pdf", "docx") else ()
+        blocks, page_count = _PARSERS[source_type](path, *extra)
     except ParseError:
         raise
     except Exception:
@@ -577,10 +628,25 @@ def parse_file(path: str, source_type: str) -> ParsedDocument:
         raise ParseError(limits.ERR_TOO_LARGE)
 
     assign_section_paths(blocks)
-    return ParsedDocument(blocks=blocks, source_type=source_type, page_count=page_count)
+    parsed.blocks, parsed.page_count = blocks, page_count
+    return parsed
 
 
-def _limit_memory() -> None:
+def _uses_ocr(source_type: str) -> bool:
+    return source_type == "pdf" and limits.OCR_ENABLED
+
+
+def parse_timeout(source_type: str) -> float:
+    """How long the parser child may take. A PDF with scans needs more."""
+
+    if _uses_ocr(source_type):
+        # 30 s more: loading the engine, and the page that crosses the budget
+        return limits.PARSE_TIMEOUT_SECONDS + limits.OCR_TIME_BUDGET_SECONDS + 30
+
+    return limits.PARSE_TIMEOUT_SECONDS
+
+
+def _limit_memory(source_type: str) -> None:
     """Cap the child's memory so a hostile file cannot take the whole machine.
     Linux only: Windows has no `resource` module, so there the element count
     and the size guards are the protection."""
@@ -590,7 +656,8 @@ def _limit_memory() -> None:
     except ImportError:
         return
 
-    size = limits.PARSE_MEMORY_LIMIT_MB * 1024 * 1024
+    extra = limits.OCR_EXTRA_MEMORY_MB if _uses_ocr(source_type) else 0
+    size = (limits.PARSE_MEMORY_LIMIT_MB + extra) * 1024 * 1024
 
     try:
         resource.setrlimit(resource.RLIMIT_AS, (size, size))
@@ -599,7 +666,7 @@ def _limit_memory() -> None:
 
 
 def _child_main(connection, path: str, source_type: str) -> None:
-    _limit_memory()
+    _limit_memory(source_type)
 
     try:
         connection.send(("ok", parse_file(path, source_type)))
@@ -621,7 +688,7 @@ def parse_in_child(path: str, source_type: str, timeout: float | None = None, ta
     swap in a slow function.
     """
 
-    wait = limits.PARSE_TIMEOUT_SECONDS if timeout is None else timeout
+    wait = parse_timeout(source_type) if timeout is None else timeout
 
     context = multiprocessing.get_context("spawn")
     receiver, sender = context.Pipe(duplex=False)

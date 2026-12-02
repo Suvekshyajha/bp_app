@@ -44,14 +44,18 @@ def set_chunk_types(chunks: list[Chunk], blocks: list[Block]) -> None:
 
 
 def _run_chunker(chunker, blocks: list[Block], params: dict) -> list[Chunk]:
-    """Run a chunker so that a table is never merged with the prose around it.
+    """Run a chunker so that a table or a figure caption is never merged with
+    the prose around it.
 
-    The hybrid chunker already does this. For every other one, the runs of
-    blocks between tables go to the chosen chunker and each table becomes its
-    own chunk(s), the header row repeated when it must be split.
+    The runs of blocks between them go to the chosen chunker. Each table
+    becomes its own chunk(s), the header row repeated when it must be split,
+    and so does each caption. The hybrid chunker already handles tables.
     """
 
-    if chunker is hybrid_chunker or not any(b.type == "table" for b in blocks):
+    def alone(block: Block) -> bool:
+        return block.kind == "image_caption" or (block.type == "table" and chunker is not hybrid_chunker)
+
+    if not any(alone(block) for block in blocks):
         return chunker(blocks, params)
 
     meter = Meter()
@@ -64,9 +68,12 @@ def _run_chunker(chunker, blocks: list[Block], params: dict) -> list[Chunk]:
             run.clear()
 
     for index, block in enumerate(blocks):
-        if block.type == "table":
+        if alone(block):
             flush()
-            chunks.extend(_table_chunks(block, index, params["table_chunk_size"], meter))
+            if block.type == "table":
+                chunks.extend(_table_chunks(block, index, params["table_chunk_size"], meter))
+            else:
+                chunks.extend(strategies.recursive(blocks, params, [index]))
         else:
             run.append(index)
 

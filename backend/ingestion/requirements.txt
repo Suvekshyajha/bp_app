@@ -18,4 +18,9 @@ pypdf
 python-docx
 # Real tables in PDFs (parsers.py)
 pdfplumber==0.11.11
+# OCR of scanned PDF pages (ocr.py), runs on this machine
+rapidocr==3.10.0
+onnxruntime
+pypdfium2
+pillow
 groq
