@@ -48,3 +48,6 @@ backend/orchestrator/certs/
 
 # Uploads and kept originals
 backend/ingestion/data/
+
+# Local backups (backup.ps1)
+backups/
