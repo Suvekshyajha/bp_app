@@ -102,3 +102,11 @@ def test_a_chunk_mixing_kinds_is_text():
     chunks = run_chunking(doc, analysis("single_chunk")).chunks
 
     assert [c.chunk_type for c in chunks] == ["text"]
+
+
+def test_short_text_around_a_table_does_not_fail_the_document():
+    doc = make_doc([Block("paragraph", words(12, "a")), table(2), Block("paragraph", words(12, "b"))])
+
+    result = run_chunking(doc, analysis("recursive", chunk_overlap=0))
+
+    assert [c.chunk_type for c in result.chunks] == ["text", "table", "text"]

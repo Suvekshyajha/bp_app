@@ -5,6 +5,7 @@ from doc_model import Block, Chunk
 
 COVERAGE_MINIMUM = 0.99
 SMALL_CHUNK_SHARE = 0.05
+APART = ("table", "image_caption")  # kept in chunks of their own
 
 
 class ChunkingError(Exception):
@@ -71,16 +72,17 @@ def find_problem(chunks: list[Chunk], blocks: list[Block], params: dict) -> str 
         if chunk.tokens > limits.HARD_MAX_CHUNK_TOKENS:
             return "oversize_chunk"
 
-    # The last chunk of a section may be small, so it is not counted
+    # The last chunk of a section, or before a table or caption, may be small
     small = 0
     for position, chunk in enumerate(chunks):
-        # A table is kept whole on purpose, however small
-        if chunk.chunk_type == "table":
+        # Tables and captions are kept apart on purpose, however small
+        if chunk.chunk_type in APART:
             continue
 
         is_last_of_section = (
             position == len(chunks) - 1
             or chunks[position + 1].section_title != chunk.section_title
+            or chunks[position + 1].chunk_type in APART
         )
         if chunk.tokens < params["min_chunk_size"] and not is_last_of_section:
             small += 1
