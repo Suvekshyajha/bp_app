@@ -7,9 +7,10 @@ it here replaces it for every node.
 
 import functools
 import logging
+import operator
 import time
 from dataclasses import dataclass, field
-from typing import TypedDict
+from typing import Annotated, TypedDict
 
 logger = logging.getLogger("turn")
 
@@ -112,6 +113,9 @@ class TurnState(TypedDict, total=False):
     vectors: dict | None
     chat_results: list[dict]
     facts: list[str]  # what is known about the user, related to the question
+    parts: list[dict]  # sub-questions from split_question; [] = one plain search
+    part_results: Annotated[list[dict], operator.add]  # one entry per retrieve_part
+    empty_parts: list[str]  # labels of the parts that found nothing (2+ parts only)
     doc_results: list[dict]
     results: list[dict]  # chat_results + doc_results
     search_retried: bool  # retry_search has run (it runs at most once)

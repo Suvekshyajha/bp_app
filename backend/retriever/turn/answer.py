@@ -239,6 +239,9 @@ async def node_generate(state: TurnState) -> dict:
     if state.get("facts"):
         extra_args["facts"] = state["facts"]
 
+    if state.get("empty_parts"):
+        extra_args["empty_parts"] = state["empty_parts"]
+
     if state.get("no_document_match"):
         extra_args["no_document_match"] = True
         extra_args["documents_chosen"] = bool(state.get("document_ids"))

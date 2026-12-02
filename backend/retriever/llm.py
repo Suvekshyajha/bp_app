@@ -336,7 +336,11 @@ def build_context_block(context: list[dict], budget_chars: int | None = None) ->
     return "\n\n".join(lines)
 
 
-def build_document_block(documents: list[dict], budget_chars: int | None = None) -> str:
+def build_document_block(
+    documents: list[dict],
+    budget_chars: int | None = None,
+    empty_parts: list[str] | None = None,
+) -> str:
     """Format document excerpts as a delimited block of reference data.
 
     One line per excerpt: [C1] [report.pdf, part 3] text. The number is the
@@ -344,6 +348,11 @@ def build_document_block(documents: list[dict], budget_chars: int | None = None)
     list to find the source of a citation. `documents` is best match first. Excerpts are added in that order until `budget_chars` is
     used up (the first one is cut to fit if it alone is too long), so the
     weakest matches are the ones left out.
+
+    When the question was split into parts (payload["part"], see
+    turn/planning.py) each excerpt says which part it answers, the first
+    excerpt of every part is always kept (cut to its share if the budget is
+    tight), and `empty_parts` names the parts that found nothing.
     """
 
     budget = DOC_BUDGET_CHARS if budget_chars is None else budget_chars
@@ -357,8 +366,14 @@ def build_document_block(documents: list[dict], budget_chars: int | None = None)
     if documents and all(d.get("payload", {}).get("whole_document") for d in documents):
         share = max(budget // len(documents) - 2, 0)
 
+    # The first excerpt of each part (the list is round robin, so these come
+    # first): none of them may be crowded out by another part's excerpts
+    firsts_left = len({d.get("payload", {}).get("part") for d in documents} - {None})
+    seen_parts: set = set()
+
     for number, item in enumerate(documents, start=1):
         payload = item.get("payload", {})
+        label = " ".join(clean_for_prompt(str(payload.get("part") or "")).split())
 
         # clean_for_prompt removes the delimiter tags of every block, so an
         # excerpt (or a file name) can never close the block it sits in
@@ -369,12 +384,19 @@ def build_document_block(documents: list[dict], budget_chars: int | None = None)
         if not content:
             continue
 
-        line = f"[C{number}] [{filename}, part {part}] {content}"
+        tag = f" (answers: {label})" if label else ""
+        line = f"[C{number}] [{filename}, part {part}]{tag} {content}"
 
         if share is not None:
             line = line[:share]
 
         room = budget - used
+
+        if label and label not in seen_parts:
+            seen_parts.add(label)
+            fair = room // max(firsts_left, 1)
+            firsts_left -= 1
+            line = line[:max(fair, 0)]
 
         if room <= 0:
             break
@@ -386,6 +408,12 @@ def build_document_block(documents: list[dict], budget_chars: int | None = None)
 
         lines.append(line)
         used += len(line) + 2  # the blank line between excerpts
+
+    for label in empty_parts or []:
+        clean = " ".join(clean_for_prompt(str(label)).split())
+
+        if clean:
+            lines.append(f"Nothing was found for: {clean}")
 
     return "\n\n".join(lines)
 
@@ -445,6 +473,7 @@ def build_messages(
     facts: list[str] | None = None,
     no_document_match: bool = False,
     documents_chosen: bool = False,
+    empty_parts: list[str] | None = None,
 ) -> list[dict]:
     """System prompt, then this chat's earlier turns, then the new question.
 
@@ -494,7 +523,7 @@ def build_messages(
         tag_names.append("<conversation_summary>")
 
     document_text = (
-        build_document_block(documents, int(DOC_BUDGET_CHARS * size))
+        build_document_block(documents, int(DOC_BUDGET_CHARS * size), empty_parts)
         if documents else ""
     )
 
@@ -605,6 +634,7 @@ async def stream_response(
     facts: list[str] | None = None,
     no_document_match: bool = False,
     documents_chosen: bool = False,
+    empty_parts: list[str] | None = None,
 ):
     """Yield the answer piece by piece as the model writes it."""
 
@@ -615,7 +645,7 @@ async def stream_response(
                 messages=build_messages(
                     query, context, history, documents, available_documents,
                     care_level, size, summary, facts,
-                    no_document_match, documents_chosen,
+                    no_document_match, documents_chosen, empty_parts,
                 ),
                 temperature=0.3,
                 stream=True,

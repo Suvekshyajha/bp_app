@@ -63,8 +63,8 @@ A new field or action in chat history usually spans `chat.proto`, `retriever/rep
 The `turn` package holds the LangGraph nodes, one module per part of the turn (`turn/__init__.py` lists them); `turn_graph.py` holds only the wiring:
 
 ```
-check_input -> check_replay -> cut_old -> load_history -> rewrite_question -> plan_search
-  -> [retrieve_chat | retrieve_docs | assess_care] -> review_search -> (retry_search, once, if documents gave nothing)
+check_input -> check_replay -> cut_old -> load_history -> rewrite_question -> split_question -> plan_search
+  -> [retrieve_chat | retrieve_part x N -> merge_parts | assess_care] -> review_search -> (retry_search, once, if documents gave nothing)
   -> emit_context -> save_question -> generate
   -> propose_facts -> approve_facts (pauses) -> save_facts
 ```
@@ -73,7 +73,8 @@ check_input -> check_replay -> cut_old -> load_history -> rewrite_question -> pl
 
 - Facts about the user are never saved without approval: `approve_facts` is a LangGraph `interrupt()`, resumed by `turn.resolve_facts` (HistoryService `ResolveFactProposal`). The graph's checkpointer (`graph_store.saver`) runs with `durability="exit"`; each run gets a new thread id, a paused thread is kept as one encrypted `graph_threads` row, and any other thread is deleted. Deleting or forgetting a question removes its proposal and paused thread (`facts_repo.drop_sources`).
 
-- A node lives in the `turn` module for its part (`guard`, `replay`, `memory`, `rewrite`, `search`, `care`, `answer`, `approval`); `run._graph_nodes()` collects every `node_*` from those modules, so a new node module must be added to `_NODE_MODULES`. `turn_graph.py` must not import `turn` at load time.
+- `split_question` asks the model only for a multi-part question with 2+ documents in scope (`turn/planning.py`); `route_parts` sends one `Send("retrieve_part")` per part (always at least one, so the join never waits for a node that did not run), `merge_parts` joins them. `part_results` is the only state key with a reducer. A part's `document_ids` of None means the whole library.
+- A node lives in the `turn` module for its part (`guard`, `replay`, `memory`, `rewrite`, `planning`, `search`, `care`, `answer`, `approval`); `run._graph_nodes()` collects every `node_*` from those modules, so a new node module must be added to `_NODE_MODULES`. `turn_graph.py` must not import `turn` at load time.
 - Tests patch a name on the module that uses it (`turn.answer.stream_response`, `turn.memory.store_message`, `turn.shared._writer`). `turn/__init__.py` exports only the public API, so a patch on `turn` itself fails instead of silently doing nothing. Inside the package, call a sibling's patchable helper through its module (`memory._retrieve(...)`, `shared._writer()`), never import it by name.
 - `tests/test_turn_graph.py` asserts the exact nodes, edges and log-line count, so graph changes need test updates.
 - Test fakes for `stream_response` have narrow signatures, so `node_generate` passes optional arguments only when they have a value.

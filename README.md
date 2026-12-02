@@ -365,7 +365,8 @@ The nodes are grouped by part of the turn. This replaced the single 1,700-line `
 | `replay.py` | `check_replay`, `replay` | answer ids for idempotency |
 | `memory.py` | `cut_old`, `load_history` | indexing messages, memory search, forget / remember |
 | `rewrite.py` | `rewrite_question` | |
-| `search.py` | `plan_search`, `retrieve_chat`, `retrieve_docs`, `review_search`, `retry_search` | document checks, embedding the question |
+| `planning.py` | `split_question`, `retrieve_part`, `merge_parts` | sub-questions, `route_parts` (one `Send` per part) |
+| `search.py` | `plan_search`, `retrieve_chat`, `review_search`, `retry_search` | document checks, embedding the question |
 | `care.py` | `assess_care` | risk phrases, helpline text |
 | `answer.py` | `emit_context`, `save_question`, `generate` | token sending, saving the answer |
 | `approval.py` | `propose_facts`, `approve_facts`, `save_facts` | |
@@ -384,14 +385,14 @@ flowchart TD
     check_replay -->|fresh| cut_old
     replay --> END2([END])
 
-    cut_old --> load_history --> rewrite_question --> plan_search
+    cut_old --> load_history --> rewrite_question --> split_question --> plan_search
 
     plan_search --> retrieve_chat
-    plan_search --> retrieve_docs
+    plan_search -->|one Send per part| retrieve_part --> merge_parts
     plan_search --> assess_care
 
     retrieve_chat --> review_search
-    retrieve_docs --> review_search
+    merge_parts --> review_search
     assess_care --> review_search
 
     review_search -->|found excerpts, or no documents| emit_context
@@ -418,7 +419,9 @@ flowchart TD
 | `rewrite_question` | Rewrites a follow-up into a standalone search query (LLM call 1). |
 | `plan_search` | Lists the user's documents if none were chosen, and embeds the query once. |
 | `retrieve_chat` | Searches past messages from all chats (hybrid search, then reranked by a cross-encoder), plus related facts about the user. Runs in parallel with the next two. |
-| `retrieve_docs` | Finds excerpts from the chosen documents, or from the whole library (hybrid search, then reranked by a cross-encoder). |
+| `split_question` | Splits a multi-part question (for example "compare X in these two documents") into up to 4 sub-questions, each tied to one document. It asks the model only when the question looks multi-part and at least two documents are in scope; otherwise there is no extra call and one part. Any failure also means one part. |
+| `retrieve_part` | Runs once per part, at the same time. Finds excerpts from the part's document, or from the whole library (hybrid search, then reranked by a cross-encoder). A failing part finds nothing; the chat goes on. |
+| `merge_parts` | Joins the parts: best excerpt of each part first, a chunk found twice once. Parts that found nothing are named in the prompt so the answer says so. |
 | `assess_care` | Picks the tone: `normal`, `sensitive`, `grief` or `risk` (LLM call 2). |
 | `review_search` | Waits for the three parallel steps. If documents were searched and nothing was found, it sends the flow to `retry_search`. |
 | `retry_search` | Searches the documents **once more**, using the other wording of the question (the original words if the rewrite found nothing). In library mode it also uses a looser cutoff (`RETRY_MIN_SIMILARITY`, default 0.35). If that also finds nothing, the answer says it could not find related information instead of guessing. |

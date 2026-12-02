@@ -24,8 +24,8 @@ QUESTION_ID = "question-0001"
 
 NODES = {
     "check_input", "refuse", "check_replay", "replay", "cut_old", "load_history", "rewrite_question",
-    "plan_search",
-    "retrieve_chat", "retrieve_docs", "assess_care", "emit_context", "save_question", "generate",
+    "split_question", "plan_search",
+    "retrieve_chat", "retrieve_part", "merge_parts", "assess_care", "emit_context", "save_question", "generate",
     "review_search", "retry_search",
     "propose_facts", "approve_facts", "save_facts",
 }
@@ -54,12 +54,14 @@ def test_the_graph_has_exactly_the_expected_edges():
         ("replay", "__end__", False),
         ("cut_old", "load_history", False),
         ("load_history", "rewrite_question", False),
-        ("rewrite_question", "plan_search", False),
+        ("rewrite_question", "split_question", False),
+        ("split_question", "plan_search", False),
         ("plan_search", "retrieve_chat", False),   # fan out: all three start together
-        ("plan_search", "retrieve_docs", False),
+        ("plan_search", "retrieve_part", True),    # one Send per sub-question
         ("plan_search", "assess_care", False),
+        ("retrieve_part", "merge_parts", False),
         ("retrieve_chat", "review_search", False),  # join: waits for all three
-        ("retrieve_docs", "review_search", False),
+        ("merge_parts", "review_search", False),
         ("assess_care", "review_search", False),
         ("review_search", "retry_search", True),    # documents gave nothing: once more
         ("review_search", "emit_context", True),
@@ -80,7 +82,7 @@ def test_the_question_is_saved_after_both_searches_and_before_the_answer():
 
     # Both searches (and the retry) come before the question is saved
     assert ("retrieve_chat", "review_search") in edges
-    assert ("retrieve_docs", "review_search") in edges
+    assert ("merge_parts", "review_search") in edges
     assert ("review_search", "emit_context") in edges
     assert ("retry_search", "emit_context") in edges
     assert ("emit_context", "save_question") in edges
@@ -95,8 +97,8 @@ def test_the_two_searches_have_no_edge_between_them():
     drawn = turn_graph.get_graph().get_graph()
     edges = {(e.source, e.target) for e in drawn.edges}
 
-    assert ("retrieve_chat", "retrieve_docs") not in edges
-    assert ("retrieve_docs", "retrieve_chat") not in edges
+    assert ("retrieve_chat", "retrieve_part") not in edges
+    assert ("retrieve_part", "retrieve_chat") not in edges
 
 
 # ---------- 2. routing ----------
@@ -469,12 +471,14 @@ def test_a_fresh_turn_logs_one_line_per_node(session_factory, model, indexed, re
 
     names = node_names(node_logs)
 
-    assert names[:6] == [
-        "check_input", "check_replay", "cut_old", "load_history", "rewrite_question", "plan_search",
+    assert names[:7] == [
+        "check_input", "check_replay", "cut_old", "load_history", "rewrite_question",
+        "split_question", "plan_search",
     ]
-    # any order: they run together
-    assert set(names[6:9]) == {"retrieve_chat", "retrieve_docs", "assess_care"}
-    assert names[9:] == ["review_search", "emit_context", "save_question", "generate", "propose_facts"]
+    # any order: they run together (a plain question is one retrieve_part)
+    assert set(names[7:10]) == {"retrieve_chat", "retrieve_part", "assess_care"}
+    assert names[10] == "merge_parts"
+    assert names[11:] == ["review_search", "emit_context", "save_question", "generate", "propose_facts"]
 
 
 def test_a_replayed_turn_logs_only_the_check_and_the_replay(session_factory, model, indexed, retrieved, node_logs):
@@ -498,7 +502,7 @@ def test_the_request_id_reaches_every_node(session_factory, model, indexed, retr
 
     asyncio.run(scenario())
 
-    assert len(node_logs.lines) == 14
+    assert len(node_logs.lines) == 16
     assert {rid for _, rid in node_logs.lines} == {"req-abc123"}
 
 
@@ -511,7 +515,7 @@ def test_node_logs_have_milliseconds_and_never_the_question_or_the_answer(
 
     asyncio.run(scenario())
 
-    assert len(node_logs.lines) == 14  # a loop over nothing would pass without checking anything
+    assert len(node_logs.lines) == 16  # a loop over nothing would pass without checking anything
 
     for line, _ in node_logs.lines:
         assert " ms=" in line and line.split(" ms=")[1].isdigit()
