@@ -43,6 +43,8 @@ CHAT_TLS_CLIENT_KEY = os.getenv("CHAT_TLS_CLIENT_KEY")
 # A whole answer may take a while; history calls should be quick
 CHAT_TIMEOUT_SECONDS = 120
 HISTORY_TIMEOUT_SECONDS = 10
+# Continuing a chat makes a summary with the model, which takes longer
+CONTINUE_TIMEOUT_SECONDS = 90
 
 
 class ChatServiceError(Exception):
@@ -255,6 +257,8 @@ async def list_conversations(
                 "title": item.title,
                 "created_at": _iso(item.created_at),
                 "updated_at": _iso(item.updated_at),
+                "continued_from": item.continued_from or None,
+                "continued_to": item.continued_to or None,
             }
             for item in response.conversations
         ],
@@ -306,7 +310,28 @@ async def list_messages(
             for message in response.messages
         ],
         "next_cursor": response.next_page_token or None,
+        "continued_from": response.continued_from or None,
+        "continued_to": response.continued_to or None,
     }
+
+
+async def continue_conversation(user_id: str, conversation_id: str) -> dict:
+    """Start a new chat from a summary of this one (or get the one already
+    started). Raises ChatServiceError: NOT_FOUND for a chat that is not the
+    user's, UNAVAILABLE when the summary could not be made."""
+
+    _, history_stub = _stubs()
+
+    try:
+        response = await history_stub.ContinueConversation(
+            chat_pb2.ContinueRequest(user_id=user_id, conversation_id=conversation_id),
+            timeout=CONTINUE_TIMEOUT_SECONDS,
+            metadata=_metadata(),
+        )
+    except grpc.aio.AioRpcError as error:
+        raise ChatServiceError(error.code(), error.details() or "") from error
+
+    return {"conversation_id": response.conversation_id, "title": response.title}
 
 
 async def delete_conversation(user_id: str, conversation_id: str) -> None:

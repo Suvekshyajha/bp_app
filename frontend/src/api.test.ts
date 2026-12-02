@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   NotFoundError,
   UnauthorizedError,
+  continueConversation,
   getConversations,
   getMe,
   getMessages,
@@ -103,5 +104,30 @@ describe("error handling", () => {
     mockFetch(500);
 
     await expect(getConversations()).rejects.toThrow("HTTP 500");
+  });
+});
+describe("continueConversation", () => {
+  it("posts to the continue route and returns the new chat", async () => {
+    const fetchMock = mockFetch(200, { conversation_id: "new-1", title: "abc (2)" });
+
+    await expect(continueConversation("chat/1")).resolves.toEqual({
+      conversation_id: "new-1",
+      title: "abc (2)",
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      API_BASE_URL + "/api/conversations/chat%2F1/continue",
+      expect.objectContaining({ method: "POST", credentials: "include" }),
+    );
+  });
+
+  it("maps 401 and 404 to their errors and anything else to a plain error", async () => {
+    mockFetch(401);
+    await expect(continueConversation("c")).rejects.toBeInstanceOf(UnauthorizedError);
+
+    mockFetch(404);
+    await expect(continueConversation("c")).rejects.toBeInstanceOf(NotFoundError);
+
+    mockFetch(503);
+    await expect(continueConversation("c")).rejects.toThrow("HTTP 503");
   });
 });

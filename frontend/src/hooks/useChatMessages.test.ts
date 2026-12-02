@@ -49,7 +49,7 @@ describe("loading the latest page", () => {
 
     await waitFor(() => expect(result.current.historyStatus).toBe("ready"));
 
-    expect(getMessagesMock).toHaveBeenCalledWith("chat-a");
+    expect(getMessagesMock).toHaveBeenCalledWith("chat-a", undefined, 40);
     expect(result.current.messages).toEqual([
       expect.objectContaining({ id: "m1", role: "user", status: "sent", createdAt: "2026-11-01T12:00:00+00:00" }),
       expect.objectContaining({ id: "m2", role: "assistant", status: undefined }),

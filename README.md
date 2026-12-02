@@ -17,6 +17,8 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Live answers:** the answer is streamed token by token, and you can stop it halfway (the part already written is kept). Up to 3 different chats can answer at the same time.
 
+- **Continue a long chat:** when a chat reaches 40 messages (yours and the assistant's together) a banner offers **Continue in a new chat**. The new chat gets the same title with a number (`abc` becomes `abc (2)`, then `abc (3)`), starts from a summary of the old one, and links back to it. Pressing the button again opens the same new chat. If you forget or delete a message in the old chat, the new chat's summary is cleared at once and rebuilt without it; if the old chat is deleted the summary is dropped. A new chat that only starts with the same words keeps its plain title.
+
 - **Edit, regenerate and retry:** edit a question you already sent, ask for a new answer to it, or press **Retry** if it failed or got no answer. Sending the same message id again returns the saved answer instead of asking the model a second time.
 
 - **Memory across chats:** the app searches the older messages of all your chats by meaning and keywords and gives the relevant ones to the AI, on top of the current chat's recent history. Tell it something in one chat, then ask about it in a new one. Deleting a chat erases its messages, removes them from this search and from the saved sources of other answers. Replies elsewhere that already repeated the information are not changed.
@@ -196,6 +198,7 @@ All routes are under `/api`. Everything except `health`, `signup` and `login` ne
 | `GET /documents` | The user's documents with their status |
 | `GET /documents/{id}` | One document's status |
 | `DELETE /documents/{id}` | Delete the document and its chunks (`204`) |
+| `POST /conversations/{id}/continue` | Start a new chat from a summary of this one (`200 {conversation_id, title}`); asking again returns the same chat; `404` for another user's chat, `503` if the summary could not be made (nothing is created) |
 | `DELETE /conversations/{id}` | Delete a chat for good: messages, saved sources, search entries, its summary and the facts (and pending proposals) taken only from it (`204`) |
 | `PUT /conversations/{id}/messages/{message_id}/forgotten` | Forget a question and its answer, or remember them again (`{"forgotten": true/false}`) |
 | `GET /memories?limit=&cursor=`, `POST /memories/search` | The user's questions from all chats, or those related to a text |

@@ -108,6 +108,7 @@ class TurnState(TypedDict, total=False):
     saved: dict | None  # what repository.get_turn_state found (for the replay check)
     history: list[dict]
     summary: str  # rolling summary of the chat before `history` ("" = none)
+    carried_summary: str  # summary of the chat this one continues ("" = none)
     search_query: str  # the question rephrased, used only to search
     library: list[dict]
     vectors: dict | None

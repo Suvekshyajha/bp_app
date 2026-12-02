@@ -50,6 +50,7 @@ class FakeChatService:
         self.messages = {"items": [], "next_cursor": None}
         self.history_error = None
         self.proposal = None         # facts proposed after the answer (a dict)
+        self.continued = {"conversation_id": "new-chat", "title": "t (2)"}
 
 
 service = FakeChatService()
@@ -113,6 +114,15 @@ async def fake_delete_conversation(user_id, conversation_id):
         raise service.history_error
 
 
+async def fake_continue_conversation(user_id, conversation_id):
+    service.calls.append(("continue_conversation", user_id, conversation_id))
+
+    if service.history_error:
+        raise service.history_error
+
+    return service.continued
+
+
 async def fake_close():
     return None
 
@@ -122,6 +132,7 @@ fake_chat_client.chat = fake_chat
 fake_chat_client.list_conversations = fake_list_conversations
 fake_chat_client.list_messages = fake_list_messages
 fake_chat_client.delete_conversation = fake_delete_conversation
+fake_chat_client.continue_conversation = fake_continue_conversation
 async def fake_erase_document(user_id, document_id):
     return 0
 

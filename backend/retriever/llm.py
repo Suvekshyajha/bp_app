@@ -74,6 +74,9 @@ SYSTEM_PROMPT = (
     "- You may receive a summary of the earlier part of this conversation "
     "inside <conversation_summary> tags. It stands in for messages that no "
     "longer fit. Use it as your memory of that part of the chat.\n"
+    "- You may receive a summary of an earlier chat that this one continues "
+    "inside <carried_summary> tags. Use it as your memory of that chat, and "
+    "carry on from it without announcing that it is a summary.\n"
     "- You may receive short facts about the user inside <user_facts> "
     "tags, remembered from earlier chats. Use them to personalise the "
     "answer when relevant; do not list them back unprompted.\n"
@@ -474,6 +477,7 @@ def build_messages(
     no_document_match: bool = False,
     documents_chosen: bool = False,
     empty_parts: list[str] | None = None,
+    carried_summary: str | None = None,
 ) -> list[dict]:
     """System prompt, then this chat's earlier turns, then the new question.
 
@@ -521,6 +525,14 @@ def build_messages(
             f"<conversation_summary>\n{summary_text}\n</conversation_summary>"
         )
         tag_names.append("<conversation_summary>")
+
+    # The summary of the chat this one continues. It is the first thing left
+    # out when a request is too large (size 0.5 and below)
+    carried_text = clean_for_prompt(carried_summary or "").strip() if size > 0.5 else ""
+
+    if carried_text:
+        blocks.append(f"<carried_summary>\n{carried_text}\n</carried_summary>")
+        tag_names.append("<carried_summary>")
 
     document_text = (
         build_document_block(documents, int(DOC_BUDGET_CHARS * size), empty_parts)
@@ -635,6 +647,7 @@ async def stream_response(
     no_document_match: bool = False,
     documents_chosen: bool = False,
     empty_parts: list[str] | None = None,
+    carried_summary: str | None = None,
 ):
     """Yield the answer piece by piece as the model writes it."""
 
@@ -646,6 +659,7 @@ async def stream_response(
                     query, context, history, documents, available_documents,
                     care_level, size, summary, facts,
                     no_document_match, documents_chosen, empty_parts,
+                    carried_summary,
                 ),
                 temperature=0.3,
                 stream=True,

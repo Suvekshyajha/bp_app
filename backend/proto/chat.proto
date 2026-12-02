@@ -14,6 +14,8 @@ service HistoryService {
     rpc ListConversations (ListConversationsRequest) returns (ListConversationsResponse);
     rpc ListMessages (ListMessagesRequest) returns (ListMessagesResponse);
     rpc DeleteConversation (DeleteConversationRequest) returns (DeleteConversationResponse);
+    // Start a new chat from a summary of a long one; asking again returns the same chat
+    rpc ContinueConversation (ContinueRequest) returns (ContinueReply);
     // Makes the assistant forget (or remember again) a question and its answer
     rpc SetMessageForgotten (SetMessageForgottenRequest) returns (SetMessageForgottenResponse);
     // The user's questions from all chats: what the assistant can remember
@@ -130,6 +132,8 @@ message Conversation {
     string title = 2;
     google.protobuf.Timestamp created_at = 3;
     google.protobuf.Timestamp updated_at = 4;
+    string continued_from = 5;   // the chat this one continues ("" = none)
+    string continued_to = 6;     // the chat that continues this one ("" = none)
 }
 
 message ListConversationsResponse {
@@ -163,6 +167,18 @@ message Attachment {
 message ListMessagesResponse {
     repeated Message messages = 1;
     string next_page_token = 2;
+    string continued_from = 3;
+    string continued_to = 4;
+}
+
+message ContinueRequest {
+    string user_id = 1;
+    string conversation_id = 2;
+}
+
+message ContinueReply {
+    string conversation_id = 1;
+    string title = 2;
 }
 
 message DeleteConversationRequest {

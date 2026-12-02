@@ -66,6 +66,9 @@ export interface Conversation {
   title: string;
   createdAt: string;
   updatedAt: string;
+  // The chat this one continues, and the chat that continues this one
+  continuedFrom?: string | null;
+  continuedTo?: string | null;
   // Created in this browser, but the server has not seen a message for it yet
   isLocal?: boolean;
 }
@@ -81,6 +84,8 @@ export interface ServerConversation {
   title: string | null;
   created_at: string;
   updated_at: string;
+  continued_from?: string | null;
+  continued_to?: string | null;
 }
 
 export interface ServerMessage {

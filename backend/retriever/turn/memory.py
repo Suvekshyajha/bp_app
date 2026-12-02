@@ -11,10 +11,11 @@ from datetime import timezone
 
 import facts_repo
 import repository
+import summary
 from facts_store import delete_fact_points
 from qdrant_store import delete_message_points, store_message
 from retrieval import retrieve_messages
-from turn.jobs import _jobs
+from turn.jobs import _jobs, _spawn
 from turn.shared import MessageNotFound, TurnState, _logged
 
 logger = logging.getLogger("turn")
@@ -106,6 +107,8 @@ async def _cut_from(user_id: str, conversation_id: str, message_id: str) -> None
         delete_fact_points, await asyncio.to_thread(facts_repo.orphaned_by, ids)
     )
     await asyncio.to_thread(repository.delete_messages, conversation_id, ids)
+    # A chat that continues this one carried these messages in its summary
+    _spawn(summary.refresh_carried(conversation_id))
 
 
 async def set_message_forgotten(
@@ -138,6 +141,7 @@ async def set_message_forgotten(
         await asyncio.to_thread(repository.set_forgotten, conversation_id, ids, True)
         # Again: a message still being indexed may have arrived in between
         await asyncio.to_thread(delete_message_points, ids)
+        _spawn(summary.refresh_carried(conversation_id))
         return ids
 
     # Index first: until the flag is cleared these results are filtered out
@@ -158,6 +162,7 @@ async def set_message_forgotten(
             )
 
     await asyncio.to_thread(repository.set_forgotten, conversation_id, ids, False)
+    _spawn(summary.refresh_carried(conversation_id))
 
     return ids
 
@@ -202,8 +207,11 @@ async def node_load_history(state: TurnState) -> dict:
     """What was said earlier in THIS chat (before the new question is saved):
     the summary of its oldest part, and the messages after it."""
 
-    summary, history = await asyncio.to_thread(
+    rolling, history = await asyncio.to_thread(
         repository.load_history_with_summary, state["conversation_id"]
     )
+    carried = await asyncio.to_thread(
+        repository.load_carried_summary, state["conversation_id"]
+    )
 
-    return {"history": history, "summary": summary}
+    return {"history": history, "summary": rolling, "carried_summary": carried}

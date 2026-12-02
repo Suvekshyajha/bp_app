@@ -7,6 +7,7 @@ session. Callers that run inside the event loop call them with
 
 import base64
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -62,6 +63,44 @@ def decode_cursor(cursor: str) -> tuple[datetime, str]:
 
 # ---------- Writing a turn ----------
 
+TITLE_CHARS = 40
+_NUMBERED = re.compile(r"^(.*) \((\d+)\)$", re.DOTALL)
+
+
+def base_title(title: str) -> str:
+    """The title without a trailing " (n)": "A (2)" -> "A"."""
+
+    match = _NUMBERED.match(title)
+    return match.group(1) if match else title
+
+
+def unique_title(db, user_id: str, wanted: str) -> str:
+    """`wanted`, or `wanted (n)` when this user already has that title.
+
+    Used for a chat continued from a full one ("abc" -> "abc (2)" -> "abc (3)").
+    A new chat that merely starts with the same words keeps its plain title.
+
+    Titles are encrypted, so SQL cannot compare them: the user's titles are
+    decrypted here. n is one more than the highest number in use, so a number
+    freed by a deleted chat is not reused. Two first messages arriving at the
+    same moment can get the same number: a title is a label, not a key.
+    """
+
+    highest = 0
+
+    for (title,) in db.query(Conversation.title).filter(Conversation.user_id == user_id):
+        if title == wanted:
+            highest = max(highest, 1)
+            continue
+
+        match = _NUMBERED.match(title or "")
+
+        if match and match.group(1) == wanted:
+            highest = max(highest, int(match.group(2)))
+
+    return wanted if highest == 0 else f"{wanted} ({highest + 1})"
+
+
 def get_or_create_conversation(
     user_id: str,
     conversation_id: str,
@@ -78,7 +117,7 @@ def get_or_create_conversation(
         db.add(Conversation(
             id=conversation_id,
             user_id=user_id,
-            title=" ".join(first_query.split())[:40],
+            title=" ".join(first_query.split())[:TITLE_CHARS],
         ))
 
         try:
@@ -323,6 +362,7 @@ def delete_conversation(user_id: str, conversation_id: str) -> None:
         }
 
         facts_repo.drop_sources(db, list(deleted))
+        _unlink_continuations(db, conversation)
 
         # The relationship cascades: the messages go with the chat
         db.delete(conversation)
@@ -739,6 +779,8 @@ def list_conversations(
                 "title": row.Conversation.title or "",
                 "created_at": row.Conversation.created_at,
                 "updated_at": row.activity,
+                "continued_from": row.Conversation.continued_from or "",
+                "continued_to": row.Conversation.continued_to or "",
             }
             for row in rows
         ]
@@ -849,6 +891,10 @@ def _invalidate_summary(db, conversation_id: str, message_ids: list[str]) -> Non
 
     if conversation is None:
         return
+
+    # The new chat that continues this one may carry these messages in its
+    # summary: clear it now (never stale); summary.refresh_carried rebuilds it
+    _clear_carried(db, conversation)
 
     marker = _summary_marker(db, conversation)
 
@@ -992,3 +1038,197 @@ def save_summary(
         db.commit()
 
     return written == 1
+
+
+# ---------- Continuing a long chat in a new one ----------
+
+def _clear_carried(db, old: Conversation) -> None:
+    """The chat that continues `old` loses its carried summary (version up, so
+    a refresh started earlier cannot save). No-op when `old` was not continued."""
+
+    if not old.continued_to:
+        return
+
+    new = db.get(Conversation, old.continued_to)
+
+    if new is not None:
+        new.carried_summary = None
+        new.carried_version = (new.carried_version or 0) + 1
+
+
+def _unlink_continuations(db, conversation: Conversation) -> None:
+    """Before a chat is deleted: the chat continuing it keeps its messages but
+    loses the summary (made from the deleted text) and the link back; the chat
+    it continued can be continued again."""
+
+    if conversation.continued_to:
+        new = db.get(Conversation, conversation.continued_to)
+
+        if new is not None:
+            new.continued_from = None
+            new.carried_summary = None
+            new.carried_version = (new.carried_version or 0) + 1
+
+    if conversation.continued_from:
+        old = db.get(Conversation, conversation.continued_from)
+
+        if old is not None and old.continued_to == conversation.id:
+            old.continued_to = None
+
+
+def existing_continuation(user_id: str, conversation_id: str) -> tuple[str, str] | None:
+    """(new chat id, its title) if this chat was already continued, else None.
+    Raises ConversationNotFound for a chat that is not this user's."""
+
+    with SessionLocal() as db:
+        conversation = db.get(Conversation, conversation_id)
+
+        if conversation is None or conversation.user_id != user_id:
+            raise ConversationNotFound(conversation_id)
+
+        if not conversation.continued_to:
+            return None
+
+        new = db.get(Conversation, conversation.continued_to)
+
+        if new is None or new.user_id != user_id:
+            return None
+
+        return new.id, new.title or ""
+
+
+def continue_conversation(
+    user_id: str,
+    conversation_id: str,
+    new_id: str,
+    summary: str,
+) -> tuple[str, str]:
+    """Create the chat that continues `conversation_id` and return its
+    (id, title). Asking again returns the same chat. The summary is made
+    BEFORE this call, so no model call holds a database transaction."""
+
+    with SessionLocal() as db:
+        old = db.get(Conversation, conversation_id)
+
+        if old is None or old.user_id != user_id:
+            raise ConversationNotFound(conversation_id)
+
+        existing = existing_continuation_in(db, old, user_id)
+
+        if existing is not None:
+            return existing
+
+        title = unique_title(db, user_id, base_title(old.title or "")[:TITLE_CHARS])
+        db.add(Conversation(
+            id=new_id,
+            user_id=user_id,
+            title=title,
+            continued_from=old.id,
+            carried_summary=summary,
+            carried_version=1,
+        ))
+        db.flush()
+
+        # Only one caller wins: the conditional update sets the link once
+        won = (
+            db.query(Conversation)
+            .filter(Conversation.id == old.id, Conversation.continued_to.is_(None))
+            .update({Conversation.continued_to: new_id}, synchronize_session=False)
+        )
+
+        if won != 1:
+            db.rollback()
+            db.expire_all()
+            winner = existing_continuation_in(db, db.get(Conversation, conversation_id), user_id)
+
+            if winner is None:
+                raise ConversationNotFound(conversation_id)
+
+            return winner
+
+        db.commit()
+
+    return new_id, title
+
+
+def existing_continuation_in(db, old: Conversation, user_id: str) -> tuple[str, str] | None:
+    if not old.continued_to:
+        return None
+
+    new = db.get(Conversation, old.continued_to)
+
+    if new is None or new.user_id != user_id:
+        return None
+
+    return new.id, new.title or ""
+
+
+def continuation_links(user_id: str, conversation_id: str) -> tuple[str, str]:
+    """(continued_from, continued_to) of one of the user's chats, "" for none."""
+
+    with SessionLocal() as db:
+        conversation = db.get(Conversation, conversation_id)
+
+        if conversation is None or conversation.user_id != user_id:
+            return "", ""
+
+        return conversation.continued_from or "", conversation.continued_to or ""
+
+
+def carried_state(conversation_id: str) -> dict | None:
+    """What a refresh of the carried summary needs, for the chat that was
+    continued: the new chat's id, its version and the old chat's remembered
+    messages. None if the chat was not continued or is gone."""
+
+    with SessionLocal() as db:
+        old = db.get(Conversation, conversation_id)
+
+        if old is None or not old.continued_to:
+            return None
+
+        new = db.get(Conversation, old.continued_to)
+
+        if new is None:
+            return None
+
+        return {
+            "new_id": new.id,
+            "has_summary": bool(new.carried_summary),
+            "version": new.carried_version or 0,
+        }
+
+
+def save_carried(new_id: str, expected_version: int, summary: str) -> bool:
+    """Store a refreshed carried summary. Refused (False) when anything
+    changed since the version was read."""
+
+    with SessionLocal() as db:
+        written = (
+            db.query(Conversation)
+            .filter(
+                Conversation.id == new_id,
+                func.coalesce(Conversation.carried_version, 0) == expected_version,
+            )
+            .update(
+                {
+                    Conversation.carried_summary: summary,
+                    Conversation.carried_version: expected_version + 1,
+                },
+                synchronize_session=False,
+            )
+        )
+        db.commit()
+
+    return written == 1
+
+
+def load_carried_summary(conversation_id: str) -> str:
+    """The summary this chat carries from the chat it continues ("" if none)."""
+
+    with SessionLocal() as db:
+        conversation = db.get(Conversation, conversation_id)
+
+        if conversation is None:
+            return ""
+
+        return conversation.carried_summary or ""

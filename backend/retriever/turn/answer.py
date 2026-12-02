@@ -236,6 +236,9 @@ async def node_generate(state: TurnState) -> dict:
     if state.get("summary"):
         extra_args["summary"] = state["summary"]
 
+    if state.get("carried_summary"):
+        extra_args["carried_summary"] = state["carried_summary"]
+
     if state.get("facts"):
         extra_args["facts"] = state["facts"]
 

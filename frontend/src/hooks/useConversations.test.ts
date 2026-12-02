@@ -399,3 +399,54 @@ describe("deleteConversation (hides the chat in this browser)", () => {
     expect(ids(result.current.conversations).slice(1)).toEqual(["s1", "s3"]);
   });
 });
+describe("continued chats", () => {
+  const linked = {
+    items: [
+      { ...chat("new"), continued_from: "old", continued_to: null },
+      { ...chat("old"), continued_from: null, continued_to: "new" },
+    ],
+    next_cursor: null,
+  };
+
+  it("reads the links the server sends", async () => {
+    getConversationsMock.mockResolvedValue(linked);
+
+    const { result } = loaded();
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+
+    const byId = Object.fromEntries(result.current.conversations.map((c) => [c.id, c]));
+    expect(byId.new.continuedFrom).toBe("old");
+    expect(byId.old.continuedTo).toBe("new");
+  });
+
+  it("adds the new chat, links both ways and opens it", async () => {
+    getConversationsMock.mockResolvedValue(page(["old"]));
+
+    const { result } = loaded();
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+
+    act(() =>
+      result.current.addContinuedConversation("old", {
+        conversation_id: "new",
+        title: "Chat old (2)",
+      }),
+    );
+
+    const byId = Object.fromEntries(result.current.conversations.map((c) => [c.id, c]));
+    expect(byId.new).toMatchObject({ title: "Chat old (2)", continuedFrom: "old" });
+    expect(byId.new.isLocal).toBeFalsy();
+    expect(byId.old.continuedTo).toBe("new");
+    expect(result.current.selectedId).toBe("new");
+  });
+
+  it("drops the links when the other chat is deleted", async () => {
+    getConversationsMock.mockResolvedValue(linked);
+
+    const { result } = loaded();
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+
+    act(() => result.current.deleteConversation("old"));
+
+    expect(result.current.conversations.find((c) => c.id === "new")?.continuedFrom).toBeNull();
+  });
+});

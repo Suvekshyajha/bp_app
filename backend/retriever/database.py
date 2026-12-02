@@ -42,6 +42,10 @@ NEW_COLUMNS = [
     ("conversations", "summary", "TEXT"),
     ("conversations", "summary_until", "VARCHAR"),
     ("conversations", "summary_version", "INTEGER"),
+    ("conversations", "continued_from", "VARCHAR"),
+    ("conversations", "continued_to", "VARCHAR"),
+    ("conversations", "carried_summary", "TEXT"),
+    ("conversations", "carried_version", "INTEGER"),
 ]
 
 
