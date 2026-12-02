@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import inspect
 
 import file_store
+import limits
 import repository
 from common.crypto import decrypt_bytes
 from grpc_api import OK
@@ -83,3 +84,66 @@ def test_old_database_gets_the_new_columns(session_factory):
 
     names = {column["name"] for column in inspect(engine).get_columns("documents")}
     assert {"size_bytes", "has_original"} <= names
+
+
+# ---------- getting it back ----------
+
+Code = grpc.StatusCode
+GONE = "The original file is not available."
+
+
+def test_the_owner_gets_the_exact_bytes(api):
+    content = b"line\n" * 600_000  # more than one piece; patched limits not needed
+    content = content[: 1024 * 1024 + 5]
+    document_id = document_id_of(api.upload(content, block=64 * 1024))
+
+    result = api.get_file(document_id)
+
+    assert result.code == OK, result.detail
+    assert result.value == content
+
+
+def test_no_working_copy_is_left(api):
+    document_id = document_id_of(api.upload(CONTENT))
+    before = sorted(limits.UPLOAD_DIR.iterdir())
+
+    api.get_file(document_id)
+
+    assert sorted(limits.UPLOAD_DIR.iterdir()) == before
+
+
+def test_another_user_and_an_unknown_id_find_nothing(api):
+    document_id = document_id_of(api.upload(CONTENT))
+
+    assert api.get_file(document_id, user="user-b").code == Code.NOT_FOUND
+    assert api.get_file("missing").code == Code.NOT_FOUND
+    assert api.get_file(document_id, token="wrong").code == Code.UNAUTHENTICATED
+    assert api.get_file(document_id, user=None).code == Code.PERMISSION_DENIED
+
+
+@pytest.mark.parametrize("damage", ["removed", "unreadable", "never kept"])
+def test_a_lost_original_is_not_found_and_the_document_stays(api, folder, monkeypatch, damage):
+    if damage == "never kept":
+        monkeypatch.setenv("KEEP_ORIGINALS", "false")
+    document_id = document_id_of(api.upload(CONTENT))
+    if damage == "removed":
+        files(folder)[0].unlink()
+    if damage == "unreadable":
+        files(folder)[0].write_bytes(b"not encrypted with our key")
+
+    result = api.get_file(document_id)
+
+    assert (result.code, result.detail) == (Code.NOT_FOUND, GONE)
+    assert api.get(document_id).code == OK
+
+
+def test_the_flags_follow_the_report(api):
+    document_id = document_id_of(api.upload(CONTENT))
+    listed = api.get(document_id).value
+    assert listed.has_original and not listed.scanned
+
+    repository.save_report(document_id, '{"ocr_pages": 1}')
+    assert api.get(document_id).value.scanned
+
+    repository.save_report(document_id, '{"ocr_skipped_pages": 2}')
+    assert api.get(document_id).value.scanned

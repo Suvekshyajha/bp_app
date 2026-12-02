@@ -62,3 +62,11 @@ class Api:
     def delete(self, document_id, user="user-a"):
         request = ingest_pb2.DeleteDocumentRequest(document_id=document_id)
         return self.call("DeleteDocument", request, metadata(user))
+
+    def get_file(self, document_id, user="user-a", token=TOKEN):
+        request = ingest_pb2.GetDocumentRequest(document_id=document_id)
+        try:
+            pieces = self.stub.GetFile(request, metadata=metadata(user, token), timeout=10)
+            return Result(value=b"".join(piece.chunk for piece in pieces))
+        except grpc.RpcError as error:
+            return Result(error.code(), error.details())

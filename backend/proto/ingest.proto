@@ -21,6 +21,8 @@ service DocumentService {
     rpc ListDocuments (ListDocumentsRequest) returns (ListDocumentsResponse);
     rpc GetDocument (GetDocumentRequest) returns (Document);
     rpc DeleteDocument (DeleteDocumentRequest) returns (DeleteDocumentResponse);
+    // The original upload, in pieces. NOT_FOUND also when it was not kept.
+    rpc GetFile (GetDocumentRequest) returns (stream FilePiece);
 }
 
 message UploadInfo {
@@ -62,6 +64,8 @@ message Document {
     optional string created_at = 7;  // ISO 8601, UTC
     optional ChunkingSummary chunking = 8;
     int64 size_bytes = 9;       // of the upload; 0 when unknown
+    bool has_original = 10;     // the original can be downloaded
+    bool scanned = 11;          // some pages were scans
 }
 
 message ListDocumentsRequest {}
@@ -79,3 +83,7 @@ message DeleteDocumentRequest {
 }
 
 message DeleteDocumentResponse {}
+
+message FilePiece {
+    bytes chunk = 1;
+}

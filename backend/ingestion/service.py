@@ -69,6 +69,14 @@ def _chunking_summary(report_json: str | None):
     )
 
 
+def _was_scanned(report_json: str | None) -> bool:
+    try:
+        report = json.loads(report_json or "{}")
+    except ValueError:
+        return False
+    return bool(report.get("ocr_pages") or report.get("ocr_skipped_pages"))
+
+
 def _public(document: dict) -> ingest_pb2.Document:
     created = document["created_at"]
     return ingest_pb2.Document(
@@ -79,6 +87,8 @@ def _public(document: dict) -> ingest_pb2.Document:
         error=document["error"],
         chunk_count=document["chunk_count"],
         size_bytes=document["size_bytes"],
+        has_original=document["has_original"],
+        scanned=_was_scanned(document["report"]),
         created_at=created.isoformat() + "Z" if created else None,
         chunking=_chunking_summary(document["report"]),
     )
@@ -127,6 +137,38 @@ def _call(method):
 
         logger.info("%s -> OK (%d ms)", name, int((time.monotonic() - started) * 1000))
         return response
+
+    return wrapped
+
+
+def _stream_call(method):
+    """_call for a method that answers with a stream of messages."""
+
+    name = method.__name__
+
+    @functools.wraps(method)
+    def wrapped(self, request, context):
+        metadata = dict(context.invocation_metadata() or ())
+        set_request_id(metadata.get("x-request-id"))
+        started = time.monotonic()
+
+        try:
+            user_id = auth.require_user(metadata)
+            yield from method(self, request, user_id)
+
+        except Refused as refusal:
+            logger.warning(
+                "%s refused: %s: %s (%d ms)",
+                name, refusal.code.name, refusal.detail,
+                int((time.monotonic() - started) * 1000),
+            )
+            context.abort(refusal.code, refusal.detail)
+
+        except Exception:
+            logger.exception("%s crashed", name)
+            context.abort(Code.INTERNAL, "Internal error.")
+
+        logger.info("%s -> OK (%d ms)", name, int((time.monotonic() - started) * 1000))
 
     return wrapped
 
@@ -260,6 +302,32 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
         if document is None:
             raise _not_found()
         return _public(document)
+
+    @_stream_call
+    def GetFile(self, request, user_id: str):
+        document = repository.get_document(user_id, request.document_id)
+        if document is None:
+            raise _not_found()
+
+        unavailable = Refused(Code.NOT_FOUND, "The original file is not available.")
+        if not document["has_original"]:
+            raise unavailable
+
+        limits.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        copy = limits.UPLOAD_DIR / f".tmp-{uuid.uuid4().hex}"
+
+        try:
+            try:
+                file_store.fetch(user_id, document["id"], copy)
+            except Exception as error:
+                logger.error("Could not read an original: %s", type(error).__name__)
+                raise unavailable from None
+
+            with open(copy, "rb") as handle:
+                while block := handle.read(1024 * 1024):
+                    yield ingest_pb2.FilePiece(chunk=block)
+        finally:
+            _remove(copy)
 
     @_call
     def DeleteDocument(self, request, user_id: str):

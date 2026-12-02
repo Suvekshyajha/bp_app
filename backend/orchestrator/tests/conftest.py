@@ -165,6 +165,7 @@ class FakeIngestService:
         self.uploads = []      # {"user_id", "filename", "content"} of every upload
         self.upload_result = None   # (status, body); None = a normal 202
         self.documents = []    # what list_documents returns
+        self.file = b"content"  # what get_file returns
         self.document = {"id": "x", "filename": "a.txt", "status": "ready"}
 
 
@@ -212,7 +213,17 @@ async def fake_delete_document(user_id, document_id):
         raise ingest_service.error
 
 
+async def fake_get_file(user_id, document_id):
+    ingest_service.calls.append(("file", user_id, document_id))
+
+    if ingest_service.error:
+        raise ingest_service.error
+
+    return ingest_service.file
+
+
 fake_ingest_client.IngestError = IngestError
+fake_ingest_client.get_file = fake_get_file
 fake_ingest_client.upload = fake_upload
 fake_ingest_client.list_documents = fake_list_documents
 fake_ingest_client.get_document = fake_get_document

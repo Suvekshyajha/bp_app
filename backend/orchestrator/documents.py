@@ -11,6 +11,7 @@ import os
 import re
 import tempfile
 import uuid
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -33,6 +34,13 @@ MULTIPART_OVERHEAD = 1024 * 1024  # headers and boundaries around the file
 MAX_FILENAME_CHARS = 120
 ALLOWED_EXTENSIONS = (".pdf", ".docx", ".txt", ".md")
 READ_BLOCK = 1024 * 1024
+TEXT_TYPE = "text/plain; charset=utf-8"
+CONTENT_TYPES = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".txt": TEXT_TYPE,
+    ".md": TEXT_TYPE,
+}
 
 # What the ingestion service said, passed on as it is. Anything else (a wrong
 # service token, a crash) is OUR problem: it must never look like "you are
@@ -178,6 +186,31 @@ async def get_document(document_id: str, user: User = Depends(get_current_user))
         return await ingest_client.get_document(user.id, document_id)
     except IngestError as error:
         raise to_http_error(error) from None
+
+
+@router.get("/{document_id}/file")
+async def download_document(document_id: str, user: User = Depends(get_current_user)):
+    document_id = checked_document_id(document_id)
+
+    try:
+        document = await ingest_client.get_document(user.id, document_id)
+        content = await ingest_client.get_file(user.id, document_id)
+    except IngestError as error:
+        raise to_http_error(error) from None
+
+    name = document["filename"]
+    kind = CONTENT_TYPES.get(os.path.splitext(name)[1].lower(), "application/octet-stream")
+
+    # Always a download, never rendered by the browser as part of this site
+    return Response(
+        content=content,
+        headers={
+            "Content-Type": kind,
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @router.delete("/{document_id}", status_code=204)
