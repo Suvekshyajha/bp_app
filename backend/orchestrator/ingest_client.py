@@ -178,6 +178,7 @@ def _document(message: ingest_pb2.Document) -> dict:
         "chunk_count": message.chunk_count,
         "created_at": optional(message, "created_at"),
         "chunking": chunking,
+        "size_bytes": message.size_bytes,
     }
 
 

@@ -42,6 +42,10 @@ def _too_large() -> Refused:
     return Refused(Code.OUT_OF_RANGE, f"File is larger than {limits.MAX_UPLOAD_MB} MB.")
 
 
+def _megabytes(size: int) -> str:
+    return f"{size / 1024 / 1024:g}"
+
+
 def _clean_filename(raw: str | None) -> str:
     """No folders and no control characters. (Cut to 120 characters later, after
     the extension has been read.)"""
@@ -74,6 +78,7 @@ def _public(document: dict) -> ingest_pb2.Document:
         stage=document["stage"],  # None leaves an optional field unset
         error=document["error"],
         chunk_count=document["chunk_count"],
+        size_bytes=document["size_bytes"],
         created_at=created.isoformat() + "Z" if created else None,
         chunking=_chunking_summary(document["report"]),
     )
@@ -153,6 +158,13 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
                 for message in requests:
                     block = message.chunk
                     size += len(block)
+                    if size > limits.MAX_TYPE_BYTES[source_type]:
+                        logger.warning("Upload refused: over the limit for %s files.", source_type)
+                        raise Refused(
+                            Code.OUT_OF_RANGE,
+                            f"{source_type.upper()} files can be at most "
+                            f"{_megabytes(limits.MAX_TYPE_BYTES[source_type])} MB.",
+                        )
                     if size > limits.MAX_UPLOAD_BYTES:
                         logger.warning(f"Upload refused: the file is larger than {limits.MAX_UPLOAD_MB} MB.")
                         raise _too_large()
@@ -193,6 +205,15 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
                 raise Refused(
                     Code.FAILED_PRECONDITION,
                     f"You can keep at most {limits.MAX_DOCS_PER_USER} documents. Delete one first.",
+                )
+
+            # A failed document being queued again is already counted
+            if existing is None and repository.user_total_bytes(user_id) + size > limits.MAX_TOTAL_BYTES:
+                logger.warning("Upload refused: the user's space is full.")
+                raise Refused(
+                    Code.OUT_OF_RANGE,
+                    f"Not enough space: you can keep at most {_megabytes(limits.MAX_TOTAL_BYTES)} MB. "
+                    "Delete a document first.",
                 )
 
             # The file goes in place BEFORE the row exists, so the worker never

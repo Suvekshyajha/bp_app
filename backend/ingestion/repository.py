@@ -120,6 +120,13 @@ def count_user_documents(user_id: str) -> int:
         ).scalar_one()
 
 
+def user_total_bytes(user_id: str) -> int:
+    with SessionLocal() as db:
+        return db.execute(
+            select(func.coalesce(func.sum(Document.size_bytes), 0)).where(Document.user_id == user_id)
+        ).scalar_one()
+
+
 def get_document(user_id: str, document_id: str) -> dict | None:
     """One document, or None when it is missing OR belongs to someone else."""
 

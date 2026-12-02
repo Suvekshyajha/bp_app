@@ -5,6 +5,7 @@ import { STATUS_LABELS, describeDocumentError } from "./documentStatus";
 import {
   ACCEPTED_EXTENSIONS,
   MAX_SELECTED_DOCUMENTS,
+  MAX_TOTAL_MB,
   MAX_UPLOAD_MB,
 } from "../services/documentLimits";
 import { CloseIcon, FileIcon, TrashIcon, UploadIcon } from "./Icons";
@@ -36,6 +37,7 @@ export function DocumentPanel({
 }) {
   const pickerRef = useRef<HTMLInputElement>(null);
   const limitReached = selectedIds.length >= MAX_SELECTED_DOCUMENTS;
+  const usedMb = documents.reduce((sum, d) => sum + (d.sizeBytes ?? 0), 0) / 1024 / 1024;
 
   return (
     <section className="doc-panel" aria-label="Your documents">
@@ -90,6 +92,7 @@ export function DocumentPanel({
           <span className="doc-hint">
             {ACCEPTED_EXTENSIONS.join(" ") + " · up to " + MAX_UPLOAD_MB + " MB"}
           </span>
+          <span className="doc-hint">{usedMb.toFixed(1) + " of " + MAX_TOTAL_MB + " MB used"}</span>
         </div>
 
         {error && (

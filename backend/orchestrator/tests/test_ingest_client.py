@@ -96,6 +96,7 @@ async def test_a_document_keeps_the_shape_the_browser_knows(service):
     assert listed == [{
         "id": DOC, "filename": "a.txt", "status": "ready", "stage": None,
         "error": None, "chunk_count": 3, "created_at": None, "chunking": None,
+        "size_bytes": 0,
     }]
 
 

@@ -36,6 +36,13 @@ MAX_UPLOAD_MB = _int_env("MAX_UPLOAD_MB", 10)
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 MAX_DOCS_PER_USER = _int_env("MAX_DOCS_PER_USER", 20)
 
+# Per file, by type (MAX_UPLOAD_MB above still caps every file), and per user
+MAX_TYPE_BYTES = {
+    kind: _int_env(f"MAX_{kind.upper()}_MB", default) * 1024 * 1024
+    for kind, default in (("pdf", 10), ("docx", 5), ("txt", 2), ("md", 2))
+}
+MAX_TOTAL_BYTES = _int_env("MAX_TOTAL_MB", 100) * 1024 * 1024
+
 ALLOWED_EXTENSIONS = (".pdf", ".docx", ".txt", ".md")
 SOURCE_TYPES = ("pdf", "docx", "txt", "md")
 

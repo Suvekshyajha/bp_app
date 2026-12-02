@@ -124,7 +124,8 @@ export function useDocuments(onAuthError?: () => void) {
 
   const upload = useCallback(
     async (file: File) => {
-      const problem = checkFile(file);
+      const used = documents.reduce((sum, d) => sum + (d.sizeBytes ?? 0), 0);
+      const problem = checkFile(file, used);
 
       if (problem) {
         setError(problem);
@@ -140,7 +141,7 @@ export function useDocuments(onAuthError?: () => void) {
 
         // The same file twice gives back the same id: replace, never duplicate
         setDocuments((current) =>
-          newestFirst([created, ...current.filter((d) => d.id !== created.id)]),
+          newestFirst([{ sizeBytes: file.size, ...created }, ...current.filter((d) => d.id !== created.id)]),
         );
       } catch (failure) {
         if (!handleFailure(failure)) {
@@ -154,7 +155,7 @@ export function useDocuments(onAuthError?: () => void) {
         setUploading(false);
       }
     },
-    [handleFailure],
+    [documents, handleFailure],
   );
 
   const remove = useCallback(

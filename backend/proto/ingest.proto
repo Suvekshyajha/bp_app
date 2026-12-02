@@ -61,6 +61,7 @@ message Document {
     int32 chunk_count = 6;
     optional string created_at = 7;  // ISO 8601, UTC
     optional ChunkingSummary chunking = 8;
+    int64 size_bytes = 9;       // of the upload; 0 when unknown
 }
 
 message ListDocumentsRequest {}

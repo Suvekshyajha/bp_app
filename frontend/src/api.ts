@@ -111,6 +111,7 @@ function toDocument(item: ServerDocument): DocumentInfo {
     stage: item.stage ?? undefined,
     error: item.error ?? undefined,
     chunkCount: item.chunk_count ?? undefined,
+    sizeBytes: item.size_bytes ?? undefined,
     skippedPages: item.chunking?.ocr_skipped_pages || undefined,
     createdAt: item.created_at ?? new Date(0).toISOString(),
   };

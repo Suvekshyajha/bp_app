@@ -141,6 +141,7 @@ export interface DocumentInfo {
   // A short safe code such as "no_text" (see components/documentStatus.ts)
   error?: string;
   chunkCount?: number;
+  sizeBytes?: number;
   // Scanned pages of a PDF that were not read (over the OCR limits, or failed)
   skippedPages?: number;
   createdAt: string;
@@ -153,6 +154,7 @@ export interface ServerDocument {
   stage?: string | null;
   error?: string | null;
   chunk_count?: number | null;
+  size_bytes?: number;
   chunking?: { ocr_skipped_pages?: number } | null;
   created_at: string | null;
 }
