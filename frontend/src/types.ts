@@ -142,6 +142,9 @@ export interface DocumentInfo {
   error?: string;
   chunkCount?: number;
   sizeBytes?: number;
+  // The original can be opened; some pages were scans
+  hasOriginal?: boolean;
+  scanned?: boolean;
   // Scanned pages of a PDF that were not read (over the OCR limits, or failed)
   skippedPages?: number;
   createdAt: string;
@@ -155,6 +158,8 @@ export interface ServerDocument {
   error?: string | null;
   chunk_count?: number | null;
   size_bytes?: number;
+  has_original?: boolean;
+  scanned?: boolean;
   chunking?: { ocr_skipped_pages?: number } | null;
   created_at: string | null;
 }

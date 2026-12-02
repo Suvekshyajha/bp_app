@@ -112,6 +112,8 @@ function toDocument(item: ServerDocument): DocumentInfo {
     error: item.error ?? undefined,
     chunkCount: item.chunk_count ?? undefined,
     sizeBytes: item.size_bytes ?? undefined,
+    hasOriginal: item.has_original || undefined,
+    scanned: item.scanned || undefined,
     skippedPages: item.chunking?.ocr_skipped_pages || undefined,
     createdAt: item.created_at ?? new Date(0).toISOString(),
   };
@@ -155,6 +157,20 @@ export async function uploadDocument(file: File): Promise<DocumentInfo> {
   if (!response.ok) throw await documentError(response);
 
   return toDocument((await response.json()) as ServerDocument);
+}
+
+export async function fetchOriginal(id: string): Promise<Blob> {
+  const response = await fetch(
+    API_BASE_URL + "/api/documents/" + encodeURIComponent(id) + "/file",
+    { credentials: "include" },
+  );
+
+  if (response.status === 404) {
+    throw new Error("The original file is not available.");
+  }
+  if (!response.ok) throw await documentError(response);
+
+  return response.blob();
 }
 
 export async function deleteDocument(id: string): Promise<void> {
