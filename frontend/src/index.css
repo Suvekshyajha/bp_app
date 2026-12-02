@@ -872,3 +872,4 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .library-list .doc-info { flex: 1; min-width: 0; }
 .library-open { padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; cursor: pointer; }
 .library-open:hover { border-color: var(--accent); }
+.library-link:disabled { opacity: 0.55; cursor: default; background: transparent; font-family: inherit; }

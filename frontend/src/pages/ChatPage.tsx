@@ -854,6 +854,7 @@ export function ChatPage({
           selectedId={selectedId}
           displayName={identity.displayName}
           locked={false}
+          answering={sendingIds.size > 0}
           status={listStatus}
           hasMore={hasMore}
           loadingMore={loadingMore}
