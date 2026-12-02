@@ -17,6 +17,7 @@ import multiprocessing
 import os
 import re
 import zipfile
+from xml.etree import ElementTree
 
 import limits
 from doc_model import Block, ParsedDocument, assign_section_paths
@@ -253,12 +254,30 @@ def _docx_heading_level(style_name: str) -> int | None:
     return None
 
 
+def _check_docx_elements(path: str) -> None:
+    """Count the XML elements of the document without building a tree, and
+    refuse a file with too many: the tree python-docx builds is what uses the
+    memory, and a tiny file can hold millions of elements."""
+
+    count = 0
+
+    with zipfile.ZipFile(path) as archive, archive.open("word/document.xml") as stream:
+        for _event, element in ElementTree.iterparse(stream, events=("end",)):
+            count += 1
+            element.clear()  # keeps the memory flat while counting
+
+            if count > limits.MAX_DOCX_ELEMENTS:
+                raise ParseError(limits.ERR_TOO_LARGE)
+
+
 def _parse_docx(path: str) -> tuple[list[Block], int | None]:
     # Zip-bomb guard: check the unpacked size BEFORE python-docx reads it
     with zipfile.ZipFile(path) as archive:
         unpacked = sum(info.file_size for info in archive.infolist())
     if unpacked > limits.MAX_DOCX_UNCOMPRESSED_BYTES:
         raise ParseError(limits.ERR_TOO_LARGE)
+
+    _check_docx_elements(path)
 
     from docx import Document as DocxDocument
     from docx.table import Table
@@ -451,11 +470,33 @@ def parse_file(path: str, source_type: str) -> ParsedDocument:
     return ParsedDocument(blocks=blocks, source_type=source_type, page_count=page_count)
 
 
+def _limit_memory() -> None:
+    """Cap the child's memory so a hostile file cannot take the whole machine.
+    Linux only: Windows has no `resource` module, so there the element count
+    and the size guards are the protection."""
+
+    try:
+        import resource
+    except ImportError:
+        return
+
+    size = limits.PARSE_MEMORY_LIMIT_MB * 1024 * 1024
+
+    try:
+        resource.setrlimit(resource.RLIMIT_AS, (size, size))
+    except (ValueError, OSError):
+        pass
+
+
 def _child_main(connection, path: str, source_type: str) -> None:
+    _limit_memory()
+
     try:
         connection.send(("ok", parse_file(path, source_type)))
     except ParseError as error:
         connection.send(("error", error.code))
+    except MemoryError:
+        connection.send(("error", limits.ERR_TOO_LARGE))
     except BaseException:
         connection.send(("error", limits.ERR_UNSUPPORTED))
     finally:

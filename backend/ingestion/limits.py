@@ -43,6 +43,13 @@ SOURCE_TYPES = ("pdf", "docx", "txt", "md")
 
 MAX_PDF_PAGES = 300
 MAX_DOCX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024  # zip-bomb guard
+# Memory follows the number of XML elements, not the bytes: 6 million empty
+# paragraphs (a 138 KB file) took over 1 GB. Measured genuine documents: a
+# 400-page report has about 240,000 elements, and a text-heavy one at the
+# MAX_TEXT_CHARS limit with tiny runs about 420,000.
+MAX_DOCX_ELEMENTS = _int_env("MAX_DOCX_ELEMENTS", 1_500_000)
+# The child process may not use more than this much address space (Linux only)
+PARSE_MEMORY_LIMIT_MB = _int_env("PARSE_MEMORY_LIMIT_MB", 1024)
 MAX_TEXT_CHARS = 2_000_000
 PARSE_TIMEOUT_SECONDS = 60
 

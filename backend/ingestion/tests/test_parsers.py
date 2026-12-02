@@ -236,6 +236,75 @@ def test_docx_zip_bomb_is_rejected(tmp_path, monkeypatch):
     assert error.value.code == limits.ERR_TOO_LARGE
 
 
+def _docx_with_extra_xml(tmp_path, extra: str) -> str:
+    """A real DOCX whose document.xml also holds `extra` (many tiny elements)."""
+
+    source = make_docx(tmp_path, lambda d: d.add_paragraph("hello"))
+    target = tmp_path / "padded.docx"
+
+    with zipfile.ZipFile(source) as original, zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as padded:
+        for name in original.namelist():
+            data = original.read(name)
+            if name == "word/document.xml":
+                text = data.decode("utf-8")
+                at = text.index("<w:body>") + len("<w:body>")
+                data = (text[:at] + extra + text[at:]).encode("utf-8")
+            padded.writestr(name, data)
+
+    return str(target)
+
+
+def test_docx_with_millions_of_tiny_elements_is_rejected(tmp_path, monkeypatch):
+    # F-02: a small file that becomes a huge XML tree
+    path = _docx_with_extra_xml(tmp_path, "<w:p/>" * 5000)
+    monkeypatch.setattr(limits, "MAX_DOCX_ELEMENTS", 1000)
+
+    with pytest.raises(ParseError) as error:
+        parsers.parse_file(path, "docx")
+
+    assert error.value.code == limits.ERR_TOO_LARGE
+
+
+def test_a_large_genuine_docx_is_still_accepted(tmp_path):
+    def build(document):
+        for number in range(300):
+            document.add_heading(f"Section {number}", 1)
+            paragraph = document.add_paragraph()
+            for part in range(12):
+                paragraph.add_run(f"Sentence {part} of section {number}. ").bold = part % 3 == 0
+            table = document.add_table(rows=4, cols=4)
+            for row in table.rows:
+                for cell in row.cells:
+                    cell.text = "cell"
+
+    parsed = parsers.parse_file(make_docx(tmp_path, build), "docx")
+
+    assert len(parsed.blocks) > 300
+    # Far below the limit, so a genuine document of this kind is never near it
+    assert limits.MAX_DOCX_ELEMENTS >= 1_000_000
+
+
+def test_a_memory_error_in_the_child_is_reported_as_too_large(monkeypatch):
+    sent = []
+
+    class FakeConnection:
+        def send(self, message):
+            sent.append(message)
+
+        def close(self):
+            pass
+
+    def run_out(path, source_type):
+        raise MemoryError
+
+    monkeypatch.setattr(parsers, "parse_file", run_out)
+    monkeypatch.setattr(parsers, "_limit_memory", lambda: None)
+
+    parsers._child_main(FakeConnection(), "x", "docx")
+
+    assert sent == [("error", limits.ERR_TOO_LARGE)]
+
+
 def test_a_zip_that_is_not_a_docx_is_rejected(tmp_path):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
