@@ -16,6 +16,7 @@ Any library error is turned into a short safe code, never a stack trace.
 import multiprocessing
 import os
 import re
+import time
 import zipfile
 from xml.etree import ElementTree
 
@@ -410,6 +411,82 @@ def _pdf_segment_blocks(lines: list[str], page: int) -> list[Block]:
     return blocks
 
 
+def _clean_cell(cell) -> str:
+    return " ".join(str(cell or "").split())
+
+
+def _pdf_tables(plumber_page) -> list[tuple[float, float, str]]:
+    """The tables of one page, top to bottom, as (top, bottom, text): rows
+    joined by newline and cells by " | ", header first. pdfplumber finds them
+    from the ruling lines. A one-row or one-column "table" is not a table."""
+
+    found = []
+
+    for table in plumber_page.find_tables():
+        rows = [[_clean_cell(cell) for cell in row] for row in table.extract()]
+        rows = [row for row in rows if any(row)]
+
+        if len(rows) < 2 or max(len(row) for row in rows) < 2:
+            continue
+
+        _, top, _, bottom = table.bbox
+        found.append((top, bottom, "\n".join(" | ".join(row) for row in rows)))
+
+    return sorted(found)
+
+
+def _pdf_page_with_tables(plumber_page, tables, number: int) -> tuple[list[Block], int]:
+    """Blocks of a page that has tables: the text between the tables goes
+    through the usual paragraph logic, each table is a table block, all in the
+    order they are on the page. Returns the blocks and the characters read."""
+
+    blocks: list[Block] = []
+    characters = 0
+    cursor = 0.0
+    height = float(plumber_page.height)
+    width = float(plumber_page.width)
+
+    def text_between(top: float, bottom: float) -> None:
+        nonlocal characters
+
+        top, bottom = max(top, 0.0), min(bottom, height)
+
+        if bottom - top < 1:
+            return
+
+        text = plumber_page.within_bbox((0, top, width, bottom)).extract_text() or ""
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        characters += len(text)
+
+        for segment in _split_segments(text.split("\n")):
+            blocks.extend(_pdf_segment_blocks(segment, number))
+
+    for top, bottom, text in tables:
+        text_between(cursor, top)
+        characters += len(text)
+        blocks.append(Block("table", text, page=number))
+        cursor = max(cursor, bottom)
+
+    text_between(cursor, height)
+    return blocks, characters
+
+
+def _pdf_page_by_text(page, number: int, blocks: list[Block], total_chars: int) -> int:
+    """The page read as plain text, tables guessed from the spacing. Adds its
+    blocks to `blocks` and returns the new character total."""
+
+    text = (page.extract_text() or "").replace("\r\n", "\n").replace("\r", "\n")
+
+    total_chars += len(text)
+    if total_chars > limits.MAX_TEXT_CHARS:
+        raise ParseError(limits.ERR_TOO_LARGE)
+
+    for segment in _split_segments(text.split("\n")):
+        blocks.extend(_pdf_segment_blocks(segment, number))
+
+    return total_chars
+
+
 def _parse_pdf(path: str) -> tuple[list[Block], int | None]:
     from pypdf import PdfReader
 
@@ -424,15 +501,48 @@ def _parse_pdf(path: str) -> tuple[list[Block], int | None]:
     blocks: list[Block] = []
     total_chars = 0
 
-    for number, page in enumerate(reader.pages, start=1):
-        text = (page.extract_text() or "").replace("\r\n", "\n").replace("\r", "\n")
+    # Tables come from pdfplumber, within a time budget. Any failure, or a
+    # page past the budget, reads the page the old way (whitespace heuristic).
+    plumber = None
+    started = time.monotonic()
 
-        total_chars += len(text)
-        if total_chars > limits.MAX_TEXT_CHARS:
-            raise ParseError(limits.ERR_TOO_LARGE)
+    try:
+        if limits.PDF_TABLE_SECONDS > 0:
+            import pdfplumber
 
-        for segment in _split_segments(text.split("\n")):
-            blocks.extend(_pdf_segment_blocks(segment, number))
+            plumber = pdfplumber.open(path)
+    except Exception:
+        plumber = None
+
+    try:
+        for number, page in enumerate(reader.pages, start=1):
+            if plumber is not None and time.monotonic() - started < limits.PDF_TABLE_SECONDS:
+                try:
+                    plumber_page = plumber.pages[number - 1]
+                    tables = _pdf_tables(plumber_page)
+
+                    if tables:
+                        page_blocks, characters = _pdf_page_with_tables(plumber_page, tables, number)
+                        total_chars += characters
+
+                        if total_chars > limits.MAX_TEXT_CHARS:
+                            raise ParseError(limits.ERR_TOO_LARGE)
+
+                        blocks.extend(page_blocks)
+                        plumber_page.flush_cache()
+                        continue
+
+                    plumber_page.flush_cache()
+                except ParseError:
+                    raise
+                except Exception:
+                    # Not this file's tables: the rest is read the old way
+                    plumber = None
+
+            total_chars = _pdf_page_by_text(page, number, blocks, total_chars)
+    finally:
+        if plumber is not None:
+            plumber.close()
 
     return blocks, page_count
 

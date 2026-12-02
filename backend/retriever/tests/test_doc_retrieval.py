@@ -551,3 +551,16 @@ def list_documents(user_id: str, limit: int = MAX_LISTED_DOCUMENTS) -> list[dict
     documents.sort(key=lambda document: document["filename"].lower())
 
     return documents
+
+# ---------- chunk types ----------
+
+def test_missing_chunk_type_is_text():
+    from types import SimpleNamespace
+
+    import doc_retrieval
+
+    old = SimpleNamespace(id="p1", payload={"document_id": "d1", "chunk_index": 0})
+    table = SimpleNamespace(id="p2", payload={"document_id": "d1", "chunk_index": 1, "chunk_type": "table"})
+
+    assert doc_retrieval._result_item(old, 0.9)["payload"]["chunk_type"] == "text"
+    assert doc_retrieval._result_item(table, 0.9)["payload"]["chunk_type"] == "table"

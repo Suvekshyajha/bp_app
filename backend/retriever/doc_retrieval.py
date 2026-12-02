@@ -206,6 +206,8 @@ def _result_item(point, similarity: float) -> dict:
             "chunk_index": payload.get("chunk_index", 0),
             "section_title": _plain(payload.get("section_title")),
             "page": payload.get("page"),
+            # A chunk saved before types existed is plain text
+            "chunk_type": payload.get("chunk_type") or "text",
             "content": _plain(payload.get("content")),
             "timestamp": payload.get("created_at"),
         },

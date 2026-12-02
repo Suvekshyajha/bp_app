@@ -151,6 +151,10 @@ def _result_for_frontend(message) -> dict:
         if message.page:
             payload["page"] = message.page
 
+        # Only the special kinds: plain text keeps the shape it always had
+        if message.chunk_type and message.chunk_type != "text":
+            payload["chunk_type"] = message.chunk_type
+
     return {
         "id": message.id,
         "score": message.similarity,

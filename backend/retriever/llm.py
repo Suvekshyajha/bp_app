@@ -42,6 +42,10 @@ PROMPT_BUDGET_CHARS = int(os.getenv("PROMPT_BUDGET_CHARS", "24000"))
 # PROMPT_BUDGET_CHARS after the excerpts.
 DOC_BUDGET_CHARS = int(os.getenv("DOC_BUDGET_CHARS", "12000"))
 
+# How an excerpt that is not plain text is named in its line. A fixed table, so a
+# stored value can never put its own words in the prompt.
+CHUNK_TYPE_LABELS = {"table": "table", "ocr": "scanned page", "image_caption": "figure caption"}
+
 # Past messages (found by search, from any chat) are cut to this many
 # characters each, and the whole block to PAST_BUDGET_CHARS.
 MAX_PAST_MESSAGE_CHARS = int(os.getenv("MAX_PAST_MESSAGE_CHARS", "600"))
@@ -388,7 +392,9 @@ def build_document_block(
             continue
 
         tag = f" (answers: {label})" if label else ""
-        line = f"[C{number}] [{filename}, part {part}]{tag} {content}"
+        kind = CHUNK_TYPE_LABELS.get(str(payload.get("chunk_type") or ""))
+        place = f"{filename}, part {part}" + (f", {kind}" if kind else "")
+        line = f"[C{number}] [{place}]{tag} {content}"
 
         if share is not None:
             line = line[:share]

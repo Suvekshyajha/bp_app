@@ -74,3 +74,24 @@ describe("ContextPanel", () => {
     expect(html).toContain("You");
   });
 });
+
+describe("ContextPanel chunk types", () => {
+  const doc = (chunk_type?: string): RetrievedMessage[] => [
+    {
+      id: "d1:0",
+      payload: { document_id: "d1", filename: "r.pdf", chunk_index: 0, content: "x", chunk_type },
+    },
+  ];
+
+  it("labels a table, a scan and a figure, and nothing for plain text", () => {
+    expect(render(doc("table"))).toContain("table");
+    expect(render(doc("ocr"))).toContain("scanned page");
+    expect(render(doc("image_caption"))).toContain("figure caption");
+    expect(render(doc("text"))).not.toContain("table");
+    expect(render(doc())).not.toContain("scanned page");
+  });
+
+  it("never prints an unknown type", () => {
+    expect(render(doc("<script>"))).not.toContain("script");
+  });
+});

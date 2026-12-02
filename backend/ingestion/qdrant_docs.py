@@ -114,6 +114,7 @@ def upsert_chunks(
                     "filename": encrypted_filename,
                     "section_title": encrypt(chunk.section_title) if chunk.section_title else None,
                     "page": chunk.page,
+                    "chunk_type": chunk.chunk_type,
                     "content": encrypt(chunk.text),
                     "strategy": strategy,
                     "status": "processing",

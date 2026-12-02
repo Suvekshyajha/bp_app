@@ -5,11 +5,11 @@ from dataclasses import dataclass
 
 from analysis_schema import DEFAULT_PARAMS, Analysis
 from chunking import strategies
-from chunking.hybrid import hybrid as hybrid_chunker
+from chunking.hybrid import _table_chunks, hybrid as hybrid_chunker
 from chunking.semantic import semantic as semantic_chunker
-from chunking.strategies import ChunkingFallback
+from chunking.strategies import ChunkingFallback, Meter
 from chunking.validate import ChunkingError, ChunkingFailed, TooManyChunks, find_problem
-from doc_model import Chunk, ParsedDocument
+from doc_model import Block, Chunk, ParsedDocument
 
 STRATEGIES = {
     "single_chunk": strategies.single_chunk,
@@ -28,6 +28,50 @@ STRATEGIES = {
 class ChunkResult:
     chunks: list[Chunk]
     report: dict
+
+
+def block_kind(block: Block) -> str:
+    return "table" if block.type == "table" else block.kind
+
+
+def set_chunk_types(chunks: list[Chunk], blocks: list[Block]) -> None:
+    """Say what each chunk holds. A chunk made only of one kind is that kind;
+    anything mixed is plain text."""
+
+    for chunk in chunks:
+        kinds = {block_kind(blocks[index]) for index, _, _ in chunk.spans}
+        chunk.chunk_type = kinds.pop() if len(kinds) == 1 else "text"
+
+
+def _run_chunker(chunker, blocks: list[Block], params: dict) -> list[Chunk]:
+    """Run a chunker so that a table is never merged with the prose around it.
+
+    The hybrid chunker already does this. For every other one, the runs of
+    blocks between tables go to the chosen chunker and each table becomes its
+    own chunk(s), the header row repeated when it must be split.
+    """
+
+    if chunker is hybrid_chunker or not any(b.type == "table" for b in blocks):
+        return chunker(blocks, params)
+
+    meter = Meter()
+    chunks: list[Chunk] = []
+    run: list[int] = []
+
+    def flush() -> None:
+        if run:
+            chunks.extend(chunker(blocks, params, list(run)))
+            run.clear()
+
+    for index, block in enumerate(blocks):
+        if block.type == "table":
+            flush()
+            chunks.extend(_table_chunks(block, index, params["table_chunk_size"], meter))
+        else:
+            run.append(index)
+
+    flush()
+    return chunks
 
 
 def _add_reason(existing: str, new: str) -> str:
@@ -54,14 +98,15 @@ def run_chunking(parsed: ParsedDocument, analysis: Analysis) -> ChunkResult:
         used, params = "recursive", dict(DEFAULT_PARAMS)
     else:
         try:
-            chunks = chunker(blocks, params)
+            chunks = _run_chunker(chunker, blocks, params)
         except ChunkingFallback as error:
             reason = _add_reason(reason, error.reason)
             used, params, chunks = "recursive", dict(DEFAULT_PARAMS), None
 
     if chunks is None:
-        chunks = strategies.recursive(blocks, params)
+        chunks = _run_chunker(strategies.recursive, blocks, params)
 
+    set_chunk_types(chunks, blocks)
     problem = find_problem(chunks, blocks, params)
 
     if problem:
@@ -71,7 +116,8 @@ def run_chunking(parsed: ParsedDocument, analysis: Analysis) -> ChunkResult:
 
         reason = _add_reason(reason, f"invalid_chunks:{problem}")
         used, params = "recursive", dict(DEFAULT_PARAMS)
-        chunks = strategies.recursive(blocks, params)
+        chunks = _run_chunker(strategies.recursive, blocks, params)
+        set_chunk_types(chunks, blocks)
 
         if find_problem(chunks, blocks, params):
             raise ChunkingFailed()

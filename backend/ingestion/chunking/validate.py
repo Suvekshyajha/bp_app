@@ -74,6 +74,10 @@ def find_problem(chunks: list[Chunk], blocks: list[Block], params: dict) -> str 
     # The last chunk of a section may be small, so it is not counted
     small = 0
     for position, chunk in enumerate(chunks):
+        # A table is kept whole on purpose, however small
+        if chunk.chunk_type == "table":
+            continue
+
         is_last_of_section = (
             position == len(chunks) - 1
             or chunks[position + 1].section_title != chunk.section_title

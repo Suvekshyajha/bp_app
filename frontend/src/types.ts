@@ -15,6 +15,7 @@ export interface RetrievedPayload {
   chunk_index?: number;
   section_title?: string;
   page?: number;
+  chunk_type?: string; // text | table | ocr | image_caption
 }
 
 export interface RetrievedMessage {

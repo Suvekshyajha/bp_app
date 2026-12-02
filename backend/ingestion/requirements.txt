@@ -16,4 +16,6 @@ boto3==1.44.16
 python-dotenv
 pypdf
 python-docx
+# Real tables in PDFs (parsers.py)
+pdfplumber==0.11.11
 groq

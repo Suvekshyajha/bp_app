@@ -84,6 +84,7 @@ message RetrievedMessage {
     int32 chunk_index = 8;
     string section_title = 9;
     int32 page = 10;
+    string chunk_type = 11;   // text | table | ocr | image_caption ("" = not a document chunk)
 }
 
 message Token {

@@ -16,7 +16,7 @@ logger = logging.getLogger("turn")
 
 # What is kept (and sent to the client) for a document excerpt, next to the
 # usual id / score / role / content / timestamp.
-DOC_FIELDS = ("document_id", "filename", "chunk_index", "section_title", "page")
+DOC_FIELDS = ("document_id", "filename", "chunk_index", "section_title", "page", "chunk_type")
 
 
 class DocumentNotFound(Exception):

@@ -51,6 +51,9 @@ MAX_DOCX_ELEMENTS = _int_env("MAX_DOCX_ELEMENTS", 1_500_000)
 # The child process may not use more than this much address space (Linux only)
 PARSE_MEMORY_LIMIT_MB = _int_env("PARSE_MEMORY_LIMIT_MB", 1024)
 MAX_TEXT_CHARS = 2_000_000
+# Finding the tables of a PDF is slow (pdfplumber). Pages past this many
+# seconds use the older, quicker whitespace heuristic instead.
+PDF_TABLE_SECONDS = _int_env("PDF_TABLE_SECONDS", 20)
 PARSE_TIMEOUT_SECONDS = 60
 
 # ---------- Chunking ----------

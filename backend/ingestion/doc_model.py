@@ -17,6 +17,9 @@ class Block:
     page: int | None = None  # 1-based, PDF only
     level: int | None = None  # heading level 1..6
     section_path: list[str] = field(default_factory=list)  # filled after parsing
+    # What the text came from: text | ocr | image_caption. A table is a table
+    # by its `type`; chunk_type (below) is made from both.
+    kind: str = "text"
 
 
 @dataclass
@@ -34,6 +37,7 @@ class Chunk:
     section_title: str | None  # " > ".join(last two path items), at most 120 chars
     page: int | None  # first page the chunk touches
     spans: list[tuple[int, int, int]]  # (block_index, start_char, end_char)
+    chunk_type: str = "text"  # text | table | ocr | image_caption (see chunking.set_chunk_types)
 
 
 def assign_section_paths(blocks: list[Block]) -> None:

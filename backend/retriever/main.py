@@ -123,6 +123,7 @@ def to_retrieved_message(item: dict) -> chat_pb2.RetrievedMessage:
         chunk_index=payload.get("chunk_index") or 0,
         section_title=payload.get("section_title") or "",
         page=payload.get("page") or 0,
+        chunk_type=payload.get("chunk_type") or "",
     )
 
 
