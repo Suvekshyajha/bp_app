@@ -210,7 +210,7 @@ async def _ask_extractor(question: str, previous_answer: str, existing: list[dic
         **extra,
     )
 
-    usage.record("facts", model, getattr(response, "usage", None))
+    usage.record("facts", getattr(response, "model", None) or model, getattr(response, "usage", None))
     return response.choices[0].message.content or ""
 
 

@@ -592,6 +592,8 @@ Limits of the free plans:
 
 **Token use.** Every model call logs one line with its step (`answer`, `rewrite`, `care`, `planner`, `facts`, `chat_summary`, `document_summary`, `analysis`, `caption`), model, token counts and the running totals of that process, for example `tokens step=rewrite model=openai/gpt-oss-120b prompt=412 completion=18 calls=3 total_prompt=1204 total_completion=61`. Counts only, never text. Totals start again at every restart. Embedding and rerank calls are not counted, and neither is a stopped answer.
 
+**When a limit runs out.** With `GROQ_FALLBACK_API_KEY` or `GROQ_FALLBACK_MODELS` in `backend/retriever/.env`, a chat call that gets HTTP 429 is tried with the backup key and the same model, then with each backup model. The limited key and model rest for the time Groq asks. A stream never switches once text has appeared. Keys of one Groq organization share its limits, so the second key helps only if it has its own quota. Embeddings, document analysis and picture captions have no backup.
+
 **Citation check.** A label such as `[C7]` that points at no excerpt is removed from the answer before it is saved. Whether every claim has a citation is not checked.
 
 The orchestrator and the retriever write every line as `time LEVEL [service] [request-id] logger: message`.

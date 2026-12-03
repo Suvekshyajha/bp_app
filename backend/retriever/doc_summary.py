@@ -196,7 +196,7 @@ async def _ask(filename: str, span: str, text: str, words: int) -> str:
             await asyncio.sleep(min(wait, 60.0))
             continue
 
-        usage.record("document_summary", model, getattr(response, "usage", None))
+        usage.record("document_summary", getattr(response, "model", None) or model, getattr(response, "usage", None))
         summary = " ".join((response.choices[0].message.content or "").split())
 
         if not summary:

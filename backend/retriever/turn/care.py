@@ -114,7 +114,7 @@ async def _ask_care_level(query: str, history: list[dict]) -> str:
         **extra,
     )
 
-    usage.record("care", model, getattr(response, "usage", None))
+    usage.record("care", getattr(response, "model", None) or model, getattr(response, "usage", None))
     return response.choices[0].message.content or ""
 
 

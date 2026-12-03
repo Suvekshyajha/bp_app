@@ -85,7 +85,7 @@ async def _ask_planner(query: str, names: list[str]) -> str:
         **extra,
     )
 
-    usage.record("planner", model, getattr(response, "usage", None))
+    usage.record("planner", getattr(response, "model", None) or model, getattr(response, "usage", None))
     return response.choices[0].message.content or ""
 
 

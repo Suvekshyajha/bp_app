@@ -153,7 +153,7 @@ async def _ask_summarizer(previous: str, folded: list[dict]) -> str:
         **extra,
     )
 
-    usage.record("chat_summary", model, getattr(response, "usage", None))
+    usage.record("chat_summary", getattr(response, "model", None) or model, getattr(response, "usage", None))
     return response.choices[0].message.content or ""
 
 

@@ -90,7 +90,7 @@ async def _ask_rewriter(query: str, history: list[dict]) -> str:
         **extra,
     )
 
-    usage.record("rewrite", model, getattr(response, "usage", None))
+    usage.record("rewrite", getattr(response, "model", None) or model, getattr(response, "usage", None))
     return response.choices[0].message.content or ""
 
 
