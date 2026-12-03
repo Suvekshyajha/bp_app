@@ -23,6 +23,7 @@ from xml.etree import ElementTree
 
 import captions
 import limits
+import table_layout
 from doc_model import Block, ParsedDocument, assign_section_paths
 from pdf_media import PdfMedia
 from pictures import Collector
@@ -161,8 +162,8 @@ _MD_TABLE_SEPARATOR = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?
 
 
 def _md_row(line: str) -> str:
-    cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-    return " | ".join(cells)
+    line = line.strip().replace("\\|", "¦")  # an escaped pipe is part of its cell
+    return " | ".join(cell.strip() for cell in line.strip("|").split("|"))
 
 
 def _parse_md(path: str) -> tuple[list[Block], int | None]:
@@ -379,7 +380,7 @@ def _parse_docx(path: str, parsed: ParsedDocument) -> tuple[list[Block], int | N
                     if cell._tc is previous:  # a merged cell shows up twice
                         continue
                     previous = cell._tc
-                    cells.append(cell.text.strip().replace("\n", " "))
+                    cells.append(table_layout.clean_cell(cell.text))
                 if any(cells):
                     rows.append(" | ".join(cells))
             if rows:
@@ -451,9 +452,13 @@ def _pdf_segment_blocks(lines: list[str], page: int) -> list[Block]:
 
     def flush_table() -> None:
         # A table needs 3 or more lines in a row, otherwise it is plain text
-        if len(table_lines) >= 3:
+        cells = [
+            [table_layout.clean_cell(cell) for cell in _TABLE_GAP.split(row.strip())]
+            for row in table_lines
+        ]
+        if len(table_lines) >= 3 and table_layout.looks_like_table(cells):
             flush_text()
-            rows = [" | ".join(_TABLE_GAP.split(row.strip())) for row in table_lines]
+            rows = [" | ".join(row) for row in cells]
             blocks.append(Block("table", "\n".join(rows), page=page))
         else:
             text_lines.extend(table_lines)
@@ -471,10 +476,6 @@ def _pdf_segment_blocks(lines: list[str], page: int) -> list[Block]:
     return blocks
 
 
-def _clean_cell(cell) -> str:
-    return " ".join(str(cell or "").split())
-
-
 def _pdf_tables(plumber_page) -> list[tuple[float, float, float, float, str]]:
     """The tables of one page, top to bottom, as (top, bottom, left, right,
     text): rows joined by newline and cells by " | ", header first. pdfplumber finds them
@@ -483,7 +484,7 @@ def _pdf_tables(plumber_page) -> list[tuple[float, float, float, float, str]]:
     found = []
 
     for table in plumber_page.find_tables():
-        rows = [[_clean_cell(cell) for cell in row] for row in table.extract()]
+        rows = [[table_layout.clean_cell(cell) for cell in row] for row in table.extract()]
         rows = [row for row in rows if any(row)]
 
         if len(rows) < 2 or max(len(row) for row in rows) < 2:
@@ -491,6 +492,18 @@ def _pdf_tables(plumber_page) -> list[tuple[float, float, float, float, str]]:
 
         left, top, right, bottom = table.bbox
         found.append((top, bottom, left, right, "\n".join(" | ".join(row) for row in rows)))
+
+    # Tables with no drawn lines, from where the remaining words sit
+    ruled = [(top, bottom, left, right) for top, bottom, left, right, _ in found]
+    words = [
+        (w["x0"], w["x1"], w["top"], w["bottom"], w["text"])
+        for w in plumber_page.extract_words()
+        if not any(
+            top <= (w["top"] + w["bottom"]) / 2 <= bottom and left <= (w["x0"] + w["x1"]) / 2 <= right
+            for top, bottom, left, right in ruled
+        )
+    ]
+    found.extend(table_layout.find(words))
 
     return sorted(found)
 
