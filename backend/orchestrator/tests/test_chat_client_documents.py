@@ -124,3 +124,19 @@ def test_empty_section_and_page_are_left_out_but_part_zero_stays():
     assert payload["chunk_index"] == 0
     assert "section_title" not in payload
     assert "page" not in payload
+
+
+@pytest.mark.asyncio
+async def test_a_web_source_keeps_its_address_and_the_query(stub):
+    stub._events[0] = chat_pb2.ChatEvent(context=chat_pb2.Context(messages=[
+        chat_pb2.RetrievedMessage(
+            id="web-1", content="facts", filename="a.com", section_title="A page",
+            url="https://a.com/1", source_kind="web", web_query="peru",
+        ),
+    ]))
+
+    events = await collect(web_mode="auto")
+
+    assert stub.requests[0].web_mode == "auto"
+    payload = events[0][1][0]["payload"]
+    assert (payload["url"], payload["filename"], payload["web_query"]) == ("https://a.com/1", "a.com", "peru")

@@ -36,6 +36,7 @@ class PdfMedia:
         self._read = 0  # pages given to OCR, counted against the cap
         self._with_text = 0
         self._skipped = 0
+        self._pictures_read = 0
 
     def _page(self, number: int):
         if self._pdf is None:
@@ -52,7 +53,9 @@ class PdfMedia:
         # A text layer in another script is kept: OCR would replace it with noise
         scanning = limits.OCR_ENABLED and len(layer) < limits.OCR_MIN_TEXT_CHARS and _ocr_can_read(layer)
 
-        if not scanning and layer and (self.collector is None or self.collector.full):
+        tables = limits.OCR_ENABLED and not scanning and self._pictures_read < limits.MAX_PICTURE_OCR
+
+        if not scanning and not tables and layer and (self.collector is None or self.collector.full):
             return
 
         try:
@@ -76,8 +79,51 @@ class PdfMedia:
         if not layer and found != "skipped":
             self.document.picture_pages.append(number)
 
+        # Before any table is added, so captions keep their place
+        after = len(blocks)
+
+        if tables and layer:
+            self._read_tables(pictures, number, blocks)
+
         if self.collector is not None:
-            self._collect(pictures, number, len(blocks))
+            self._collect(pictures, number, after)
+
+    def _read_tables(self, pictures: list, number: int, blocks: list[Block]) -> None:
+        """A page with text can still show a table as a picture: such pictures
+        are read, and only what looks like a table is kept."""
+
+        for picture in pictures:
+            if (self._pictures_read >= limits.MAX_PICTURE_OCR
+                    or self.ocr_seconds >= limits.OCR_TIME_BUDGET_SECONDS):
+                return
+
+            began = time.monotonic()
+
+            try:
+                width, height = picture.get_px_size()
+                least_width, least_height = limits.MIN_TABLE_PICTURE
+
+                if width < least_width or height < least_height or width * height > limits.MAX_OCR_PIXELS:
+                    continue
+
+                self._pictures_read += 1
+                text = ocr.ocr_page(picture.get_bitmap().to_pil())
+            except Exception:
+                continue
+            finally:
+                self.ocr_seconds += time.monotonic() - began
+
+            rows: list[str] = []
+
+            for line in [*text.split("\n"), ""]:
+                if " | " in line:
+                    rows.append(line)
+                    continue
+
+                if len(rows) >= 2:
+                    blocks.append(Block("table", "\n".join(rows), page=number, kind="ocr"))
+
+                rows = []
 
     def _scan(self, page, number: int, blocks: list[Block], start: int) -> str:
         """OCR one page: "text", "empty", or "skipped" when it was not read."""

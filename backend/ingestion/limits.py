@@ -69,6 +69,10 @@ OCR_ENABLED = os.getenv("OCR_ENABLED", "true").strip().lower() != "false"
 OCR_MIN_TEXT_CHARS = 40  # a page with less text than this, and a picture, is a scan
 MAX_OCR_PAGES = _int_env("MAX_OCR_PAGES", 30)
 OCR_DPI = 200
+# Pictures on pages with text are read to find tables in them: at most this
+# many, and only ones big enough to hold a table
+MAX_PICTURE_OCR = _int_env("MAX_PICTURE_OCR", 10)
+MIN_TABLE_PICTURE = (300, 150)  # width, height in pixels
 MAX_OCR_PIXELS = 6_000_000  # a very large page is rendered smaller
 OCR_TIME_BUDGET_SECONDS = _int_env("OCR_TIME_BUDGET_SECONDS", 180)
 # The OCR engine needs about 700 MB, on top of the parser's own limit

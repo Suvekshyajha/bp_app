@@ -387,3 +387,26 @@ def test_facts_proposal_follows_done_and_frees_the_chat(logged_in, fake_service)
     assert received[-1]["type"] == "done" and received[-1]["answer"] == "Hello"
     assert follow == {"type": "facts_proposed", "conversation_id": CHAT, "proposal": proposal}
     assert second[-1]["type"] == "done"
+
+
+@pytest.mark.parametrize("mode, passed", [
+    (None, None), ("off", None), ("auto", "auto"), ("always", "always"),
+])
+def test_the_web_setting_is_passed_only_when_on(logged_in, fake_service, mode, passed):
+    message = {"query": "news", "conversation_id": CHAT}
+
+    if mode:
+        message["web_mode"] = mode
+
+    with logged_in.websocket_connect("/ws/chat") as ws:
+        ws.send_json(message)
+        assert receive_until_done(ws)[-1]["type"] == "done"
+
+    assert fake_service.chat_options[0].get("web_mode") == passed
+
+
+@pytest.mark.parametrize("bad", ["yes", 1, ["auto"], {"a": 1}])
+def test_an_unknown_web_setting_is_rejected(logged_in, fake_service, bad):
+    with logged_in.websocket_connect("/ws/chat") as ws:
+        ws.send_json({"query": "news", "conversation_id": CHAT, "web_mode": bad})
+        assert "web search" in ws.receive_json()["error"]

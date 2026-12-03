@@ -30,6 +30,7 @@ from retrieval import strip_hidden_characters
 from service_auth import require_service_token
 from turn import (
     DOC_FIELDS,
+    WEB_FIELDS,
     Context,
     DocumentNotFound,
     DocumentNotReady,
@@ -124,6 +125,9 @@ def to_retrieved_message(item: dict) -> chat_pb2.RetrievedMessage:
         section_title=payload.get("section_title") or "",
         page=payload.get("page") or 0,
         chunk_type=payload.get("chunk_type") or "",
+        url=payload.get("url") or "",
+        source_kind=payload.get("source_kind") or "",
+        web_query=payload.get("web_query") or "",
     )
 
 
@@ -285,6 +289,9 @@ def saved_context(items: list[dict]) -> list[dict]:
         if item.get("document_id"):
             for key in DOC_FIELDS:
                 payload[key] = item.get(key)
+        elif item.get("url"):
+            for key in WEB_FIELDS:
+                payload[key] = item.get(key)
 
         results.append({
             "id": item.get("id", ""),
@@ -353,6 +360,15 @@ class ChatServicer(chat_pb2_grpc.ChatServiceServicer):
                 grpc.StatusCode.INVALID_ARGUMENT,
                 "document_ids must be UUIDs",
             )
+
+        # Only the two known values; anything else is a refused request
+        if request.web_mode not in ("", "off", "auto", "always"):
+            await context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT, "unknown web_mode"
+            )
+
+        if request.web_mode in ("auto", "always"):
+            extra["web_mode"] = request.web_mode
 
         try:
             async with aclosing(

@@ -8,7 +8,7 @@ from contextlib import aclosing
 import facts_repo
 import repository
 from repository import ConversationNotFound
-from turn import answer, approval, care, guard, memory, planning, replay, rewrite, search, shared
+from turn import answer, approval, care, guard, memory, online, planning, replay, rewrite, search, shared
 from turn.jobs import _claim, _release
 from turn.shared import ProposalNotFound
 
@@ -51,7 +51,7 @@ async def resolve_facts(user_id: str, thread_id: str, decisions: list[dict]) -> 
 
 
 # The modules that hold graph nodes (functions named node_*)
-_NODE_MODULES = (guard, replay, memory, rewrite, planning, search, care, answer, approval)
+_NODE_MODULES = (guard, replay, memory, rewrite, planning, search, care, online, answer, approval)
 
 
 def _graph_nodes() -> types.SimpleNamespace:
@@ -84,6 +84,7 @@ async def run_turn(
     user_message_id: str | None = None,
     regenerate: bool = False,
     document_ids=(),
+    web_mode: str = "",
 ):
     """Yield Context, then Token (many), then Done. Raise on failure.
 
@@ -144,6 +145,7 @@ async def run_turn(
             "user_message_id": user_message_id,
             "regenerate": regenerate,
             "document_ids": document_ids,
+            "web_mode": web_mode,
             "thread_id": thread_id,
         }
 

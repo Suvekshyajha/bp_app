@@ -41,6 +41,23 @@ function numbersIn(marker: string): number[] {
   return [...new Set([...marker.split("†")[0].matchAll(/C(\d+)/g)].map((m) => Number(m[1])))];
 }
 
+// Excerpt number -> the number the reader sees, for every marker outside code
+export function citationOrder(content: string, count: number): Map<number, number> {
+  const shown: Shown = new Map();
+
+  content.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).forEach((part, index) => {
+    if (index % 2 === 1) return;
+
+    for (const match of part.matchAll(new RegExp(MARKER_SOURCE, "g"))) {
+      for (const number of numbersIn(match[0])) {
+        if (number >= 1 && number <= count) shownNumber(shown, number);
+      }
+    }
+  });
+
+  return shown;
+}
+
 // The answer as copied: the same numbers the reader sees, code left alone
 export function readableCitations(content: string, count: number): string {
   if (count === 0) return content;

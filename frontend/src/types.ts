@@ -16,6 +16,10 @@ export interface RetrievedPayload {
   section_title?: string;
   page?: number;
   chunk_type?: string; // text | table | ocr | image_caption
+  // Set only for a web source (filename is then the site)
+  url?: string;
+  source_kind?: string;
+  web_query?: string;
 }
 
 export interface RetrievedMessage {
@@ -102,12 +106,15 @@ export interface ServerMessage {
   proposal?: FactProposal | null;
 }
 
+export type WebMode = "auto" | "always";
+
 export interface ChatRequest {
   query: string;
   conversation_id?: string;
   user_message_id?: string; // the idempotency key
   regenerate?: boolean; // true = a new answer to the same question
   document_ids?: string[]; // uploaded documents to search (max 5)
+  web_mode?: WebMode; // left out = no web search
 }
 
 export interface ChatResponse {

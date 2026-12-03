@@ -17,6 +17,8 @@ logger = logging.getLogger("turn")
 # What is kept (and sent to the client) for a document excerpt, next to the
 # usual id / score / role / content / timestamp.
 DOC_FIELDS = ("document_id", "filename", "chunk_index", "section_title", "page", "chunk_type")
+# The same for a web source
+WEB_FIELDS = ("filename", "section_title", "url", "source_kind", "web_query")
 
 
 class DocumentNotFound(Exception):
@@ -104,6 +106,7 @@ class TurnState(TypedDict, total=False):
     user_message_id: str | None
     regenerate: bool
     document_ids: list[str]
+    web_mode: str  # "" (off), "auto" or "always"
     # working data
     saved: dict | None  # what repository.get_turn_state found (for the replay check)
     history: list[dict]
@@ -118,7 +121,8 @@ class TurnState(TypedDict, total=False):
     part_results: Annotated[list[dict], operator.add]  # one entry per retrieve_part
     empty_parts: list[str]  # labels of the parts that found nothing (2+ parts only)
     doc_results: list[dict]
-    results: list[dict]  # chat_results + doc_results
+    web_results: list[dict]  # from search_web, numbered after doc_results
+    results: list[dict]  # chat_results + doc_results + web_results
     search_retried: bool  # retry_search has run (it runs at most once)
     no_document_match: bool  # documents were searched twice and nothing matched
     thread_id: str  # this run's checkpointer thread (graph_store)

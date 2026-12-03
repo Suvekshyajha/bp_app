@@ -995,6 +995,27 @@ The reply checks are simple text rules, so read the replies too. A missed risk m
 
 Some modules read a secret when they are imported (for example the Groq key, or `INGEST_SERVICE_TOKEN` in the orchestrator), and a real `.env` is never in git. The workflow's `Test` step therefore gives the tests dummy values. If CI fails at collection with a "... is missing" error, add the missing variable there. The ingestion and shared-package tests are not part of CI yet, so run them locally.
 
+## Web search
+
+Off by default. The switch next to **Documents** has three settings: **off**, **auto** (the app decides) and **this message** (search once). **Search the web** under the newest answer asks again with a search.
+
+| Service | Key (retriever environment) |
+|---|---|
+| Tavily | `TAVILY_API_KEY` |
+| Exa | `EXA_API_KEY` |
+| Wikipedia | none, but set `WEB_CONTACT` (see below) |
+| DuckDuckGo Instant Answer | none |
+
+Wikipedia refuses requests that give no contact: set `WEB_CONTACT` to a web address or email you are happy to send to Wikimedia with each search. A service without its key is skipped. Check each provider's current free limits when you sign up.
+
+**When it searches.** Never when the switch is off, for a message judged sensitive, grief or risk, or one that looks like it holds an email address, a long number, a password or a key. In *auto*, code settles clear cases and a small model call decides the rest; if that call fails or is unsure, nothing is searched.
+
+**Privacy.** Only a short query is sent, shown under the answer. The model that writes it sees your questions only, never answers, documents or saved facts. Pattern matching cannot catch every private detail (a name, a health problem said casually), so leave the switch off for private matters.
+
+**Safety.** The app contacts only those four fixed addresses and never opens a page link itself. Page text is cleaned, pages that try to give instructions are dropped, the answer model has no tools, and links are shown only for plain web addresses. A page can still be wrong or slant an answer: check the source.
+
+Optional settings: `WEB_SEARCH_ENABLED` (`false` turns it off), `WEB_SEARCHES_PER_HOUR` (30 per user), `WEB_MAX_RESULTS` (5), `WEB_BUDGET_CHARS` (5000), `WEB_DECIDE_MODEL`, `WEB_DECIDE_TIMEOUT_SECONDS` (5), `WEB_TIMEOUT_SECONDS` (8), `WEB_SEARCH_TIMEOUT_SECONDS` (12).
+
 ## Troubleshooting
 
 **Chat sends me back to the login page**
@@ -1094,6 +1115,7 @@ Some modules read a secret when they are imported (for example the Groq key, or 
 - **Backup:** `.\backup.ps1` copies the three SQLite databases and the originals folder into `backups/<date_time>`, safely while the app runs. It does not copy `.env` files: keep `CHAT_ENCRYPTION_KEYS` somewhere else too, or a backup cannot be read. To restore, stop the app and copy the files back.
 - **Library:** the sidebar's **Library** link opens a page with your own uploads: search by file name; tabs Recent (10 newest), PDF, DOC (`.docx`), TXT, MD, Image (image upload is not supported yet) and Scanned; open a PDF or download other files; upload and delete. Files uploaded before originals were kept cannot be opened: delete and upload them again.
 - **Upload limits:** PDF 10 MB, DOCX 5 MB, TXT and MD 2 MB per file, 100 MB and 20 documents per user (`MAX_PDF_MB`, `MAX_DOCX_MB`, `MAX_TXT_MB`, `MAX_MD_MB`, `MAX_TOTAL_MB`, `MAX_DOCS_PER_USER` for ingestion). Originals are kept encrypted in `backend/ingestion/data/originals` (`ORIGINALS_DIR`), or in the bucket when `STORAGE_BUCKET` is set; `KEEP_ORIGINALS=false` keeps none.
+- **Tables:** Word and Markdown tables are read as marked. In PDFs they come from drawn lines or, without lines, from aligned columns (empty cells allowed; long text beside short labels counts). Scanned pages and larger pictures on text pages (`MAX_PICTURE_OCR`, 10 per file) use the positions of the recognised words; tilted pages are levelled and unclear ones read twice. Badly aligned or mostly empty tables can still be missed, two columns of short phrases can still be taken for a table, and handwriting is not read reliably. A `|` inside a cell is stored as `¦`.
 - **Files of pictures only:** a PDF or Word file with pictures and no readable words is kept, with one line saying its pictures could not be read. To have pictures described, set `CAPTION_MODEL` (a vision model) for ingestion.
 - **Word file size:** the XML elements of every part count towards `MAX_DOCX_ELEMENTS`. Long file names are shortened before the extension.
 - **Scans and pictures:** a PDF page with a picture and fewer than 40 characters of text is read with OCR ([RapidOCR](https://github.com/RapidAI/RapidOCR), on the ingestion machine; `OCR_ENABLED=false` turns it off). At most 30 pages (`MAX_OCR_PAGES`) and 180 seconds (`OCR_TIME_BUDGET_SECONDS`) per document; the document list says how many pages were not read. Only English and Chinese are read, not Devanagari. OCR needs about 700 MB of memory, more than a 512 MB host has, so `render.yaml` turns it off. A page whose few characters of text are in a script OCR cannot read keeps its text and is not read with OCR.

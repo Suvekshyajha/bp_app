@@ -27,7 +27,7 @@ NODES = {
     "split_question", "plan_search",
     "retrieve_chat", "retrieve_part", "merge_parts", "assess_care", "emit_context", "save_question", "generate",
     "review_search", "retry_search",
-    "propose_facts", "approve_facts", "save_facts",
+    "propose_facts", "approve_facts", "save_facts", "search_web",
 }
 
 
@@ -64,8 +64,9 @@ def test_the_graph_has_exactly_the_expected_edges():
         ("merge_parts", "review_search", False),
         ("assess_care", "review_search", False),
         ("review_search", "retry_search", True),    # documents gave nothing: once more
-        ("review_search", "emit_context", True),
-        ("retry_search", "emit_context", False),
+        ("review_search", "search_web", True),
+        ("retry_search", "search_web", False),
+        ("search_web", "emit_context", False),
         ("emit_context", "save_question", False),
         ("save_question", "generate", False),
         ("generate", "propose_facts", False),
@@ -83,8 +84,9 @@ def test_the_question_is_saved_after_both_searches_and_before_the_answer():
     # Both searches (and the retry) come before the question is saved
     assert ("retrieve_chat", "review_search") in edges
     assert ("merge_parts", "review_search") in edges
-    assert ("review_search", "emit_context") in edges
-    assert ("retry_search", "emit_context") in edges
+    assert ("review_search", "search_web") in edges
+    assert ("retry_search", "search_web") in edges
+    assert ("search_web", "emit_context") in edges
     assert ("emit_context", "save_question") in edges
     assert ("save_question", "generate") in edges
 
@@ -478,7 +480,9 @@ def test_a_fresh_turn_logs_one_line_per_node(session_factory, model, indexed, re
     # any order: they run together (a plain question is one retrieve_part)
     assert set(names[7:10]) == {"retrieve_chat", "retrieve_part", "assess_care"}
     assert names[10] == "merge_parts"
-    assert names[11:] == ["review_search", "emit_context", "save_question", "generate", "propose_facts"]
+    assert names[11:] == [
+        "review_search", "search_web", "emit_context", "save_question", "generate", "propose_facts",
+    ]
 
 
 def test_a_replayed_turn_logs_only_the_check_and_the_replay(session_factory, model, indexed, retrieved, node_logs):
@@ -502,7 +506,7 @@ def test_the_request_id_reaches_every_node(session_factory, model, indexed, retr
 
     asyncio.run(scenario())
 
-    assert len(node_logs.lines) == 16
+    assert len(node_logs.lines) == 17
     assert {rid for _, rid in node_logs.lines} == {"req-abc123"}
 
 
@@ -515,7 +519,7 @@ def test_node_logs_have_milliseconds_and_never_the_question_or_the_answer(
 
     asyncio.run(scenario())
 
-    assert len(node_logs.lines) == 16  # a loop over nothing would pass without checking anything
+    assert len(node_logs.lines) == 17  # a loop over nothing would pass without checking anything
 
     for line, _ in node_logs.lines:
         assert " ms=" in line and line.split(" ms=")[1].isdigit()

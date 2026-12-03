@@ -401,6 +401,18 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .send-button:disabled { box-shadow: none; opacity: 0.45; }
 .composer-disclaimer { width: min(840px, 100%); margin: 9px auto 0; color: var(--text-muted); font-size: 11px; text-align: center; }
 
+/* Web search switch and the sources under an answer */
+.composer-web { height: 32px; padding: 0 6px; border: 1px solid var(--border-soft); border-radius: 10px; background: transparent; color: var(--text-muted); cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; }
+.composer-web.is-active { border-color: var(--primary); color: var(--primary); }
+.composer-web option { background: var(--surface, #fff); color: initial; }
+.web-sources { max-width: 100%; margin: 6px 0 0; color: var(--text-muted); font-size: 12px; }
+.web-query { margin: 0 0 4px; overflow-wrap: anywhere; }
+.web-sources ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.web-sources li { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; overflow-wrap: anywhere; }
+.web-number { font-weight: 700; }
+.web-sources a, .citation-link { color: var(--primary); text-decoration: underline; }
+.web-site { opacity: 0.8; }
+
 /* ---- 10. Documents --------------------------------------------------------- */
 .doc-drop { position: absolute; z-index: 7; inset: 0; display: grid; place-items: center; border: 2px dashed var(--primary); border-radius: 20px; background: rgba(238, 234, 254, 0.94); color: var(--primary); font-size: 14px; font-weight: 700; pointer-events: none; }
 
