@@ -590,3 +590,36 @@ def with_extra_text(data, x, y, line):
     # The stream is the last object, so only the xref position moves
     start = out.index(b"xref\n")
     return out[: out.rindex(b"startxref\n")] + b"startxref\n%d\n%%%%EOF\n" % start
+
+
+def test_a_pdfplumber_error_on_one_page_does_not_stop_tables_on_the_next(tmp_path, monkeypatch):
+    real = parsers._pdf_tables
+    seen = []
+
+    def broken_once(page):
+        seen.append(page)
+        if len(seen) == 1:
+            raise RuntimeError("one bad page")
+        return real(page)
+
+    monkeypatch.setattr(parsers, "_pdf_tables", broken_once)
+    path = write(tmp_path, "t.pdf", two_pages(make_table_pdf(["Price list for the week"], TABLE_ROWS)))
+
+    parsed = parsers.parse_file(path, "pdf")
+
+    assert [b.page for b in parsed.blocks if b.type == "table" and "|" in b.text] == [2]
+    assert any("apple" in b.text for b in parsed.blocks if b.page == 1)
+
+
+def two_pages(data):
+    """The one-page PDF of make_table_pdf with its page listed twice."""
+
+    from pypdf import PdfReader, PdfWriter
+
+    page = PdfReader(io.BytesIO(data)).pages[0]
+    writer = PdfWriter()
+    writer.add_page(page)
+    writer.add_page(page)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()

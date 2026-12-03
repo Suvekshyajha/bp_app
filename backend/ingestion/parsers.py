@@ -557,8 +557,8 @@ def _parse_pdf(path: str, parsed: ParsedDocument) -> tuple[list[Block], int | No
     blocks: list[Block] = []
     total_chars = 0
 
-    # Tables come from pdfplumber, within a time budget. Any failure, or a
-    # page past the budget, reads the page the old way (whitespace heuristic).
+    # Tables come from pdfplumber, within a time budget. A page it fails on, or
+    # a page past the budget, reads the page the old way (whitespace heuristic).
     plumber = None
     started = time.monotonic()
 
@@ -599,8 +599,8 @@ def _parse_pdf(path: str, parsed: ParsedDocument) -> tuple[list[Block], int | No
                 except ParseError:
                     raise
                 except Exception:
-                    # Not this file's tables: the rest is read the old way
-                    plumber = None
+                    # Only this page is read the old way
+                    del blocks[start:]
 
             total_chars = _pdf_page_by_text(page, number, blocks, total_chars)
             media.page(number, blocks, start)
