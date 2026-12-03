@@ -110,3 +110,106 @@ def test_scanned_text_without_a_table_is_unchanged(monkeypatch):
     from PIL import Image
 
     assert ocr.ocr_page(Image.new("RGB", (10, 10))) == "first line of words\nsecond line of words"
+
+
+# ---------- empty cells, two rows, long text, short phrases ----------
+
+def grid(rows, xs, line=18):
+    """Words for table_layout: None = an empty cell."""
+
+    return [
+        (x, x + 5 * len(text), line * i, line * i + 11, text)
+        for i, row in enumerate(rows) for x, text in zip(xs, row) if text
+    ]
+
+
+def found_text(words):
+    return [t[4] for t in table_layout.find(words)]
+
+
+def test_empty_cells_keep_their_column():
+    rows = [["Item", "Qty", "Price"], ["Apple", None, "1.50"], ["Pear", "5", None], ["Plum", "9", "0.75"]]
+    assert found_text(grid(rows, [72, 250, 400])) == [
+        "Item | Qty | Price\nApple |  | 1.50\nPear | 5 | \nPlum | 9 | 0.75"]
+
+
+def test_an_empty_top_left_cell_and_a_lone_row():
+    rows = [[None, "2024", "2025"], ["Sales", "10", "12"], ["Costs", "7", "8"]]
+    assert found_text(grid(rows, [72, 250, 400])) == [" | 2024 | 2025\nSales | 10 | 12\nCosts | 7 | 8"]
+    rows = [["Item", "Price"], ["Apple", "1.50"], ["Total", None], ["Plum", "0.75"]]
+    assert found_text(grid(rows, [72, 250])) == ["Item | Price\nApple | 1.50\nTotal | \nPlum | 0.75"]
+
+
+def test_a_two_row_table_needs_three_columns_and_numbers():
+    assert found_text(grid([["Item", "Qty", "Price"], ["Apple", "3", "1.50"]], [72, 250, 400]))
+    assert not found_text(grid([["one", "two", "three"], ["four", "five", "six"]], [72, 250, 400]))
+
+
+def test_long_descriptions_beside_short_labels_are_a_table():
+    long = "keeps the whole service running through the night without help"
+    rows = [["Name", "What it does"], ["Worker", long], ["Parser", long], [None, "and also on Sundays"], ["Store", long]]
+    text = found_text(grid(rows, [72, 200]))
+    assert len(text) == 1 and f"Parser | {long} and also on Sundays" in text[0]
+
+
+def test_short_newspaper_columns_are_not_a_table():
+    rows = [["the spring came", "and the river"], ["rose over its", "banks until the"],
+            ["whole valley lay", "under water for"], ["many long weeks", "of that year"]]
+    assert found_text(grid(rows, [72, 250])) == []
+
+
+def test_a_tilted_scan_is_straightened():
+    import math
+
+    angle = math.radians(4)
+
+    def turned(x, y, text):
+        points, _ = box(x, y, text)
+        return [[px * math.cos(angle) - py * math.sin(angle), px * math.sin(angle) + py * math.cos(angle)]
+                for px, py in points], text
+
+    found = [turned(x, y, t) for y, row in zip((100, 140, 180), (("Item", "Price"), ("Apple", "1.50"), ("Pear", "2.00")))
+             for x, t in zip((50, 600), row)]
+    assert ocr.layout([b for b, _ in found], [t for _, t in found]) == "Item | Price\nApple | 1.50\nPear | 2.00"
+
+
+def test_an_unclear_scan_is_read_again_after_sharpening(monkeypatch):
+    from PIL import Image
+
+    seen = []
+
+    def engine(array):
+        seen.append(array.shape)
+        poor = len(seen) == 1
+        points, _ = box(5, 5, "word")
+        return SimpleNamespace(boxes=numpy.array([points]), txts=("w0rd" if poor else "word",),
+                               scores=(0.4 if poor else 0.95,))
+
+    monkeypatch.setattr(ocr, "load", lambda: engine)
+    assert ocr.ocr_page(Image.new("RGB", (100, 100))) == "word"
+    assert len(seen) == 2 and seen[1][0] > seen[0][0]
+
+
+# ---------- a picture of a table on a page that has text ----------
+
+def with_picture(tmp_path, monkeypatch, read):
+    from PIL import Image
+    from media_helpers import pdf_with_pictures
+    import limits
+
+    monkeypatch.setattr(limits, "OCR_ENABLED", True)
+    monkeypatch.setattr(ocr, "ocr_page", lambda image: read)
+    text = ["This page has a real text layer that is clearly long enough."]
+    return parse(tmp_path, pdf_with_pictures([(text, [Image.new("RGB", (600, 300), "white")])]))
+
+
+def test_a_picture_of_a_table_on_a_text_page_is_read(tmp_path, monkeypatch):
+    parsed = with_picture(tmp_path, monkeypatch, "Caption\nItem | Price\nApple | 1.50\nPear | 2.00")
+    assert [(b.kind, b.text) for b in parsed.blocks if b.type == "table"] == [
+        ("ocr", "Item | Price\nApple | 1.50\nPear | 2.00")]
+    assert any("real text layer" in b.text for b in parsed.blocks)
+
+
+def test_another_picture_on_a_text_page_adds_nothing(tmp_path, monkeypatch):
+    parsed = with_picture(tmp_path, monkeypatch, "a sign on a wall")
+    assert all(b.kind == "text" for b in parsed.blocks) and parsed.notes == {}
