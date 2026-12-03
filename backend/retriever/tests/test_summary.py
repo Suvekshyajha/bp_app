@@ -231,6 +231,8 @@ def test_turn_passes_the_summary_to_the_model(monkeypatch):
             pass
         while turn.jobs._background:
             await asyncio.gather(*list(turn.jobs._background), return_exceptions=True)
+            # gather of finished tasks does not yield: let them leave the set
+            await asyncio.sleep(0)
 
     asyncio.run(run())
 

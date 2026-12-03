@@ -165,3 +165,14 @@ def test_the_caption_request_carries_the_picture(monkeypatch):
     assert captions.caption_image(b"abc") == "A bar chart."
     assert asked["model"] == "test-vision"
     assert asked["messages"][0]["content"][1]["image_url"]["url"] == "data:image/jpeg;base64,YWJj"
+
+
+def test_a_picture_page_with_no_readable_text_is_captioned(store, sent, monkeypatch):
+    monkeypatch.setattr(limits, "OCR_ENABLED", True)
+    monkeypatch.setattr(ocr, "ocr_page", lambda image: "  ")
+
+    done = run_job(pdf_with_pictures([([LINE], []), ([], [picture()])]), "pdf")
+
+    assert done["status"] == "ready"
+    assert ("image_caption", "Figure on page 2: A chart number 1") in chunks(store)
+    assert "ocr_pages" not in done["report"]

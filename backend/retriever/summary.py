@@ -25,6 +25,7 @@ import llm
 import repository
 from common.sanitize import clean_for_prompt
 from prompt_budget import MESSAGE_OVERHEAD_CHARS
+from common import usage
 
 
 logger = logging.getLogger(__name__)
@@ -152,6 +153,7 @@ async def _ask_summarizer(previous: str, folded: list[dict]) -> str:
         **extra,
     )
 
+    usage.record("chat_summary", getattr(response, "model", None) or model, getattr(response, "usage", None))
     return response.choices[0].message.content or ""
 
 

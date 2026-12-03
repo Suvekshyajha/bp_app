@@ -8,6 +8,7 @@ import base64
 import os
 
 import limits
+from common import usage
 
 PROMPT = (
     "Describe this figure from a document in at most three sentences, for a search index. "
@@ -43,4 +44,5 @@ def caption_image(image_bytes: bytes) -> str | None:
             "content": [{"type": "text", "text": PROMPT}, {"type": "image_url", "image_url": {"url": url}}],
         }],
     )
+    usage.record("caption", model(), getattr(response, "usage", None))
     return (response.choices[0].message.content or "").strip() or None

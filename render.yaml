@@ -46,6 +46,10 @@ services:
         sync: false
 
       # ---- set for you ----
+      # OCR of scanned pages needs about 700 MB, more than the free plan has:
+      # one scanned PDF would stop the whole backend. On a 2 GB plan, remove.
+      - key: OCR_ENABLED
+        value: "false"
       # Production rules: no SQLite fallback (see DATABASE_URL)
       - key: APP_ENV
         value: production

@@ -42,6 +42,7 @@ from collections import OrderedDict
 import doc_retrieval
 import llm
 from common.sanitize import clean_for_prompt
+from common import usage
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +196,7 @@ async def _ask(filename: str, span: str, text: str, words: int) -> str:
             await asyncio.sleep(min(wait, 60.0))
             continue
 
+        usage.record("document_summary", getattr(response, "model", None) or model, getattr(response, "usage", None))
         summary = " ".join((response.choices[0].message.content or "").split())
 
         if not summary:
@@ -275,7 +277,11 @@ def _result(document: dict, index: int, payload: dict, content: str, title: str)
     return {
         "id": str(uuid.uuid5(uuid.NAMESPACE_OID, f"summary:{document['document_id']}:{index}")),
         "score": 1.0,
-        "payload": {**payload, "section_title": title, "content": content, "whole_document": True},
+        # A summary is plain text, whatever the first chunk of its group was
+        "payload": {
+            **payload, "section_title": title, "content": content,
+            "chunk_type": "text", "whole_document": True,
+        },
     }
 
 

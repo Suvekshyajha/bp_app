@@ -8,6 +8,7 @@ import re
 import llm
 from turn import rewrite
 from turn.shared import TurnState, _logged
+from common import usage
 
 logger = logging.getLogger("turn")
 
@@ -113,6 +114,7 @@ async def _ask_care_level(query: str, history: list[dict]) -> str:
         **extra,
     )
 
+    usage.record("care", getattr(response, "model", None) or model, getattr(response, "usage", None))
     return response.choices[0].message.content or ""
 
 

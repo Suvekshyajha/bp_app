@@ -4,7 +4,7 @@ Tables and code are never merged with prose. Prose runs go to heading_aware
 when the document has headings, otherwise to recursive.
 """
 
-from chunking.strategies import Meter, TextView, heading_aware, make_chunks, recursive, section_title
+from chunking.strategies import Meter, TextView, heading_aware, leaf_ranges, make_chunks, pack, recursive, section_title
 from chunking.tokens import count_tokens
 from doc_model import Block, Chunk
 
@@ -32,8 +32,16 @@ def _chunk_for(block: Block, block_index: int, text: str, spans: list[tuple[int,
     )
 
 
+def _pieces(text: str, start: int, end: int, limit: int, meter: Meter) -> list[tuple[int, int]]:
+    """text[start:end] cut into ranges of at most `limit` tokens."""
+
+    leaves = leaf_ranges(text, start, end, limit, meter)
+    return pack([(a, b, meter.text(text[a:b])) for a, b in leaves], limit, 0)
+
+
 def _table_chunks(block: Block, block_index: int, limit: int, meter: Meter) -> list[Chunk]:
-    """One chunk if it fits, else groups of rows with the header row repeated."""
+    """One chunk if it fits, else groups of rows with the header row repeated.
+    A row too long to share a chunk with the header is cut into pieces."""
 
     if meter.text(block.text) <= limit:
         return [_chunk_for(block, block_index, block.text, [(block_index, 0, len(block.text))])]
@@ -42,6 +50,13 @@ def _table_chunks(block: Block, block_index: int, limit: int, meter: Meter) -> l
     offsets = _line_offsets(block.text)
     header, header_span = lines[0], (block_index, offsets[0][0], offsets[0][1])
     header_tokens = meter.text(header)
+
+    # No rows, or a header so long that repeating it leaves no room: plain pieces
+    if len(lines) == 1 or header_tokens > limit // 2:
+        return [
+            _chunk_for(block, block_index, block.text[a:b], [(block_index, a, b)])
+            for a, b in _pieces(block.text, 0, len(block.text), limit, meter)
+        ]
 
     chunks: list[Chunk] = []
     rows: list[int] = []
@@ -56,6 +71,15 @@ def _table_chunks(block: Block, block_index: int, limit: int, meter: Meter) -> l
 
     for number in range(1, len(lines)):
         size = meter.text(lines[number])
+
+        if header_tokens + size > limit:
+            flush()
+            used = header_tokens
+            for a, b in _pieces(block.text, *offsets[number], limit - header_tokens, meter):
+                spans = [header_span, (block_index, a, b)]
+                chunks.append(_chunk_for(block, block_index, f"{header}\n{block.text[a:b]}", spans))
+            continue
+
         if rows and used + size > limit:
             flush()
             used = header_tokens

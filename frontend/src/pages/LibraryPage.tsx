@@ -6,7 +6,7 @@ import { useDocuments } from "../hooks/useDocuments";
 import { LIBRARY_TABS, filterDocuments, type LibraryTab } from "../components/libraryFilter";
 import { STATUS_LABELS, describeDocumentError } from "../components/documentStatus";
 import { ACCEPTED_EXTENSIONS, MAX_TOTAL_MB } from "../services/documentLimits";
-import { FileIcon, TrashIcon, UploadIcon } from "../components/Icons";
+import { FileIcon, SearchIcon, TrashIcon, UploadIcon } from "../components/Icons";
 import { ThemeToggle } from "../components/ThemeToggle";
 
 // How long a downloaded file stays readable for the tab or the download
@@ -93,7 +93,10 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
             <p>Everything you have uploaded, in one place.</p>
           </div>
           <div className="lib-storage">
-            <span>{usedMb.toFixed(1) + " of " + MAX_TOTAL_MB + " MB used"}</span>
+            <div className="lib-storage-text">
+              <strong>Storage</strong>
+              <span>{usedMb.toFixed(1) + " of " + MAX_TOTAL_MB + " MB used"}</span>
+            </div>
             <div
               className="lib-meter"
               role="progressbar"
@@ -108,14 +111,17 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
         </header>
 
         <div className="lib-toolbar">
-          <input
-            type="search"
-            className="lib-search"
-            aria-label="Search your documents by name"
-            placeholder="Search by file name"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
+          <div className="lib-search-wrap">
+            <SearchIcon />
+            <input
+              type="search"
+              className="lib-search"
+              aria-label="Search your documents by name"
+              placeholder="Search by file name"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </div>
           <input
             ref={pickerRef}
             className="sr-only"
@@ -175,7 +181,14 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
           </p>
         )}
 
-        {status === "loading" && <p className="doc-hint">Loading…</p>}
+        {status === "ready" && (
+          <div className="lib-section">
+            <h2>Recent files</h2>
+            <span>{shown.length === 1 ? "1 file" : shown.length + " files"}</span>
+          </div>
+        )}
+
+        {status === "loading" && <p className="lib-loading">Loading…</p>}
 
         {status === "error" && (
           <p className="doc-error" role="alert">
@@ -220,22 +233,32 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
                         {new Date(item.createdAt).toLocaleDateString(undefined, {
                           day: "numeric", month: "short", year: "numeric",
                         })}
-                        {item.sizeBytes ? " · " + sizeText(item.sizeBytes) : ""}
                       </span>
+                      {(item.status !== "ready" || item.scanned) && (
+                        <div className="lib-badges">
+                          {item.status !== "ready" && (
+                            <span className={"doc-badge is-" + item.status}>{STATUS_LABELS[item.status]}</span>
+                          )}
+                          {item.scanned && <span className="doc-badge">Scanned</span>}
+                        </div>
+                      )}
+                      {item.status === "failed" && (
+                        <span className="doc-failure">{describeDocumentError(item.error)}</span>
+                      )}
+                      {item.status === "ready" && !!item.skippedPages && (
+                        <span className="doc-hint">
+                          {item.skippedPages === 1
+                            ? "1 scanned page was not read"
+                            : item.skippedPages + " scanned pages were not read"}
+                        </span>
+                      )}
                     </div>
                   </div>
 
-                  {item.status === "failed" && (
-                    <span className="doc-failure">{describeDocumentError(item.error)}</span>
-                  )}
+                  <span className="lib-type">{kind.toUpperCase()}</span>
+                  <span className="lib-size">{item.sizeBytes ? sizeText(item.sizeBytes) : "—"}</span>
 
                   <div className="lib-card-foot">
-                    <div className="lib-badges">
-                      {item.status !== "ready" && (
-                        <span className={"doc-badge is-" + item.status}>{STATUS_LABELS[item.status]}</span>
-                      )}
-                      {item.scanned && <span className="doc-badge">Scanned</span>}
-                    </div>
                     {item.hasOriginal && (
                       <button
                         type="button"

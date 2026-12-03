@@ -11,6 +11,7 @@ import parsers
 import qdrant_docs
 import repository
 from common.crypto import decrypt
+from doc_model import Block
 from fakes import FakeQdrant
 from media_helpers import pdf_with_pictures, picture
 
@@ -152,3 +153,18 @@ def test_ocr_text_is_sanitised(store, monkeypatch):
 
     texts = [decrypt(p["payload"]["content"]) for p in store.points.values()]
     assert texts and all("\x00" not in t and "document_excerpts" not in t for t in texts)
+
+
+@pytest.mark.parametrize("layer,replaced", [("नेपाली शीर्षक", False), ("Page 3 µ", True)])
+def test_a_text_layer_ocr_cannot_read_is_kept(tmp_path, calls, monkeypatch, layer, replaced):
+    def with_layer(page, number, blocks, total):
+        blocks.append(Block("paragraph", layer, page=number))
+        return total + len(layer)
+
+    monkeypatch.setattr(parsers, "_pdf_page_by_text", with_layer)
+    monkeypatch.setattr(limits, "PDF_TABLE_SECONDS", 0)
+
+    parsed = parse(tmp_path, [SCAN])
+
+    assert (calls != []) is replaced
+    assert [b.kind for b in parsed.blocks] == (["ocr"] if replaced else ["text"])

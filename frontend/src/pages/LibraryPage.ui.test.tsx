@@ -58,3 +58,13 @@ describe("the Library layout", () => {
     expect(screen.getByText("Processing")).toBeTruthy();
   });
 });
+
+describe("skipped scanned pages in the Library", () => {
+  it("says how many pages were not read", async () => {
+    open([doc("a.pdf", { scanned: true, skippedPages: 4 }), doc("b.pdf", { scanned: true, skippedPages: 1 })]);
+    await screen.findByText("a.pdf");
+
+    expect(screen.getByText("4 scanned pages were not read")).toBeTruthy();
+    expect(screen.getByText("1 scanned page was not read")).toBeTruthy();
+  });
+});

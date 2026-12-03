@@ -6,11 +6,24 @@ document. pypdfium2 is imported only when a PDF actually needs it.
 
 import math
 import time
+import unicodedata
 
 import limits
 import ocr
 from doc_model import Block, ParsedDocument
 from pictures import Collector
+
+
+def _ocr_can_read(text: str) -> bool:
+    """False when most letters are of a script the OCR models do not know
+    (they read English and Chinese), for example Devanagari."""
+
+    letters = [character for character in text if character.isalpha()]
+    known = sum(
+        any(script in unicodedata.name(character, "") for script in ("LATIN", "CJK"))
+        for character in letters
+    )
+    return not letters or known * 2 >= len(letters)
 
 
 class PdfMedia:
@@ -20,7 +33,8 @@ class PdfMedia:
         self.collector = Collector() if captioning else None
         self.ocr_seconds = 0.0
         self._pdf = None
-        self._read = 0
+        self._read = 0  # pages given to OCR, counted against the cap
+        self._with_text = 0
         self._skipped = 0
 
     def _page(self, number: int):
@@ -34,8 +48,9 @@ class PdfMedia:
     def page(self, number: int, blocks: list[Block], start: int) -> None:
         """Called after page `number` added blocks[start:]."""
 
-        short = sum(len(block.text.strip()) for block in blocks[start:]) < limits.OCR_MIN_TEXT_CHARS
-        scanning = short and limits.OCR_ENABLED
+        layer = "".join(block.text.strip() for block in blocks[start:])
+        # A text layer in another script is kept: OCR would replace it with noise
+        scanning = limits.OCR_ENABLED and len(layer) < limits.OCR_MIN_TEXT_CHARS and _ocr_can_read(layer)
 
         if not scanning and (self.collector is None or self.collector.full):
             return
@@ -51,15 +66,20 @@ class PdfMedia:
         if not pictures:
             return
 
-        if scanning:
-            self._scan(page, number, blocks, start)
-        else:
+        # A picture page where OCR finds no words (a photo, a diagram) still
+        # gets its pictures captioned
+        if scanning and not self._scan(page, number, blocks, start):
+            return
+
+        if self.collector is not None:
             self._collect(pictures, number, len(blocks))
 
-    def _scan(self, page, number: int, blocks: list[Block], start: int) -> None:
+    def _scan(self, page, number: int, blocks: list[Block], start: int) -> bool:
+        """OCR one page. True when it was read and held no text."""
+
         if self._read >= limits.MAX_OCR_PAGES or self.ocr_seconds >= limits.OCR_TIME_BUDGET_SECONDS:
             self._skipped += 1
-            return
+            return False
 
         began = time.monotonic()
 
@@ -69,15 +89,19 @@ class PdfMedia:
             text = ocr.ocr_page(page.render(scale=scale).to_pil()).strip()
         except Exception:
             self._skipped += 1
-            return
+            return False
         finally:
             self.ocr_seconds += time.monotonic() - began
 
         self._read += 1
 
-        if text:
-            # The few characters of the text layer are in the picture too
-            blocks[start:] = [Block("paragraph", text, page=number, kind="ocr")]
+        if not text:
+            return True
+
+        # The few characters of the text layer are in the picture too
+        self._with_text += 1
+        blocks[start:] = [Block("paragraph", text, page=number, kind="ocr")]
+        return False
 
     def _collect(self, pictures: list, number: int, after: int) -> None:
         for picture in pictures:
@@ -91,8 +115,8 @@ class PdfMedia:
                 continue
 
     def finish(self) -> None:
-        if self._read:
-            self.document.notes["ocr_pages"] = self._read
+        if self._with_text:
+            self.document.notes["ocr_pages"] = self._with_text
         if self._skipped:
             self.document.notes["ocr_skipped_pages"] = self._skipped
         if self.collector is not None:

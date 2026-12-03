@@ -8,6 +8,8 @@ from groq import AsyncGroq, Groq
 
 from common.sanitize import clean_for_prompt
 from prompt_budget import trim_history
+from common import usage
+import groq_backup
 
 
 load_dotenv()
@@ -31,6 +33,16 @@ care_client = (
     if CARE_GROQ_API_KEY
     else None
 )
+
+def _backup_client(key: str):
+    return AsyncGroq(api_key=key, timeout=30.0, max_retries=0)
+
+
+# A second key and backup models for when a limit runs out (groq_backup.py)
+async_client = groq_backup.wrap(async_client, _backup_client)
+
+if care_client:
+    care_client = groq_backup.wrap(care_client, _backup_client)
 
 # The whole prompt (system + history + retrieved excerpts + question) must
 # stay under this many characters. History gets whatever the other parts
@@ -684,6 +696,9 @@ async def stream_response(
             )
 
     async for chunk in stream:
+        # Groq puts the token counts on the last piece of a stream
+        usage.record("answer", getattr(chunk, "model", None) or GROQ_MODEL, getattr(getattr(chunk, "x_groq", None), "usage", None))
+
         if not chunk.choices:
             continue
 

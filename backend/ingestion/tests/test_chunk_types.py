@@ -110,3 +110,28 @@ def test_short_text_around_a_table_does_not_fail_the_document():
     result = run_chunking(doc, analysis("recursive", chunk_overlap=0))
 
     assert [c.chunk_type for c in result.chunks] == ["text", "table", "text"]
+
+
+@pytest.mark.parametrize("text", [
+    "Name | Notes\nA | " + words(700, "long") + "\nB | short",  # a long cell
+    "Left | " + words(700, "long"),  # a one-row layout table
+    words(700, "head") + " | x\nA | b",  # a long header row
+])
+def test_a_table_row_too_long_for_one_chunk_is_split(text):
+    doc = make_doc([Block("table", text)])
+
+    chunks = run_chunking(doc, analysis("recursive", chunk_overlap=0)).chunks
+
+    assert len(chunks) > 1
+    assert all(c.tokens <= limits.HARD_MAX_CHUNK_TOKENS for c in chunks)
+    assert {c.chunk_type for c in chunks} == {"table"}
+    found = " ".join(c.text for c in chunks).split()
+    assert set(text.split()) <= set(found)
+
+
+def test_the_pieces_of_a_long_row_keep_the_header():
+    doc = make_doc([Block("table", "Name | Notes\nA | " + words(700, "long"))])
+
+    chunks = run_chunking(doc, analysis("recursive", chunk_overlap=0)).chunks
+
+    assert all(c.text.startswith("Name | Notes\n") for c in chunks)
