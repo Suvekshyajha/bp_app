@@ -6,6 +6,7 @@ import logging
 import os
 import time
 
+import citations
 import doc_retrieval
 import repository
 import summary
@@ -199,6 +200,21 @@ class _TokenSender:
         self._write(Token(text))
 
 
+def _checked(answer: str, excerpts: list[dict]) -> str:
+    """The answer without citations that point at no excerpt. With no excerpts
+    nothing is touched: brackets there are the user's own subject."""
+
+    if not excerpts:
+        return answer
+
+    answer, removed = citations.remove_unreal(answer, len(excerpts))
+
+    if removed:
+        logger.warning("Removed %d citation(s) that pointed at no excerpt", removed)
+
+    return answer
+
+
 @_logged("generate")
 async def node_generate(state: TurnState) -> dict:
     """Stream the answer, save it, send Done.
@@ -308,14 +324,14 @@ async def node_generate(state: TurnState) -> dict:
                 _save_answer(
                     user_id,
                     conversation_id,
-                    "".join(parts),
+                    _checked("".join(parts), doc_results),
                     chat_results + doc_results,  # citations are saved with the answer
                     answer_id_for(user_message_id),
                 )
             )
             await asyncio.shield(saving)
 
-    answer = "".join(parts)
+    answer = _checked("".join(parts), doc_results)
     assistant_message_id = saving.result() if saving else ""
 
     # Fold old turns into the chat summary, in the background (no latency)
