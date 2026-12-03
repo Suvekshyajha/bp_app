@@ -6,7 +6,7 @@ import {
   ACCEPTED_EXTENSIONS,
   MAX_SELECTED_DOCUMENTS,
   MAX_TOTAL_MB,
-  MAX_UPLOAD_MB,
+  LIMITS_TEXT,
 } from "../services/documentLimits";
 import { CloseIcon, FileIcon, TrashIcon, UploadIcon } from "./Icons";
 
@@ -90,7 +90,7 @@ export function DocumentPanel({
             {uploading ? "Uploading…" : "Upload a document"}
           </button>
           <span className="doc-hint">
-            {ACCEPTED_EXTENSIONS.join(" ") + " · up to " + MAX_UPLOAD_MB + " MB"}
+            {LIMITS_TEXT}
           </span>
           <span className="doc-hint">{usedMb.toFixed(1) + " of " + MAX_TOTAL_MB + " MB used"}</span>
         </div>
