@@ -590,6 +590,10 @@ Limits of the free plans:
 
 ## Logging
 
+**Token use.** Every model call logs one line with its step (`answer`, `rewrite`, `care`, `planner`, `facts`, `chat_summary`, `document_summary`, `analysis`, `caption`), model, token counts and the running totals of that process, for example `tokens step=rewrite model=openai/gpt-oss-120b prompt=412 completion=18 calls=3 total_prompt=1204 total_completion=61`. Counts only, never text. Totals start again at every restart. Embedding and rerank calls are not counted, and neither is a stopped answer.
+
+**Citation check.** A label such as `[C7]` that points at no excerpt is removed from the answer before it is saved. Whether every claim has a citation is not checked.
+
 The orchestrator and the retriever write every line as `time LEVEL [service] [request-id] logger: message`.
 
 - **Request id:** the orchestrator makes one per HTTP request and per WebSocket connection (or takes the incoming `x-request-id` header). It sends it to the retriever as gRPC metadata and to the ingestion service the same way, so one question can be followed across services by searching for its id.

@@ -9,6 +9,7 @@ import llm
 from common.sanitize import clean_for_prompt, find_injection
 from turn import search
 from turn.shared import TurnState, _logged
+from common import usage
 
 logger = logging.getLogger("turn")
 
@@ -89,6 +90,7 @@ async def _ask_rewriter(query: str, history: list[dict]) -> str:
         **extra,
     )
 
+    usage.record("rewrite", model, getattr(response, "usage", None))
     return response.choices[0].message.content or ""
 
 

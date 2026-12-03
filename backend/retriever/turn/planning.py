@@ -19,6 +19,7 @@ from common.sanitize import clean_for_prompt, find_injection
 from langgraph.types import Send
 from turn import search
 from turn.shared import TurnState, _logged
+from common import usage
 
 logger = logging.getLogger("turn")
 
@@ -84,6 +85,7 @@ async def _ask_planner(query: str, names: list[str]) -> str:
         **extra,
     )
 
+    usage.record("planner", model, getattr(response, "usage", None))
     return response.choices[0].message.content or ""
 
 

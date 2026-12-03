@@ -42,6 +42,7 @@ from collections import OrderedDict
 import doc_retrieval
 import llm
 from common.sanitize import clean_for_prompt
+from common import usage
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +196,7 @@ async def _ask(filename: str, span: str, text: str, words: int) -> str:
             await asyncio.sleep(min(wait, 60.0))
             continue
 
+        usage.record("document_summary", model, getattr(response, "usage", None))
         summary = " ".join((response.choices[0].message.content or "").split())
 
         if not summary:

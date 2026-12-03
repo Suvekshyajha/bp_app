@@ -24,6 +24,7 @@ from analysis_schema import (
 )
 from common.sanitize import clean_for_prompt
 from doc_model import Block, ParsedDocument
+from common import usage
 
 logger = logging.getLogger(__name__)
 
@@ -187,6 +188,7 @@ def _ask(client, user_message: str) -> str:
         if json_mode:
             arguments["response_format"] = {"type": "json_object"}
         response = client.chat.completions.create(**arguments)
+        usage.record("analysis", limits.ANALYSIS_MODEL, getattr(response, "usage", None))
         return response.choices[0].message.content or ""
 
     json_mode = True

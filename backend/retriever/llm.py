@@ -8,6 +8,7 @@ from groq import AsyncGroq, Groq
 
 from common.sanitize import clean_for_prompt
 from prompt_budget import trim_history
+from common import usage
 
 
 load_dotenv()
@@ -684,6 +685,9 @@ async def stream_response(
             )
 
     async for chunk in stream:
+        # Groq puts the token counts on the last piece of a stream
+        usage.record("answer", GROQ_MODEL, getattr(getattr(chunk, "x_groq", None), "usage", None))
+
         if not chunk.choices:
             continue
 

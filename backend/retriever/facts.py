@@ -38,6 +38,7 @@ import repository
 from common.sanitize import clean_for_prompt, find_injection
 import embeddings  # looked up at call time (tests replace the module)
 from facts_store import delete_fact_points, search_fact_ids, upsert_fact_point
+from common import usage
 
 
 logger = logging.getLogger(__name__)
@@ -209,6 +210,7 @@ async def _ask_extractor(question: str, previous_answer: str, existing: list[dic
         **extra,
     )
 
+    usage.record("facts", model, getattr(response, "usage", None))
     return response.choices[0].message.content or ""
 
 
