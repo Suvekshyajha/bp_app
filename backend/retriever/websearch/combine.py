@@ -7,7 +7,7 @@ import logging
 import os
 from urllib.parse import urlsplit
 
-from common.sanitize import clean_for_prompt, find_injection
+from common.sanitize import clean_for_prompt, find_injection, strip_hidden_characters
 
 logger = logging.getLogger("websearch")
 
@@ -16,6 +16,8 @@ MAX_PER_SITE = 2
 MAX_CONTENT_CHARS = 1200
 MAX_TITLE_CHARS = 150
 MAX_URL_CHARS = 500
+# Only this much of a page is looked at, so a hostile one cannot keep us busy
+MAX_CHECKED_CHARS = 8000
 
 
 def site_of(url) -> str | None:
@@ -49,11 +51,18 @@ def site_of(url) -> str | None:
     if host.rsplit(".", 1)[-1].isdigit():
         return None
 
+    # A name in other alphabets can imitate a known one: show its plain form
+    if not host.isascii():
+        try:
+            host = host.encode("idna").decode("ascii")
+        except UnicodeError:
+            return None
+
     return host.removeprefix("www.")
 
 
 def _clean(text, limit: int) -> str:
-    return " ".join(clean_for_prompt(str(text or "")).split())[:limit]
+    return " ".join(clean_for_prompt(str(text or "")[:limit * 3]).split())[:limit]
 
 
 def merge(lists: list[list[dict]], query: str) -> list[dict]:
@@ -78,9 +87,12 @@ def merge(lists: list[list[dict]], query: str) -> list[dict]:
         if not site:
             continue
 
-        raw = f"{row.get('title') or ''}\n{row.get('content') or ''}"
+        raw = strip_hidden_characters(
+            f"{str(row.get('title') or '')[:MAX_CHECKED_CHARS]}\n"
+            f"{str(row.get('content') or '')[:MAX_CHECKED_CHARS]}"
+        )
 
-        # The whole text is checked, not only the part that is kept
+        # More than is kept is checked: a page that tries it once is not used
         if find_injection(raw):
             dropped += 1
             continue
