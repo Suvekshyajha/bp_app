@@ -63,12 +63,14 @@ async def fake_chat(
     user_message_id=None,
     regenerate=False,
     document_ids=(),
+    web_mode="",
 ):
     service.calls.append((user_id, conversation_id, query))
     service.chat_options.append({
         "user_message_id": user_message_id,
         "regenerate": regenerate,
         "document_ids": list(document_ids),
+        **({"web_mode": web_mode} if web_mode else {}),
     })
 
     if service.error:

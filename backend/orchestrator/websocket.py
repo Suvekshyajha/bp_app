@@ -132,6 +132,7 @@ async def answer_question(
     user_message_id: str | None = None,
     regenerate: bool = False,
     document_ids: list[str] = (),
+    web_mode: str = "",
 ) -> None:
     """Ask the chat service and pass what it says on to the browser.
 
@@ -160,6 +161,10 @@ async def answer_question(
     # Only passed when documents were chosen
     if document_ids:
         extra["document_ids"] = list(document_ids)
+
+    # Only passed when the user switched web search on
+    if web_mode:
+        extra["web_mode"] = web_mode
 
     events = chat_client.chat(user_id, conversation_id, query, **extra)
 
@@ -456,6 +461,16 @@ async def chat(websocket: WebSocket):
                 })
                 continue
 
+            # Web search is off unless the browser asks for one of these
+            web_mode = data.get("web_mode") or "off"
+
+            if web_mode not in ("off", "auto", "always"):
+                await send({
+                    "error": "Invalid web search setting.",
+                    "conversation_id": conversation_id,
+                })
+                continue
+
             # Forget answers that have finished. One that is only proposing
             # facts no longer blocks its chat (it finishes by itself).
             for key in [k for k, t in turns.items() if not t.running or t.answered]:
@@ -489,6 +504,7 @@ async def chat(websocket: WebSocket):
                     user_message_id,
                     regenerate,
                     document_ids,
+                    "" if web_mode == "off" else web_mode,
                 )
             )
 

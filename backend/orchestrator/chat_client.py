@@ -155,6 +155,16 @@ def _result_for_frontend(message) -> dict:
         if message.chunk_type and message.chunk_type != "text":
             payload["chunk_type"] = message.chunk_type
 
+    # A web source: its address, and what was sent online to find it
+    if message.source_kind == "web":
+        payload.update(
+            filename=message.filename,
+            section_title=message.section_title,
+            url=message.url,
+            source_kind="web",
+            web_query=message.web_query,
+        )
+
     return {
         "id": message.id,
         "score": message.similarity,
@@ -171,6 +181,7 @@ async def chat(
     user_message_id: str | None = None,
     regenerate: bool = False,
     document_ids=(),
+    web_mode: str = "",
 ) -> AsyncIterator[tuple[str, object]]:
     """Ask one question and yield what comes back, as (kind, value) pairs:
 
@@ -199,6 +210,7 @@ async def chat(
             user_message_id=user_message_id or "",
             regenerate=regenerate,
             document_ids=list(document_ids),
+            web_mode=web_mode,
         ),
         timeout=CHAT_TIMEOUT_SECONDS,
         metadata=_metadata(),
