@@ -15,6 +15,7 @@ export interface RetrievedPayload {
   chunk_index?: number;
   section_title?: string;
   page?: number;
+  chunk_type?: string; // text | table | ocr | image_caption
 }
 
 export interface RetrievedMessage {
@@ -66,6 +67,9 @@ export interface Conversation {
   title: string;
   createdAt: string;
   updatedAt: string;
+  // The chat this one continues, and the chat that continues this one
+  continuedFrom?: string | null;
+  continuedTo?: string | null;
   // Created in this browser, but the server has not seen a message for it yet
   isLocal?: boolean;
 }
@@ -81,6 +85,8 @@ export interface ServerConversation {
   title: string | null;
   created_at: string;
   updated_at: string;
+  continued_from?: string | null;
+  continued_to?: string | null;
 }
 
 export interface ServerMessage {
@@ -135,6 +141,12 @@ export interface DocumentInfo {
   // A short safe code such as "no_text" (see components/documentStatus.ts)
   error?: string;
   chunkCount?: number;
+  sizeBytes?: number;
+  // The original can be opened; some pages were scans
+  hasOriginal?: boolean;
+  scanned?: boolean;
+  // Scanned pages of a PDF that were not read (over the OCR limits, or failed)
+  skippedPages?: number;
   createdAt: string;
 }
 
@@ -145,6 +157,10 @@ export interface ServerDocument {
   stage?: string | null;
   error?: string | null;
   chunk_count?: number | null;
+  size_bytes?: number;
+  has_original?: boolean;
+  scanned?: boolean;
+  chunking?: { ocr_skipped_pages?: number } | null;
   created_at: string | null;
 }
 

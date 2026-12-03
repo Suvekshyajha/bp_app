@@ -236,8 +236,14 @@ async def node_generate(state: TurnState) -> dict:
     if state.get("summary"):
         extra_args["summary"] = state["summary"]
 
+    if state.get("carried_summary"):
+        extra_args["carried_summary"] = state["carried_summary"]
+
     if state.get("facts"):
         extra_args["facts"] = state["facts"]
+
+    if state.get("empty_parts"):
+        extra_args["empty_parts"] = state["empty_parts"]
 
     if state.get("no_document_match"):
         extra_args["no_document_match"] = True

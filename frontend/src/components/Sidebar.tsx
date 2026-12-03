@@ -1,12 +1,14 @@
+import { Link } from "react-router-dom";
 import type { Conversation } from "../types";
 import type { ListStatus } from "../hooks/useConversations";
-import { ChatIcon, InfoIcon, LogoutIcon, PlusIcon, TrashIcon } from "./Icons";
+import { ChatIcon, FileIcon, InfoIcon, LogoutIcon, PlusIcon, TrashIcon } from "./Icons";
 
 export function Sidebar({
   conversations,
   selectedId,
   displayName,
   locked,
+  answering = false,
   status,
   hasMore,
   loadingMore,
@@ -22,6 +24,7 @@ export function Sidebar({
   selectedId: string;
   displayName: string;
   locked: boolean;
+  answering?: boolean;
   status: ListStatus;
   hasMore: boolean;
   loadingMore: boolean;
@@ -39,6 +42,12 @@ export function Sidebar({
       <button type="button" className="new-chat-button" onClick={onNew} disabled={locked}>
         <PlusIcon /> New chat
       </button>
+      {answering ? (
+        // Leaving the chat now would cut the answer off
+        <button type="button" className="library-link" disabled title="Wait for the answer to finish"><FileIcon /> Library</button>
+      ) : (
+        <Link to="/library" className="library-link"><FileIcon /> Library</Link>
+      )}
       <div className="conversation-heading">YOUR CHATS <span>{conversations.length}{hasMore ? "+" : ""}</span></div>
       <nav className="conversation-nav" aria-label="Your conversations">
         {conversations.map((conversation) => (

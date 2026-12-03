@@ -28,6 +28,8 @@ function fromServer(item: ServerConversation): Conversation {
     title: item.title?.trim() || DEFAULT_TITLE,
     createdAt: item.created_at,
     updatedAt: item.updated_at,
+    continuedFrom: item.continued_from ?? null,
+    continuedTo: item.continued_to ?? null,
   };
 }
 
@@ -189,6 +191,36 @@ export function useConversations(onAuthError?: () => void) {
     );
   }, []);
 
+  // A long chat was continued: the new chat joins the list, both chats point at
+  // each other, and the new chat opens.
+  const addContinuedConversation = useCallback(
+    (oldId: string, created: { conversation_id: string; title: string }) => {
+      const now = new Date().toISOString();
+
+      setConversations((current) => {
+        const linked = current.map((c) =>
+          c.id === oldId ? { ...c, continuedTo: created.conversation_id } : c,
+        );
+
+        if (linked.some((c) => c.id === created.conversation_id)) return linked;
+
+        return [
+          {
+            id: created.conversation_id,
+            title: created.title || DEFAULT_TITLE,
+            createdAt: now,
+            updatedAt: now,
+            continuedFrom: oldId,
+            continuedTo: null,
+          },
+          ...linked,
+        ];
+      });
+      setSelectedId(created.conversation_id);
+    },
+    [],
+  );
+
   // Takes the chat off the list. Deleting it on the server is the caller's job
   // (deleteChat in api.ts), done first.
   const deleteConversation = useCallback(
@@ -196,7 +228,14 @@ export function useConversations(onAuthError?: () => void) {
       hidden.add(id);
       safeSetJson(hiddenKey(), [...hidden]);
 
-      const remaining = conversations.filter((c) => c.id !== id);
+      // The server clears the links of a deleted chat; do the same here
+      const remaining = conversations
+        .filter((c) => c.id !== id)
+        .map((c) => ({
+          ...c,
+          continuedFrom: c.continuedFrom === id ? null : c.continuedFrom,
+          continuedTo: c.continuedTo === id ? null : c.continuedTo,
+        }));
 
       if (remaining.length === 0) {
         const record = newRecord(crypto.randomUUID());
@@ -225,6 +264,7 @@ export function useConversations(onAuthError?: () => void) {
     selectConversation,
     touchConversation,
     markSynced,
+    addContinuedConversation,
     deleteConversation,
   };
 }

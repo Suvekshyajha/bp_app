@@ -155,6 +155,78 @@ async def _ask_summarizer(previous: str, folded: list[dict]) -> str:
     return response.choices[0].message.content or ""
 
 
+class SummaryError(Exception):
+    """The summary of a chat could not be made (no text in the message)."""
+
+
+# How many messages go to the summarizer at once when a chat is carried over
+CARRY_BATCH = 20
+
+
+async def build_carried_summary(conversation_id: str) -> str:
+    """A summary of the whole chat for the chat that continues it: the rolling
+    summary so far plus every remembered message after it (forgotten ones are
+    left out by repository.summary_state). Raises SummaryError when it cannot
+    be made, so the caller creates nothing."""
+
+    state = await asyncio.to_thread(repository.summary_state, conversation_id)
+
+    if state is None:
+        raise SummaryError("chat not found")
+
+    text = state["summary"]
+    messages = state["messages"]
+
+    if not messages and not text:
+        raise SummaryError("nothing to summarize")
+
+    try:
+        # Long chats go in batches, each one folded into the summary so far
+        for start in range(0, max(len(messages), 1), CARRY_BATCH):
+            batch = messages[start:start + CARRY_BATCH]
+
+            if not batch:
+                break
+
+            reply = await asyncio.wait_for(
+                _ask_summarizer(text, batch), SUMMARY_TIMEOUT_SECONDS
+            )
+            text = _clean(reply).strip()[:SUMMARY_MAX_CHARS]
+
+            if not text:
+                raise SummaryError("empty summary")
+    except SummaryError:
+        raise
+    except Exception as error:
+        # Only the kind of error: its text may repeat the conversation
+        raise SummaryError(type(error).__name__) from None
+
+    return text
+
+
+async def refresh_carried(conversation_id: str) -> bool:
+    """Rebuild the carried summary of the chat that continues this one, after
+    a forget, edit or delete cleared it. Never raises: when it fails the
+    summary stays cleared, which is safe. True when a new one was saved."""
+
+    try:
+        state = await asyncio.to_thread(repository.carried_state, conversation_id)
+
+        if state is None or state["has_summary"]:
+            return False
+
+        text = await build_carried_summary(conversation_id)
+        saved = await asyncio.to_thread(
+            repository.save_carried, state["new_id"], state["version"], text
+        )
+
+        logger.info("Carried summary %s", "refreshed" if saved else "skipped (chat changed meanwhile)")
+        return saved
+    except Exception as error:
+        logger.warning("Carried summary refresh failed (%s)", type(error).__name__)
+        return False
+
+
 async def update_summary(conversation_id: str) -> bool:
     """Fold the oldest unsummarized turns of a chat into its summary, if the
     chat has grown enough. Returns True when a new summary was saved.

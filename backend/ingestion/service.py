@@ -42,6 +42,10 @@ def _too_large() -> Refused:
     return Refused(Code.OUT_OF_RANGE, f"File is larger than {limits.MAX_UPLOAD_MB} MB.")
 
 
+def _megabytes(size: int) -> str:
+    return f"{size / 1024 / 1024:g}"
+
+
 def _clean_filename(raw: str | None) -> str:
     """No folders and no control characters. (Cut to 120 characters later, after
     the extension has been read.)"""
@@ -61,7 +65,16 @@ def _chunking_summary(report_json: str | None):
         strategy_used=report.get("used_strategy"),
         fallback_reason=report.get("fallback_reason") or "",
         chunk_count=report.get("chunk_count"),
+        ocr_skipped_pages=report.get("ocr_skipped_pages", 0),
     )
+
+
+def _was_scanned(report_json: str | None) -> bool:
+    try:
+        report = json.loads(report_json or "{}")
+    except ValueError:
+        return False
+    return bool(report.get("ocr_pages") or report.get("ocr_skipped_pages"))
 
 
 def _public(document: dict) -> ingest_pb2.Document:
@@ -73,6 +86,9 @@ def _public(document: dict) -> ingest_pb2.Document:
         stage=document["stage"],  # None leaves an optional field unset
         error=document["error"],
         chunk_count=document["chunk_count"],
+        size_bytes=document["size_bytes"],
+        has_original=document["has_original"],
+        scanned=_was_scanned(document["report"]),
         created_at=created.isoformat() + "Z" if created else None,
         chunking=_chunking_summary(document["report"]),
     )
@@ -125,6 +141,38 @@ def _call(method):
     return wrapped
 
 
+def _stream_call(method):
+    """_call for a method that answers with a stream of messages."""
+
+    name = method.__name__
+
+    @functools.wraps(method)
+    def wrapped(self, request, context):
+        metadata = dict(context.invocation_metadata() or ())
+        set_request_id(metadata.get("x-request-id"))
+        started = time.monotonic()
+
+        try:
+            user_id = auth.require_user(metadata)
+            yield from method(self, request, user_id)
+
+        except Refused as refusal:
+            logger.warning(
+                "%s refused: %s: %s (%d ms)",
+                name, refusal.code.name, refusal.detail,
+                int((time.monotonic() - started) * 1000),
+            )
+            context.abort(refusal.code, refusal.detail)
+
+        except Exception:
+            logger.exception("%s crashed", name)
+            context.abort(Code.INTERNAL, "Internal error.")
+
+        logger.info("%s -> OK (%d ms)", name, int((time.monotonic() - started) * 1000))
+
+    return wrapped
+
+
 class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
 
     @_call
@@ -152,6 +200,13 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
                 for message in requests:
                     block = message.chunk
                     size += len(block)
+                    if size > limits.MAX_TYPE_BYTES[source_type]:
+                        logger.warning("Upload refused: over the limit for %s files.", source_type)
+                        raise Refused(
+                            Code.OUT_OF_RANGE,
+                            f"{source_type.upper()} files can be at most "
+                            f"{_megabytes(limits.MAX_TYPE_BYTES[source_type])} MB.",
+                        )
                     if size > limits.MAX_UPLOAD_BYTES:
                         logger.warning(f"Upload refused: the file is larger than {limits.MAX_UPLOAD_MB} MB.")
                         raise _too_large()
@@ -194,6 +249,15 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
                     f"You can keep at most {limits.MAX_DOCS_PER_USER} documents. Delete one first.",
                 )
 
+            # A failed document being queued again is already counted
+            if existing is None and repository.user_total_bytes(user_id) + size > limits.MAX_TOTAL_BYTES:
+                logger.warning("Upload refused: the user's space is full.")
+                raise Refused(
+                    Code.OUT_OF_RANGE,
+                    f"Not enough space: you can keep at most {_megabytes(limits.MAX_TOTAL_BYTES)} MB. "
+                    "Delete a document first.",
+                )
+
             # The file goes in place BEFORE the row exists, so the worker never
             # picks up a job whose file is missing
             os.replace(temporary, limits.UPLOAD_DIR / document_id)
@@ -204,14 +268,17 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
                 try:
                     file_store.put(user_id, document_id, limits.UPLOAD_DIR / document_id)
                 except Exception as error:
-                    logger.error("Could not store an upload in the bucket: %s", type(error).__name__)
+                    logger.error("Could not store an original: %s", type(error).__name__)
                     _remove(limits.UPLOAD_DIR / document_id)
                     raise Refused(
                         Code.UNAVAILABLE,
                         "File storage is not reachable. Try again in a moment.",
                     ) from None
 
-            document, created = repository.create_document(user_id, file_hash, filename, source_type)
+            document, created = repository.create_document(
+                user_id, file_hash, filename, source_type,
+                size_bytes=size, has_original=file_store.enabled(),
+            )
             if not created and document["status"] not in (limits.PENDING, limits.PROCESSING):
                 logger.debug(f"Upload lost a race with a finished upload of document {document_id}.")
                 _remove(limits.UPLOAD_DIR / document_id)  # lost a race with a finished upload
@@ -236,11 +303,38 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
             raise _not_found()
         return _public(document)
 
+    @_stream_call
+    def GetFile(self, request, user_id: str):
+        document = repository.get_document(user_id, request.document_id)
+        if document is None:
+            raise _not_found()
+
+        unavailable = Refused(Code.NOT_FOUND, "The original file is not available.")
+        if not document["has_original"]:
+            raise unavailable
+
+        limits.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        copy = limits.UPLOAD_DIR / f".tmp-{uuid.uuid4().hex}"
+
+        try:
+            try:
+                file_store.fetch(user_id, document["id"], copy)
+            except Exception as error:
+                logger.error("Could not read an original: %s", type(error).__name__)
+                raise unavailable from None
+
+            with open(copy, "rb") as handle:
+                while block := handle.read(1024 * 1024):
+                    yield ingest_pb2.FilePiece(chunk=block)
+        finally:
+            _remove(copy)
+
     @_call
     def DeleteDocument(self, request, user_id: str):
         document_id = request.document_id
 
-        if repository.get_document(user_id, document_id) is None:
+        document = repository.get_document(user_id, document_id)
+        if document is None:
             raise _not_found()
 
         # Same order as deleting a chat: mark, chunks, then the row
@@ -255,7 +349,7 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
                 "The search index is not reachable. Try again in a moment.",
             ) from None
 
-        if file_store.enabled():
+        if document["has_original"] or file_store.enabled():
             try:
                 file_store.delete(user_id, document_id)
             except Exception as error:

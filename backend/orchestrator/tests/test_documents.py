@@ -253,3 +253,50 @@ def test_an_uppercase_uuid_is_sent_in_its_canonical_form(logged_in, user, fake_i
     logged_in.get(f"/api/documents/{DOC.upper()}")
 
     assert fake_ingest.calls == [("get", user.id, DOC)]
+
+
+# ---------- downloading the original ----------
+
+@pytest.mark.parametrize("name, content_type", [
+    ("a.pdf", "application/pdf"),
+    ("a.DOCX", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    ("a.txt", "text/plain; charset=utf-8"),
+    ("a.md", "text/plain; charset=utf-8"),
+])
+def test_download_headers(logged_in, user, fake_ingest, name, content_type):
+    fake_ingest.document = {"id": DOC, "filename": name, "status": "ready"}
+
+    response = logged_in.get(f"/api/documents/{DOC}/file")
+
+    assert response.status_code == 200
+    assert response.content == b"content"
+    assert response.headers["content-type"] == content_type
+    assert response.headers["content-disposition"] == f"attachment; filename*=UTF-8''{name}"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["cache-control"] == "private, no-store"
+    assert ("file", user.id, DOC) in fake_ingest.calls
+
+
+def test_a_nepali_name_with_quotes_survives(logged_in, fake_ingest):
+    from urllib.parse import unquote
+
+    name = 'नेपाल "a";.pdf'
+    fake_ingest.document = {"id": DOC, "filename": name, "status": "ready"}
+
+    header = logged_in.get(f"/api/documents/{DOC}/file").headers["content-disposition"]
+
+    assert '"' not in header and ";" not in header.split("''")[1]
+    assert unquote(header.split("''")[1]) == name
+
+
+def test_download_needs_a_session(client, fake_ingest):
+    assert client.get(f"/api/documents/{DOC}/file").status_code == 401
+    assert fake_ingest.calls == []
+
+
+def test_download_of_a_missing_file_is_404(logged_in, fake_ingest):
+    fake_ingest.error = IngestError(404, "The original file is not available.")
+
+    response = logged_in.get(f"/api/documents/{DOC}/file")
+
+    assert response.status_code == 404

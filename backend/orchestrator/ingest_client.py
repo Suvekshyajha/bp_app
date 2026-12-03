@@ -166,6 +166,7 @@ def _document(message: ingest_pb2.Document) -> dict:
             "strategy_used": optional(summary, "strategy_used"),
             "fallback_reason": summary.fallback_reason,
             "chunk_count": optional(summary, "chunk_count"),
+            "ocr_skipped_pages": summary.ocr_skipped_pages,
         }
 
     return {
@@ -177,6 +178,9 @@ def _document(message: ingest_pb2.Document) -> dict:
         "chunk_count": message.chunk_count,
         "created_at": optional(message, "created_at"),
         "chunking": chunking,
+        "size_bytes": message.size_bytes,
+        "has_original": message.has_original,
+        "scanned": message.scanned,
     }
 
 
@@ -215,6 +219,19 @@ async def get_document(user_id: str, document_id: str) -> dict:
         REQUEST_TIMEOUT_SECONDS,
     )
     return _document(answer)
+
+
+async def get_file(user_id: str, document_id: str) -> bytes:
+    """The original upload. At most MAX_UPLOAD_MB, so it is held in memory."""
+
+    metadata = _metadata(user_id)
+    request = ingest_pb2.GetDocumentRequest(document_id=document_id)
+
+    try:
+        pieces = _get_stub().GetFile(request, metadata=metadata, timeout=UPLOAD_TIMEOUT_SECONDS)
+        return b"".join([piece.chunk async for piece in pieces])
+    except grpc.aio.AioRpcError as error:
+        raise _to_error(error) from None
 
 
 async def delete_document(user_id: str, document_id: str) -> None:

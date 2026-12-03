@@ -55,6 +55,11 @@ class FakeService(ingest_pb2_grpc.DocumentServiceServicer):
         await self._record("GetDocument", request, context)
         return ingest_pb2.Document(id=request.document_id)
 
+    async def GetFile(self, request, context):
+        await self._record("GetFile", request, context)
+        yield ingest_pb2.FilePiece(chunk=b"hello ")
+        yield ingest_pb2.FilePiece(chunk=b"world")
+
     async def DeleteDocument(self, request, context):
         await self._record("DeleteDocument", request, context)
         return ingest_pb2.DeleteDocumentResponse()
@@ -96,6 +101,8 @@ async def test_a_document_keeps_the_shape_the_browser_knows(service):
     assert listed == [{
         "id": DOC, "filename": "a.txt", "status": "ready", "stage": None,
         "error": None, "chunk_count": 3, "created_at": None, "chunking": None,
+        "size_bytes": 0,
+        "has_original": False, "scanned": False,
     }]
 
 
@@ -203,3 +210,36 @@ async def test_close_drops_the_channel(service):
     await real.close()
 
     assert real._channel is None and real._stub is None
+
+
+@pytest.mark.asyncio
+async def test_skipped_scanned_pages_reach_the_browser(service):
+    service.upload_answer = ingest_pb2.UploadResponse(
+        document=ingest_pb2.Document(
+            id=DOC, filename="scan.pdf", status="ready",
+            chunking=ingest_pb2.ChunkingSummary(ocr_skipped_pages=4),
+        ),
+        existing=True,
+    )
+
+    _, body = await real.upload("alice-id", "scan.pdf", io.BytesIO(b"x"))
+
+    assert body["chunking"]["ocr_skipped_pages"] == 4
+
+
+@pytest.mark.asyncio
+async def test_a_file_is_collected_from_its_pieces(service):
+    assert await real.get_file("alice-id", DOC) == b"hello world"
+
+    method, metadata, request = service.calls[0]
+    assert (method, request.document_id, metadata["x-user-id"]) == ("GetFile", DOC, "alice-id")
+
+
+@pytest.mark.asyncio
+async def test_a_missing_file_is_404(service):
+    service.error = (grpc.StatusCode.NOT_FOUND, "The original file is not available.")
+
+    with pytest.raises(real.IngestError) as caught:
+        await real.get_file("alice-id", DOC)
+
+    assert caught.value.status == 404

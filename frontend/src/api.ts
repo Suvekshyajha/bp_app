@@ -111,6 +111,10 @@ function toDocument(item: ServerDocument): DocumentInfo {
     stage: item.stage ?? undefined,
     error: item.error ?? undefined,
     chunkCount: item.chunk_count ?? undefined,
+    sizeBytes: item.size_bytes ?? undefined,
+    hasOriginal: item.has_original || undefined,
+    scanned: item.scanned || undefined,
+    skippedPages: item.chunking?.ocr_skipped_pages || undefined,
     createdAt: item.created_at ?? new Date(0).toISOString(),
   };
 }
@@ -155,6 +159,20 @@ export async function uploadDocument(file: File): Promise<DocumentInfo> {
   return toDocument((await response.json()) as ServerDocument);
 }
 
+export async function fetchOriginal(id: string): Promise<Blob> {
+  const response = await fetch(
+    API_BASE_URL + "/api/documents/" + encodeURIComponent(id) + "/file",
+    { credentials: "include" },
+  );
+
+  if (response.status === 404) {
+    throw new Error("The original file is not available.");
+  }
+  if (!response.ok) throw await documentError(response);
+
+  return response.blob();
+}
+
 export async function deleteDocument(id: string): Promise<void> {
   const response = await fetch(
     API_BASE_URL + "/api/documents/" + encodeURIComponent(id),
@@ -189,6 +207,26 @@ export async function setMessageForgotten(
   if (response.status === 401) throw new UnauthorizedError();
   if (response.status === 404) throw new NotFoundError();
   if (!response.ok) throw new Error("HTTP " + response.status);
+}
+
+// Starts a new chat from a summary of a long one. Asking again for the same
+// chat returns the chat that was already started.
+export async function continueConversation(
+  conversationId: string,
+): Promise<{ conversation_id: string; title: string }> {
+  const response = await fetch(
+    API_BASE_URL +
+      "/api/conversations/" +
+      encodeURIComponent(conversationId) +
+      "/continue",
+    { method: "POST", credentials: "include" },
+  );
+
+  if (response.status === 401) throw new UnauthorizedError();
+  if (response.status === 404) throw new NotFoundError();
+  if (!response.ok) throw new Error("HTTP " + response.status);
+
+  return (await response.json()) as { conversation_id: string; title: string };
 }
 
 // Deletes a chat for good, including what the AI remembers from it.

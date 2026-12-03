@@ -17,6 +17,7 @@ import facts
 import facts_repo
 import repository
 import rerank
+import summary
 from crypto import check_configured
 from database import Base, engine, migrate_schema
 from common.database import create_schema
@@ -122,6 +123,7 @@ def to_retrieved_message(item: dict) -> chat_pb2.RetrievedMessage:
         chunk_index=payload.get("chunk_index") or 0,
         section_title=payload.get("section_title") or "",
         page=payload.get("page") or 0,
+        chunk_type=payload.get("chunk_type") or "",
     )
 
 
@@ -467,6 +469,8 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
                     title=item["title"],
                     created_at=to_timestamp(item["created_at"]),
                     updated_at=to_timestamp(item["updated_at"]),
+                    continued_from=item.get("continued_from", ""),
+                    continued_to=item.get("continued_to", ""),
                 )
                 for item in items
             ],
@@ -503,7 +507,13 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         )
         by_answer = {answer_id_for(message_id): p for message_id, p in waiting.items()}
 
+        continued_from, continued_to = await asyncio.to_thread(
+            repository.continuation_links, request.user_id, request.conversation_id
+        )
+
         return chat_pb2.ListMessagesResponse(
+            continued_from=continued_from,
+            continued_to=continued_to,
             messages=[
                 chat_pb2.Message(
                     id=item["id"],
@@ -531,6 +541,43 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             ],
             next_page_token=next_cursor or "",
         )
+
+    async def ContinueConversation(self, request, context):
+        if not request.user_id or not request.conversation_id:
+            await context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT,
+                "user_id and conversation_id are required",
+            )
+
+        try:
+            # Already continued (or not this user's chat): no model call
+            existing = await asyncio.to_thread(
+                repository.existing_continuation,
+                request.user_id,
+                request.conversation_id,
+            )
+
+            if existing is None:
+                try:
+                    text = await summary.build_carried_summary(request.conversation_id)
+                except summary.SummaryError as error:
+                    logger.warning("Could not summarize a chat to continue it (%s)", error)
+                    await context.abort(
+                        grpc.StatusCode.UNAVAILABLE, "Could not summarize the chat."
+                    )
+
+                existing = await asyncio.to_thread(
+                    repository.continue_conversation,
+                    request.user_id,
+                    request.conversation_id,
+                    str(uuid.uuid4()),
+                    text,
+                )
+
+        except ConversationNotFound:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Conversation not found.")
+
+        return chat_pb2.ContinueReply(conversation_id=existing[0], title=existing[1])
 
     async def DeleteConversation(self, request, context):
         if not request.user_id or not request.conversation_id:

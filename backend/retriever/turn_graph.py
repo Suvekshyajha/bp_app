@@ -16,11 +16,13 @@ else by then).
              check_replay --replay--> replay -> END
                   |fresh
                   v
-    cut_old -> load_history -> rewrite_question -> plan_search
+    cut_old -> load_history -> rewrite_question -> split_question -> plan_search
                                                         |
                                     +-------------------+-------------------+
                                     v                   v                   v
-                              retrieve_chat       retrieve_docs        assess_care
+                              retrieve_chat   retrieve_part x N (Send)  assess_care
+                                    |                   v                   |
+                                    |              merge_parts              |
                                     +-------------------+-------------------+
                                                         v
                                   review_search --no excerpt--> retry_search
@@ -38,15 +40,18 @@ approve_facts pauses the graph (LangGraph interrupt) until the user approves
 the proposed facts; resolve_facts resumes it. The checkpointer that keeps a
 paused run is graph_store.saver.
 
-The two searches and assess_care run at the same time (they write different
-state keys, so no reducer is needed) and emit_context waits for all three.
+The chat search, the document searches (one per sub-question) and assess_care
+run at the same time; part_results is the one key with a reducer (operator.add).
+review_search waits for all of them.
 """
 
 from langgraph.graph import END, START, StateGraph
 
 # The "fresh" path, in order. The steps in PARALLEL run at the same time.
-BEFORE_SEARCH = ["cut_old", "load_history", "rewrite_question", "plan_search"]
-PARALLEL = ["retrieve_chat", "retrieve_docs", "assess_care"]
+BEFORE_SEARCH = ["cut_old", "load_history", "rewrite_question", "split_question", "plan_search"]
+# retrieve_part runs once per sub-question (Send); merge_parts joins them. A
+# later task adds retrieve_web here.
+PARALLEL = ["retrieve_chat", "merge_parts", "assess_care"]
 AFTER_SEARCH = ["emit_context", "save_question", "generate"]
 JOIN = "review_search"  # waits for the parallel steps, then may retry once
 
@@ -83,7 +88,9 @@ def build(turn=None):
     g.add_node("rewrite_question", turn.node_rewrite_question)
     g.add_node("plan_search", turn.node_plan_search)
     g.add_node("retrieve_chat", turn.node_retrieve_chat)
-    g.add_node("retrieve_docs", turn.node_retrieve_docs)
+    g.add_node("split_question", turn.node_split_question)
+    g.add_node("retrieve_part", turn.node_retrieve_part)
+    g.add_node("merge_parts", turn.node_merge_parts)
     g.add_node("assess_care", turn.node_assess_care)
     g.add_node("review_search", turn.node_review_search)
     g.add_node("retry_search", turn.node_retry_search)
@@ -114,7 +121,13 @@ def build(turn=None):
 
     # Fan out: the parallel steps start as soon as plan_search is done...
     for step in PARALLEL:
-        g.add_edge(BEFORE_SEARCH[-1], step)
+        if step != "merge_parts":
+            g.add_edge(BEFORE_SEARCH[-1], step)
+
+    # ...the document search once per part (route_parts always gives at least
+    # one), merged when all the parts are done...
+    g.add_conditional_edges(BEFORE_SEARCH[-1], turn.route_parts, ["retrieve_part"])
+    g.add_edge("retrieve_part", "merge_parts")
 
     # ...and review_search starts only when ALL have finished (a list of
     # sources means "wait for all of them"). If the documents gave nothing,

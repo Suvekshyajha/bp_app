@@ -393,6 +393,7 @@ def doc_hit(id="c1", content="Revenue was five."):
             "chunk_index": 2,
             "section_title": "Results",
             "page": 3,
+            "chunk_type": "table",
             "content": content,
             "role": None,
             "timestamp": "2026-11-01T10:00:00+00:00",
@@ -539,6 +540,7 @@ def test_context_for_storage_keeps_document_fields_only_for_excerpts():
         "chunk_index": 2,
         "section_title": "Results",
         "page": 3,
+        "chunk_type": "table",
     }
 
 

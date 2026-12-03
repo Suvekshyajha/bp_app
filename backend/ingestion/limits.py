@@ -36,6 +36,13 @@ MAX_UPLOAD_MB = _int_env("MAX_UPLOAD_MB", 10)
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 MAX_DOCS_PER_USER = _int_env("MAX_DOCS_PER_USER", 20)
 
+# Per file, by type (MAX_UPLOAD_MB above still caps every file), and per user
+MAX_TYPE_BYTES = {
+    kind: _int_env(f"MAX_{kind.upper()}_MB", default) * 1024 * 1024
+    for kind, default in (("pdf", 10), ("docx", 5), ("txt", 2), ("md", 2))
+}
+MAX_TOTAL_BYTES = _int_env("MAX_TOTAL_MB", 100) * 1024 * 1024
+
 ALLOWED_EXTENSIONS = (".pdf", ".docx", ".txt", ".md")
 SOURCE_TYPES = ("pdf", "docx", "txt", "md")
 
@@ -43,8 +50,40 @@ SOURCE_TYPES = ("pdf", "docx", "txt", "md")
 
 MAX_PDF_PAGES = 300
 MAX_DOCX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024  # zip-bomb guard
+# Memory follows the number of XML elements, not the bytes: 6 million empty
+# paragraphs (a 138 KB file) took over 1 GB. Measured genuine documents: a
+# 400-page report has about 240,000 elements, and a text-heavy one at the
+# MAX_TEXT_CHARS limit with tiny runs about 420,000.
+MAX_DOCX_ELEMENTS = _int_env("MAX_DOCX_ELEMENTS", 1_500_000)
+# The child process may not use more than this much address space (Linux only)
+PARSE_MEMORY_LIMIT_MB = _int_env("PARSE_MEMORY_LIMIT_MB", 1024)
 MAX_TEXT_CHARS = 2_000_000
+# Finding the tables of a PDF is slow (pdfplumber). Pages past this many
+# seconds use the older, quicker whitespace heuristic instead.
+PDF_TABLE_SECONDS = _int_env("PDF_TABLE_SECONDS", 20)
 PARSE_TIMEOUT_SECONDS = 60
+
+# ---------- OCR of scanned PDF pages ----------
+
+OCR_ENABLED = os.getenv("OCR_ENABLED", "true").strip().lower() != "false"
+OCR_MIN_TEXT_CHARS = 40  # a page with less text than this, and a picture, is a scan
+MAX_OCR_PAGES = _int_env("MAX_OCR_PAGES", 30)
+OCR_DPI = 200
+MAX_OCR_PIXELS = 6_000_000  # a very large page is rendered smaller
+OCR_TIME_BUDGET_SECONDS = _int_env("OCR_TIME_BUDGET_SECONDS", 180)
+# The OCR engine needs about 700 MB, on top of the parser's own limit
+OCR_EXTRA_MEMORY_MB = 1536
+
+# ---------- Picture captions (on only when CAPTION_MODEL is set) ----------
+
+MAX_IMAGES_PER_DOCUMENT = 20
+MIN_IMAGE_PIXELS = 100 * 100
+MAX_IMAGE_PIXELS = 25_000_000
+CAPTION_IMAGE_SIDE = 1024
+CAPTION_TIMEOUT_SECONDS = 20
+CAPTION_TIME_BUDGET_SECONDS = 90
+CAPTION_MAX_TOKENS = 250
+MAX_CAPTION_CHARS = 1000
 
 # ---------- Chunking ----------
 

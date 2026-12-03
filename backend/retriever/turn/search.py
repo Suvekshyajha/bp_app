@@ -1,12 +1,12 @@
 """Searching past messages and documents: plan_search, retrieve_chat,
-retrieve_docs, review_search and the one retry_search."""
+review_search and the one retry_search. The document search itself is one
+retrieve_part per sub-question (turn/planning.py)."""
 
 import asyncio
 import logging
 import os
 
 import doc_retrieval
-import doc_summary
 import facts
 import repository
 from embeddings import embed_query
@@ -178,38 +178,9 @@ async def node_retrieve_chat(state: TurnState) -> dict:
     }
 
 
-@_logged("retrieve_docs")
-async def node_retrieve_docs(state: TurnState) -> dict:
-    """Excerpts of the chosen documents, or of the whole library when none were chosen."""
-
-    document_ids = state.get("document_ids") or []
-    doc_results: list[dict] = []
-
-    # "Summarize this" about chosen documents: all of them, not the best
-    # matches (doc_summary.py). None means it failed: search as usual.
-    if document_ids and doc_summary.wants_whole_document(state["query"]):
-        whole = await doc_summary.whole_document_context(state["user_id"], list(document_ids))
-
-        if whole:
-            return {"doc_results": whole}
-
-    if document_ids:
-        doc_results = await _retrieve_documents(
-            state.get("vectors"), state["user_id"], list(document_ids), DOCUMENT_CONTEXT_LIMIT,
-            state.get("search_query") or state["query"],
-        )
-    elif state.get("library"):
-        doc_results = await _retrieve_documents(
-            state.get("vectors"), state["user_id"], None, DOCUMENT_CONTEXT_LIMIT,
-            state.get("search_query") or state["query"],
-        )
-
-    return {"doc_results": doc_results}
-
-
 # ---------- A second search when the first found nothing ----------
 #
-# [retrieve_chat | retrieve_docs | assess_care] -> review_search
+# [retrieve_chat | retrieve_part -> merge_parts | assess_care] -> review_search
 #     --found something, or no documents to search--> emit_context
 #     --documents but no excerpt--> retry_search -> emit_context
 
@@ -262,6 +233,7 @@ async def node_retry_search(state: TurnState) -> dict:
 
     return {
         "doc_results": found,
+        "empty_parts": [],  # the retry is one whole-question search: no per-part labels
         "search_retried": True,
         "no_document_match": not found,
     }

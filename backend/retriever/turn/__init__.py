@@ -15,7 +15,8 @@ The graph nodes live in the module for their part of the turn:
   replay    check_replay, replay         (the same question again)
   memory    cut_old, load_history        (+ indexing, memory search, forget)
   rewrite   rewrite_question
-  search    plan_search, retrieve_chat, retrieve_docs, review_search, retry_search
+  planning  split_question, retrieve_part, merge_parts   (sub-questions, searched in parallel)
+  search    plan_search, retrieve_chat, review_search, retry_search
   care      assess_care                  (care level, helplines)
   answer    emit_context, save_question, generate
   approval  propose_facts, approve_facts, save_facts

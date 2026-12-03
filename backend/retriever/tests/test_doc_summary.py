@@ -477,11 +477,11 @@ async def test_document_text_cannot_close_its_block(model, monkeypatch):
         assert call.count("</document_part>") == 1  # only the real closing tag
 
 
-# ---------- the retrieve_docs node ----------
+# ---------- the retrieve_part node (the document search of a plain question) ----------
 
 @pytest.fixture
 def node_parts(monkeypatch):
-    from turn import search
+    from turn import planning, search
 
     calls = {"whole": [], "search": []}
 
@@ -495,46 +495,54 @@ def node_parts(monkeypatch):
 
     monkeypatch.setattr(doc_summary, "whole_document_context", whole)
     monkeypatch.setattr(search, "_retrieve_documents", searched)
-    return search, calls
+    return planning, calls
 
 
 def state(query, document_ids):
-    return {"user_id": ALICE, "query": query, "document_ids": document_ids, "vectors": {"dense": [1.0]}}
+    return {
+        "user_id": ALICE, "query": query, "document_ids": document_ids, "vectors": {"dense": [1.0]},
+        "part": {"question": query, "document_ids": document_ids or None, "label": query},
+        "part_index": 0, "part_total": 1,
+    }
+
+
+def found(result):
+    return {"doc_results": result["part_results"][0]["results"]}
 
 
 @pytest.mark.asyncio
 async def test_the_node_uses_the_whole_document_for_a_summary_request(node_parts):
-    search, calls = node_parts
+    planning, calls = node_parts
     calls["whole_result"] = [{"id": "summary"}]
 
-    result = await search.node_retrieve_docs(state("summarize this", [DOC_A]))
+    result = found(await planning.node_retrieve_part(state("summarize this", [DOC_A])))
 
     assert result == {"doc_results": [{"id": "summary"}]} and calls["search"] == []
 
 
 @pytest.mark.asyncio
 async def test_the_node_searches_when_the_whole_read_fails(node_parts):
-    search, calls = node_parts
+    planning, calls = node_parts
     calls["whole_result"] = None
 
-    result = await search.node_retrieve_docs(state("summarize this", [DOC_A]))
+    result = found(await planning.node_retrieve_part(state("summarize this", [DOC_A])))
 
     assert result == {"doc_results": [{"id": "hit"}]} and len(calls["search"]) == 1
 
 
 @pytest.mark.asyncio
 async def test_the_node_ignores_summary_words_without_chosen_documents(node_parts):
-    search, calls = node_parts
+    planning, calls = node_parts
 
-    await search.node_retrieve_docs({**state("summarize my documents", []), "library": [{"document_id": DOC_A}]})
+    await planning.node_retrieve_part({**state("summarize my documents", []), "library": [{"document_id": DOC_A}]})
 
     assert calls["whole"] == []
 
 
 @pytest.mark.asyncio
 async def test_a_detail_question_searches_as_before(node_parts):
-    search, calls = node_parts
+    planning, calls = node_parts
 
-    await search.node_retrieve_docs(state("what does page 3 say about fees", [DOC_A]))
+    await planning.node_retrieve_part(state("what does page 3 say about fees", [DOC_A]))
 
     assert calls["whole"] == [] and len(calls["search"]) == 1

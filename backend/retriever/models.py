@@ -29,6 +29,16 @@ class Conversation(Base):
     summary = Column(EncryptedText, nullable=True)
     summary_until = Column(String, nullable=True)
     summary_version = Column(Integer, nullable=True)
+
+    # A chat continued in a new one (see repository.continue_conversation).
+    # `carried_summary` is the new chat's memory of the old one, encrypted: it
+    # is made from message text. It is separate from `summary`, whose
+    # `summary_until` points at a message of the same chat. `carried_version`
+    # guards a background refresh the same way `summary_version` does.
+    continued_from = Column(String, nullable=True)
+    continued_to = Column(String, nullable=True)
+    carried_summary = Column(EncryptedText, nullable=True)
+    carried_version = Column(Integer, nullable=True)
     created_at = Column(
         UTCDateTime,
         default=lambda: datetime.now(timezone.utc),

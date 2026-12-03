@@ -17,6 +17,7 @@ import logging
 import os
 import time
 
+import captions
 import file_store
 import limits
 import qdrant_docs
@@ -24,8 +25,8 @@ import repository
 from analyzer import analyze
 from chunking import run_chunking
 from chunking.validate import ChunkingError
-from common.sanitize import strip_hidden_characters
-from doc_model import ParsedDocument, assign_section_paths
+from common.sanitize import clean_for_prompt, strip_hidden_characters
+from doc_model import Block, ParsedDocument, assign_section_paths
 from parsers import ParseError, parse_in_child
 from stats import compute_stats
 from common.log import set_request_id
@@ -65,13 +66,47 @@ def _clean(parsed: ParsedDocument) -> ParsedDocument:
 
     kept = []
     for block in parsed.blocks:
-        block.text = strip_hidden_characters(block.text).strip()
+        # Text read out of pictures also loses our prompt tags here
+        clean = strip_hidden_characters if block.kind == "text" else clean_for_prompt
+        block.text = clean(block.text).strip()
         if block.text:
             kept.append(block)
 
     parsed.blocks = kept
     assign_section_paths(kept)
     return parsed
+
+
+def _add_captions(parsed: ParsedDocument, document_id: str) -> None:
+    """Turn the collected pictures into caption blocks, each after the block
+    that came before it. A picture that fails is left out, and so are those
+    past the time budget."""
+
+    started = time.monotonic()
+    added = []
+
+    for image in parsed.images:
+        if time.monotonic() - started >= limits.CAPTION_TIME_BUDGET_SECONDS:
+            break
+        if not _is_processing(document_id):
+            raise _Deleted()
+
+        try:
+            caption = captions.caption_image(image.data)
+        except Exception as error:
+            logger.warning("Could not caption a picture: %s", type(error).__name__)
+            continue
+
+        if caption:
+            where = f"Figure on page {image.page}" if image.page else "Figure"
+            text = f"{where}: {caption[:limits.MAX_CAPTION_CHARS]}"
+            added.append((image.after, Block("paragraph", text, page=image.page, kind="image_caption")))
+
+    # From the back, so the earlier positions stay right
+    for after, block in reversed(added):
+        parsed.blocks.insert(after, block)
+
+    parsed.images = []
 
 
 def _embedding_text(chunk) -> str:
@@ -111,6 +146,8 @@ def process_document(document_id: str) -> None:
             limits.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
             file_store.fetch(user_id, document_id, path)
         parsed = parse_in_child(path, document["source_type"])
+        if captions.enabled():
+            _add_captions(parsed, document_id)
         parsed = _clean(parsed)
         if not parsed.blocks:
             raise ParseError(limits.ERR_NO_TEXT)
@@ -167,7 +204,7 @@ def process_document(document_id: str) -> None:
         repository.set_stage(document_id, "storing")
         logger.info("stage=storing document=%s", document_id)
         timings["total_ms"] = int((time.monotonic() - started) * 1000)
-        repository.save_report(document_id, json.dumps({**result.report, "timings": timings}))
+        repository.save_report(document_id, json.dumps({**result.report, **parsed.notes, "timings": timings}))
 
         qdrant_docs.mark_ready(user_id, document_id)
         if not repository.set_ready(document_id, len(result.chunks)):

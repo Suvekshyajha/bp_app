@@ -39,6 +39,11 @@ class Document(Base):
 
     chunk_count = Column(Integer, nullable=False, default=0)
 
+    # The size of the upload, and whether its original is kept (file_store.py).
+    # Rows from before these columns hold NULL, read as 0 and no.
+    size_bytes = Column(Integer, nullable=True, default=0)
+    has_original = Column(Integer, nullable=True, default=0)
+
     # Both describe the document, so both are encrypted at rest.
     # analysis: the validated analysis JSON (the cache, decision D9)
     # report: the chunking report JSON

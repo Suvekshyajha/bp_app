@@ -146,3 +146,17 @@ describe("actions", () => {
     expect(onReload).toHaveBeenCalled();
   });
 });
+
+describe("skipped scanned pages", () => {
+  it("says how many pages of a ready document were not read", () => {
+    setup([{ ...doc("a", "ready"), skippedPages: 4 }]);
+
+    expect(screen.getByText("4 scanned pages were not read")).toBeTruthy();
+  });
+
+  it("says nothing when every page was read", () => {
+    setup([{ ...doc("a", "ready"), skippedPages: 0 }]);
+
+    expect(screen.queryByText(/not read/)).toBeNull();
+  });
+});

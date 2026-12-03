@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FactProposal, Identity } from "../types";
 import {
   UnauthorizedError,
+  continueConversation,
   deleteChat,
   getHealth,
   setMessageForgotten,
@@ -16,6 +17,8 @@ import { ConnectionStatus } from "../components/ConnectionStatus";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { MessageList } from "../components/MessageList";
 import { ChatInput } from "../components/ChatInput";
+import { ContinueBanner } from "../components/ContinueBanner";
+import { ContinuedFromLink } from "../components/ContinuedFromLink";
 import { DocumentPanel } from "../components/DocumentPanel";
 import { Toasts } from "../components/toasts";
 import { MemoryPanel } from "../components/MemoryPanel";
@@ -48,13 +51,16 @@ export function ChatPage({
     selectConversation,
     touchConversation,
     markSynced,
+    addContinuedConversation,
     deleteConversation,
   } = useConversations(onLogout);
 
+  const selectedConversation = conversations.find(
+    (conversation) => conversation.id === selectedId,
+  );
+
   // A brand-new chat the server has not seen has no history to load.
-  const selectedIsLocal =
-    conversations.find((conversation) => conversation.id === selectedId)
-      ?.isLocal ?? false;
+  const selectedIsLocal = selectedConversation?.isLocal ?? false;
 
   const {
     messages,
@@ -811,6 +817,22 @@ export function ChatPage({
       });
   };
 
+  // Start a new chat from a summary of this long one, and open it. A failure
+  // goes back to the banner, which shows it; a lost login logs out.
+  const handleContinue = async () => {
+    try {
+      addContinuedConversation(selectedId, await continueConversation(selectedId));
+      setSidebarOpen(false);
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        onLogout();
+        return;
+      }
+
+      throw error;
+    }
+  };
+
   const handleSelect = (id: string) => {
     selectConversation(id);
     setSidebarOpen(false);
@@ -832,6 +854,7 @@ export function ChatPage({
           selectedId={selectedId}
           displayName={identity.displayName}
           locked={false}
+          answering={sendingIds.size > 0}
           status={listStatus}
           hasMore={hasMore}
           loadingMore={loadingMore}
@@ -913,6 +936,25 @@ export function ChatPage({
           notices={[...documentNotices, ...memoryNotices]}
           onDismiss={dismissNotice}
         />
+
+        <ContinuedFromLink
+          continuedFrom={selectedConversation?.continuedFrom}
+          title={
+            conversations.find((c) => c.id === selectedConversation?.continuedFrom)
+              ?.title
+          }
+          onOpen={handleSelect}
+        />
+
+        {!selectedIsLocal && (
+          <ContinueBanner
+            conversationId={selectedId}
+            messageCount={messages.length}
+            continuedTo={selectedConversation?.continuedTo}
+            onContinue={handleContinue}
+            onOpen={handleSelect}
+          />
+        )}
 
         <MessageList
           key={selectedId}

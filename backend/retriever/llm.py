@@ -42,6 +42,10 @@ PROMPT_BUDGET_CHARS = int(os.getenv("PROMPT_BUDGET_CHARS", "24000"))
 # PROMPT_BUDGET_CHARS after the excerpts.
 DOC_BUDGET_CHARS = int(os.getenv("DOC_BUDGET_CHARS", "12000"))
 
+# How an excerpt that is not plain text is named in its line. A fixed table, so a
+# stored value can never put its own words in the prompt.
+CHUNK_TYPE_LABELS = {"table": "table", "ocr": "scanned page", "image_caption": "figure caption"}
+
 # Past messages (found by search, from any chat) are cut to this many
 # characters each, and the whole block to PAST_BUDGET_CHARS.
 MAX_PAST_MESSAGE_CHARS = int(os.getenv("MAX_PAST_MESSAGE_CHARS", "600"))
@@ -74,6 +78,9 @@ SYSTEM_PROMPT = (
     "- You may receive a summary of the earlier part of this conversation "
     "inside <conversation_summary> tags. It stands in for messages that no "
     "longer fit. Use it as your memory of that part of the chat.\n"
+    "- You may receive a summary of an earlier chat that this one continues "
+    "inside <carried_summary> tags. Use it as your memory of that chat, and "
+    "carry on from it without announcing that it is a summary.\n"
     "- You may receive short facts about the user inside <user_facts> "
     "tags, remembered from earlier chats. Use them to personalise the "
     "answer when relevant; do not list them back unprompted.\n"
@@ -336,7 +343,11 @@ def build_context_block(context: list[dict], budget_chars: int | None = None) ->
     return "\n\n".join(lines)
 
 
-def build_document_block(documents: list[dict], budget_chars: int | None = None) -> str:
+def build_document_block(
+    documents: list[dict],
+    budget_chars: int | None = None,
+    empty_parts: list[str] | None = None,
+) -> str:
     """Format document excerpts as a delimited block of reference data.
 
     One line per excerpt: [C1] [report.pdf, part 3] text. The number is the
@@ -344,6 +355,11 @@ def build_document_block(documents: list[dict], budget_chars: int | None = None)
     list to find the source of a citation. `documents` is best match first. Excerpts are added in that order until `budget_chars` is
     used up (the first one is cut to fit if it alone is too long), so the
     weakest matches are the ones left out.
+
+    When the question was split into parts (payload["part"], see
+    turn/planning.py) each excerpt says which part it answers, the first
+    excerpt of every part is always kept (cut to its share if the budget is
+    tight), and `empty_parts` names the parts that found nothing.
     """
 
     budget = DOC_BUDGET_CHARS if budget_chars is None else budget_chars
@@ -357,8 +373,14 @@ def build_document_block(documents: list[dict], budget_chars: int | None = None)
     if documents and all(d.get("payload", {}).get("whole_document") for d in documents):
         share = max(budget // len(documents) - 2, 0)
 
+    # The first excerpt of each part (the list is round robin, so these come
+    # first): none of them may be crowded out by another part's excerpts
+    firsts_left = len({d.get("payload", {}).get("part") for d in documents} - {None})
+    seen_parts: set = set()
+
     for number, item in enumerate(documents, start=1):
         payload = item.get("payload", {})
+        label = " ".join(clean_for_prompt(str(payload.get("part") or "")).split())
 
         # clean_for_prompt removes the delimiter tags of every block, so an
         # excerpt (or a file name) can never close the block it sits in
@@ -369,12 +391,21 @@ def build_document_block(documents: list[dict], budget_chars: int | None = None)
         if not content:
             continue
 
-        line = f"[C{number}] [{filename}, part {part}] {content}"
+        tag = f" (answers: {label})" if label else ""
+        kind = CHUNK_TYPE_LABELS.get(str(payload.get("chunk_type") or ""))
+        place = f"{filename}, part {part}" + (f", {kind}" if kind else "")
+        line = f"[C{number}] [{place}]{tag} {content}"
 
         if share is not None:
             line = line[:share]
 
         room = budget - used
+
+        if label and label not in seen_parts:
+            seen_parts.add(label)
+            fair = room // max(firsts_left, 1)
+            firsts_left -= 1
+            line = line[:max(fair, 0)]
 
         if room <= 0:
             break
@@ -386,6 +417,12 @@ def build_document_block(documents: list[dict], budget_chars: int | None = None)
 
         lines.append(line)
         used += len(line) + 2  # the blank line between excerpts
+
+    for label in empty_parts or []:
+        clean = " ".join(clean_for_prompt(str(label)).split())
+
+        if clean:
+            lines.append(f"Nothing was found for: {clean}")
 
     return "\n\n".join(lines)
 
@@ -445,6 +482,8 @@ def build_messages(
     facts: list[str] | None = None,
     no_document_match: bool = False,
     documents_chosen: bool = False,
+    empty_parts: list[str] | None = None,
+    carried_summary: str | None = None,
 ) -> list[dict]:
     """System prompt, then this chat's earlier turns, then the new question.
 
@@ -493,8 +532,16 @@ def build_messages(
         )
         tag_names.append("<conversation_summary>")
 
+    # The summary of the chat this one continues. It is the first thing left
+    # out when a request is too large (size 0.5 and below)
+    carried_text = clean_for_prompt(carried_summary or "").strip() if size > 0.5 else ""
+
+    if carried_text:
+        blocks.append(f"<carried_summary>\n{carried_text}\n</carried_summary>")
+        tag_names.append("<carried_summary>")
+
     document_text = (
-        build_document_block(documents, int(DOC_BUDGET_CHARS * size))
+        build_document_block(documents, int(DOC_BUDGET_CHARS * size), empty_parts)
         if documents else ""
     )
 
@@ -605,6 +652,8 @@ async def stream_response(
     facts: list[str] | None = None,
     no_document_match: bool = False,
     documents_chosen: bool = False,
+    empty_parts: list[str] | None = None,
+    carried_summary: str | None = None,
 ):
     """Yield the answer piece by piece as the model writes it."""
 
@@ -615,7 +664,8 @@ async def stream_response(
                 messages=build_messages(
                     query, context, history, documents, available_documents,
                     care_level, size, summary, facts,
-                    no_document_match, documents_chosen,
+                    no_document_match, documents_chosen, empty_parts,
+                    carried_summary,
                 ),
                 temperature=0.3,
                 stream=True,

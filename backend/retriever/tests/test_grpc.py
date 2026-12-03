@@ -432,3 +432,94 @@ def test_excerpts_arrive_with_file_name_and_place(session_factory, model, indexe
     assert (excerpt.chunk_index, excerpt.section_title, excerpt.page) == (2, "Results", 3)
     assert excerpt.content == "Revenue was five."
     assert events[-1].done.answer == "Hello"
+
+
+# ---------- continuing a long chat ----------
+
+def test_continue_conversation_over_grpc(session_factory, model, indexed, retrieved, monkeypatch):
+    import summary
+
+    calls = []
+
+    async def fake_summarizer(previous, folded):
+        calls.append(len(folded))
+        return "A SUMMARY"
+
+    monkeypatch.setattr(summary, "_ask_summarizer", fake_summarizer)
+
+    async def scenario():
+        async with running_server() as (chat, history):
+            async for _ in chat.Chat(request(query="Explain REST API")):
+                pass
+            await drain_background()
+
+            first = await history.ContinueConversation(
+                chat_pb2.ContinueRequest(user_id="alice-id", conversation_id="chat-0001")
+            )
+            again = await history.ContinueConversation(
+                chat_pb2.ContinueRequest(user_id="alice-id", conversation_id="chat-0001")
+            )
+            listed = await history.ListConversations(
+                chat_pb2.ListConversationsRequest(user_id="alice-id", page_size=10)
+            )
+            messages = await history.ListMessages(
+                chat_pb2.ListMessagesRequest(
+                    user_id="alice-id", conversation_id=first.conversation_id, page_size=10
+                )
+            )
+            old_messages = await history.ListMessages(
+                chat_pb2.ListMessagesRequest(
+                    user_id="alice-id", conversation_id="chat-0001", page_size=10
+                )
+            )
+
+            with pytest.raises(grpc.aio.AioRpcError) as other_user:
+                await history.ContinueConversation(
+                    chat_pb2.ContinueRequest(user_id="bob-id", conversation_id="chat-0001")
+                )
+
+            return first, again, listed, messages, old_messages, other_user.value.code()
+
+    first, again, listed, messages, old_messages, other_code = run(scenario)
+
+    assert first.title == "Explain REST API (2)"
+    assert again.conversation_id == first.conversation_id
+    assert len(calls) == 1                                   # the second ask made no model call
+    assert other_code == grpc.StatusCode.NOT_FOUND
+    assert messages.continued_from == "chat-0001"
+    assert old_messages.continued_to == first.conversation_id
+
+    by_id = {c.id: c for c in listed.conversations}
+    assert by_id["chat-0001"].continued_to == first.conversation_id
+    assert by_id[first.conversation_id].continued_from == "chat-0001"
+
+
+def test_continue_is_unavailable_when_the_summary_fails(session_factory, model, indexed, retrieved, monkeypatch):
+    import summary
+
+    async def broken(previous, folded):
+        raise RuntimeError("model down")
+
+    monkeypatch.setattr(summary, "_ask_summarizer", broken)
+
+    async def scenario():
+        async with running_server() as (chat, history):
+            async for _ in chat.Chat(request()):
+                pass
+            await drain_background()
+
+            with pytest.raises(grpc.aio.AioRpcError) as failed:
+                await history.ContinueConversation(
+                    chat_pb2.ContinueRequest(user_id="alice-id", conversation_id="chat-0001")
+                )
+
+            listed = await history.ListConversations(
+                chat_pb2.ListConversationsRequest(user_id="alice-id", page_size=10)
+            )
+
+            return failed.value.code(), listed
+
+    code, listed = run(scenario)
+
+    assert code == grpc.StatusCode.UNAVAILABLE
+    assert len(listed.conversations) == 1                    # nothing was created

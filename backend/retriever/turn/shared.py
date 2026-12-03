@@ -7,15 +7,16 @@ it here replaces it for every node.
 
 import functools
 import logging
+import operator
 import time
 from dataclasses import dataclass, field
-from typing import TypedDict
+from typing import Annotated, TypedDict
 
 logger = logging.getLogger("turn")
 
 # What is kept (and sent to the client) for a document excerpt, next to the
 # usual id / score / role / content / timestamp.
-DOC_FIELDS = ("document_id", "filename", "chunk_index", "section_title", "page")
+DOC_FIELDS = ("document_id", "filename", "chunk_index", "section_title", "page", "chunk_type")
 
 
 class DocumentNotFound(Exception):
@@ -107,11 +108,15 @@ class TurnState(TypedDict, total=False):
     saved: dict | None  # what repository.get_turn_state found (for the replay check)
     history: list[dict]
     summary: str  # rolling summary of the chat before `history` ("" = none)
+    carried_summary: str  # summary of the chat this one continues ("" = none)
     search_query: str  # the question rephrased, used only to search
     library: list[dict]
     vectors: dict | None
     chat_results: list[dict]
     facts: list[str]  # what is known about the user, related to the question
+    parts: list[dict]  # sub-questions from split_question; [] = one plain search
+    part_results: Annotated[list[dict], operator.add]  # one entry per retrieve_part
+    empty_parts: list[str]  # labels of the parts that found nothing (2+ parts only)
     doc_results: list[dict]
     results: list[dict]  # chat_results + doc_results
     search_retried: bool  # retry_search has run (it runs at most once)

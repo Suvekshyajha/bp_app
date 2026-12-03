@@ -50,6 +50,7 @@ class FakeChatService:
         self.messages = {"items": [], "next_cursor": None}
         self.history_error = None
         self.proposal = None         # facts proposed after the answer (a dict)
+        self.continued = {"conversation_id": "new-chat", "title": "t (2)"}
 
 
 service = FakeChatService()
@@ -113,6 +114,15 @@ async def fake_delete_conversation(user_id, conversation_id):
         raise service.history_error
 
 
+async def fake_continue_conversation(user_id, conversation_id):
+    service.calls.append(("continue_conversation", user_id, conversation_id))
+
+    if service.history_error:
+        raise service.history_error
+
+    return service.continued
+
+
 async def fake_close():
     return None
 
@@ -122,6 +132,7 @@ fake_chat_client.chat = fake_chat
 fake_chat_client.list_conversations = fake_list_conversations
 fake_chat_client.list_messages = fake_list_messages
 fake_chat_client.delete_conversation = fake_delete_conversation
+fake_chat_client.continue_conversation = fake_continue_conversation
 async def fake_erase_document(user_id, document_id):
     return 0
 
@@ -154,6 +165,7 @@ class FakeIngestService:
         self.uploads = []      # {"user_id", "filename", "content"} of every upload
         self.upload_result = None   # (status, body); None = a normal 202
         self.documents = []    # what list_documents returns
+        self.file = b"content"  # what get_file returns
         self.document = {"id": "x", "filename": "a.txt", "status": "ready"}
 
 
@@ -201,7 +213,17 @@ async def fake_delete_document(user_id, document_id):
         raise ingest_service.error
 
 
+async def fake_get_file(user_id, document_id):
+    ingest_service.calls.append(("file", user_id, document_id))
+
+    if ingest_service.error:
+        raise ingest_service.error
+
+    return ingest_service.file
+
+
 fake_ingest_client.IngestError = IngestError
+fake_ingest_client.get_file = fake_get_file
 fake_ingest_client.upload = fake_upload
 fake_ingest_client.list_documents = fake_list_documents
 fake_ingest_client.get_document = fake_get_document

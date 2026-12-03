@@ -1,3 +1,4 @@
+import { chunkTypeLabel } from "./chunkType";
 import type { RetrievedMessage, RetrievedPayload } from "../types";
 
 function formatTime(value?: string): string {
@@ -20,6 +21,7 @@ function documentPlace(payload: RetrievedPayload): string {
   return [
     payload.section_title ? payload.section_title : "",
     payload.page ? "p. " + payload.page : "",
+    chunkTypeLabel(payload.chunk_type),
   ]
     .filter(Boolean)
     .join(" · ");

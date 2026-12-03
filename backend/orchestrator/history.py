@@ -115,6 +115,29 @@ def limited_user(user: User = Depends(get_current_user)) -> User:
     return user
 
 
+@router.post("/conversations/{conversation_id}/continue")
+async def continue_conversation(
+    conversation_id: str,
+    user: User = Depends(limited_user),
+):
+    """Start a new chat that carries a summary of this one (for a chat that has
+    grown long). Asking again returns the same new chat.
+
+    404 if the chat does not exist or belongs to someone else; 503 if the
+    summary could not be made (nothing is created, so it can be tried again).
+    """
+
+    logger.info("Continue conversation: user=%s conversation=%s", user.id, conversation_id)
+
+    if not CONVERSATION_ID_PATTERN.match(conversation_id):
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+
+    try:
+        return await chat_client.continue_conversation(user.id, conversation_id)
+    except ChatServiceError as error:
+        raise to_http_error(error)
+
+
 class ForgottenRequest(BaseModel):
     forgotten: bool  # false = remember it again
 

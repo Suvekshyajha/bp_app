@@ -236,6 +236,75 @@ def test_docx_zip_bomb_is_rejected(tmp_path, monkeypatch):
     assert error.value.code == limits.ERR_TOO_LARGE
 
 
+def _docx_with_extra_xml(tmp_path, extra: str) -> str:
+    """A real DOCX whose document.xml also holds `extra` (many tiny elements)."""
+
+    source = make_docx(tmp_path, lambda d: d.add_paragraph("hello"))
+    target = tmp_path / "padded.docx"
+
+    with zipfile.ZipFile(source) as original, zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as padded:
+        for name in original.namelist():
+            data = original.read(name)
+            if name == "word/document.xml":
+                text = data.decode("utf-8")
+                at = text.index("<w:body>") + len("<w:body>")
+                data = (text[:at] + extra + text[at:]).encode("utf-8")
+            padded.writestr(name, data)
+
+    return str(target)
+
+
+def test_docx_with_millions_of_tiny_elements_is_rejected(tmp_path, monkeypatch):
+    # F-02: a small file that becomes a huge XML tree
+    path = _docx_with_extra_xml(tmp_path, "<w:p/>" * 5000)
+    monkeypatch.setattr(limits, "MAX_DOCX_ELEMENTS", 1000)
+
+    with pytest.raises(ParseError) as error:
+        parsers.parse_file(path, "docx")
+
+    assert error.value.code == limits.ERR_TOO_LARGE
+
+
+def test_a_large_genuine_docx_is_still_accepted(tmp_path):
+    def build(document):
+        for number in range(300):
+            document.add_heading(f"Section {number}", 1)
+            paragraph = document.add_paragraph()
+            for part in range(12):
+                paragraph.add_run(f"Sentence {part} of section {number}. ").bold = part % 3 == 0
+            table = document.add_table(rows=4, cols=4)
+            for row in table.rows:
+                for cell in row.cells:
+                    cell.text = "cell"
+
+    parsed = parsers.parse_file(make_docx(tmp_path, build), "docx")
+
+    assert len(parsed.blocks) > 300
+    # Far below the limit, so a genuine document of this kind is never near it
+    assert limits.MAX_DOCX_ELEMENTS >= 1_000_000
+
+
+def test_a_memory_error_in_the_child_is_reported_as_too_large(monkeypatch):
+    sent = []
+
+    class FakeConnection:
+        def send(self, message):
+            sent.append(message)
+
+        def close(self):
+            pass
+
+    def run_out(path, source_type):
+        raise MemoryError
+
+    monkeypatch.setattr(parsers, "parse_file", run_out)
+    monkeypatch.setattr(parsers, "_limit_memory", lambda source_type: None)
+
+    parsers._child_main(FakeConnection(), "x", "docx")
+
+    assert sent == [("error", limits.ERR_TOO_LARGE)]
+
+
 def test_a_zip_that_is_not_a_docx_is_rejected(tmp_path):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
@@ -374,3 +443,117 @@ def test_a_slow_parser_is_killed_and_fails_with_timeout(tmp_path):
 
     assert error.value.code == limits.ERR_TIMEOUT
     assert time.monotonic() - started < 15
+
+
+# ---------- pdf tables (pdfplumber) ----------
+
+def make_table_pdf(above, rows, below=()):
+    """A one-page PDF: some lines of text, then a table drawn with ruling lines
+    (3 columns, `rows` list of rows), then more lines of text."""
+
+    column_width, row_height, left, top = 110, 22, 72, 640
+    stream = ["BT /F1 12 Tf 72 740 Td 14 TL"]
+    stream += [f"({line}) Tj T*" for line in above]
+    stream.append("ET")
+
+    width = column_width * len(rows[0])
+    bottom = top - row_height * len(rows)
+
+    for r in range(len(rows) + 1):
+        y = top - r * row_height
+        stream.append(f"{left} {y} m {left + width} {y} l S")
+
+    for c in range(len(rows[0]) + 1):
+        x = left + c * column_width
+        stream.append(f"{x} {top} m {x} {bottom} l S")
+
+    for r, row in enumerate(rows):
+        for c, cell in enumerate(row):
+            stream.append(
+                f"BT /F1 10 Tf {left + c * column_width + 5} {top - r * row_height - 15} Td ({cell}) Tj ET"
+            )
+
+    stream.append("BT /F1 12 Tf 72 %d Td 14 TL" % (bottom - 30))
+    stream += [f"({line}) Tj T*" for line in below]
+    stream.append("ET")
+
+    data = "\n".join(stream).encode()
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R "
+        b"/Resources << /Font << /F1 3 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(data) + data + b"\nendstream",
+    ]
+
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n".encode() + b"0000000000 65535 f \n"
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+    ).encode()
+    return bytes(out)
+
+
+TABLE_ROWS = [
+    ["Item", "Qty", "Price"],
+    ["apple", "3", "1.50"],
+    ["pear", "2", "2.00"],
+    ["plum", "9", "0.75"],
+]
+
+
+def test_pdf_table_keeps_rows_and_columns(tmp_path):
+    path = write(tmp_path, "t.pdf", make_table_pdf(["Price list for the week"], TABLE_ROWS, ["Thanks for reading"]))
+
+    parsed = parsers.parse_file(path, "pdf")
+    kinds = [block.type for block in parsed.blocks]
+    table = next(block for block in parsed.blocks if block.type == "table")
+
+    assert table.text == "Item | Qty | Price\napple | 3 | 1.50\npear | 2 | 2.00\nplum | 9 | 0.75"
+    assert table.page == 1
+    # text above and below stay prose, in reading order, and the table text is not repeated
+    assert kinds.index("table") > 0
+    assert kinds[-1] != "table"
+    assert sum("apple" in block.text for block in parsed.blocks) == 1
+    assert any("Price list" in block.text for block in parsed.blocks)
+    assert any("Thanks for reading" in block.text for block in parsed.blocks)
+
+
+def test_pdf_without_a_table_is_unchanged(tmp_path):
+    path = write(tmp_path, "a.pdf", make_pdf([["First page text here"]]))
+
+    parsed = parsers.parse_file(path, "pdf")
+
+    assert [block.type for block in parsed.blocks] == ["heading"] or all(b.type != "table" for b in parsed.blocks)
+    assert any("First page text" in block.text for block in parsed.blocks)
+
+
+def test_pdfplumber_failure_falls_back_to_the_heuristic(tmp_path, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("pdfplumber failed")
+
+    monkeypatch.setattr(parsers, "_pdf_tables", broken)
+    path = write(tmp_path, "t.pdf", make_table_pdf(["Price list for the week"], TABLE_ROWS))
+
+    parsed = parsers.parse_file(path, "pdf")
+
+    text = " ".join(block.text for block in parsed.blocks)
+    assert "apple" in text and "Price list" in text
+
+
+def test_pdf_table_detection_stops_at_its_time_budget(tmp_path, monkeypatch):
+    monkeypatch.setattr(limits, "PDF_TABLE_SECONDS", 0)
+    path = write(tmp_path, "t.pdf", make_table_pdf(["Price list for the week"], TABLE_ROWS))
+
+    parsed = parsers.parse_file(path, "pdf")
+
+    assert "apple" in " ".join(block.text for block in parsed.blocks)

@@ -50,6 +50,9 @@ function addOlder(current: ChatMessage[], older: ServerMessage[]): ChatMessage[]
 // the background keep filling in while another chat is open.
 //
 // isLocal = a brand-new chat the server has never seen: nothing to load.
+// Messages loaded when a chat opens: the length at which "continue" is offered
+const FIRST_PAGE = 40;
+
 export function useChatMessages(
   selectedId: string,
   isLocal: boolean,
@@ -77,7 +80,8 @@ export function useChatMessages(
 
   const loadLatest = useCallback(
     (id: string) => {
-      getMessages(id)
+      // 40 messages, so a chat that long shows the "continue" banner on load
+      getMessages(id, undefined, FIRST_PAGE)
         .then((page) => {
           if (deletedRef.current.has(id)) return;
 

@@ -1,3 +1,4 @@
+import { chunkTypeLabel } from "./chunkType";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { RetrievedPayload } from "../types";
@@ -97,6 +98,7 @@ export function Citation({
     source.section_title ?? "",
     source.page ? "p. " + source.page : "",
     typeof source.chunk_index === "number" ? "part " + (source.chunk_index + 1) : "",
+    chunkTypeLabel(source.chunk_type),
   ]
     .filter(Boolean)
     .join(" · ");

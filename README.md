@@ -17,6 +17,8 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Live answers:** the answer is streamed token by token, and you can stop it halfway (the part already written is kept). Up to 3 different chats can answer at the same time.
 
+- **Continue a long chat:** when a chat reaches 40 messages (yours and the assistant's together) a banner offers **Continue in a new chat**. The new chat gets the same title with a number (`abc` becomes `abc (2)`, then `abc (3)`), starts from a summary of the old one, and links back to it. Pressing the button again opens the same new chat. If you forget or delete a message in the old chat, the new chat's summary is cleared at once and rebuilt without it; if the old chat is deleted the summary is dropped. A new chat that only starts with the same words keeps its plain title.
+
 - **Edit, regenerate and retry:** edit a question you already sent, ask for a new answer to it, or press **Retry** if it failed or got no answer. Sending the same message id again returns the saved answer instead of asking the model a second time.
 
 - **Memory across chats:** the app searches the older messages of all your chats by meaning and keywords and gives the relevant ones to the AI, on top of the current chat's recent history. Tell it something in one chat, then ask about it in a new one. Deleting a chat erases its messages, removes them from this search and from the saved sources of other answers. Replies elsewhere that already repeated the information are not changed.
@@ -196,6 +198,7 @@ All routes are under `/api`. Everything except `health`, `signup` and `login` ne
 | `GET /documents` | The user's documents with their status |
 | `GET /documents/{id}` | One document's status |
 | `DELETE /documents/{id}` | Delete the document and its chunks (`204`) |
+| `POST /conversations/{id}/continue` | Start a new chat from a summary of this one (`200 {conversation_id, title}`); asking again returns the same chat; `404` for another user's chat, `503` if the summary could not be made (nothing is created) |
 | `DELETE /conversations/{id}` | Delete a chat for good: messages, saved sources, search entries, its summary and the facts (and pending proposals) taken only from it (`204`) |
 | `PUT /conversations/{id}/messages/{message_id}/forgotten` | Forget a question and its answer, or remember them again (`{"forgotten": true/false}`) |
 | `GET /memories?limit=&cursor=`, `POST /memories/search` | The user's questions from all chats, or those related to a text |
@@ -365,7 +368,8 @@ The nodes are grouped by part of the turn. This replaced the single 1,700-line `
 | `replay.py` | `check_replay`, `replay` | answer ids for idempotency |
 | `memory.py` | `cut_old`, `load_history` | indexing messages, memory search, forget / remember |
 | `rewrite.py` | `rewrite_question` | |
-| `search.py` | `plan_search`, `retrieve_chat`, `retrieve_docs`, `review_search`, `retry_search` | document checks, embedding the question |
+| `planning.py` | `split_question`, `retrieve_part`, `merge_parts` | sub-questions, `route_parts` (one `Send` per part) |
+| `search.py` | `plan_search`, `retrieve_chat`, `review_search`, `retry_search` | document checks, embedding the question |
 | `care.py` | `assess_care` | risk phrases, helpline text |
 | `answer.py` | `emit_context`, `save_question`, `generate` | token sending, saving the answer |
 | `approval.py` | `propose_facts`, `approve_facts`, `save_facts` | |
@@ -384,14 +388,14 @@ flowchart TD
     check_replay -->|fresh| cut_old
     replay --> END2([END])
 
-    cut_old --> load_history --> rewrite_question --> plan_search
+    cut_old --> load_history --> rewrite_question --> split_question --> plan_search
 
     plan_search --> retrieve_chat
-    plan_search --> retrieve_docs
+    plan_search -->|one Send per part| retrieve_part --> merge_parts
     plan_search --> assess_care
 
     retrieve_chat --> review_search
-    retrieve_docs --> review_search
+    merge_parts --> review_search
     assess_care --> review_search
 
     review_search -->|found excerpts, or no documents| emit_context
@@ -418,7 +422,9 @@ flowchart TD
 | `rewrite_question` | Rewrites a follow-up into a standalone search query (LLM call 1). |
 | `plan_search` | Lists the user's documents if none were chosen, and embeds the query once. |
 | `retrieve_chat` | Searches past messages from all chats (hybrid search, then reranked by a cross-encoder), plus related facts about the user. Runs in parallel with the next two. |
-| `retrieve_docs` | Finds excerpts from the chosen documents, or from the whole library (hybrid search, then reranked by a cross-encoder). |
+| `split_question` | Splits a multi-part question (for example "compare X in these two documents") into up to 4 sub-questions, each tied to one document. It asks the model only when the question looks multi-part and at least two documents are in scope; otherwise there is no extra call and one part. Any failure also means one part. |
+| `retrieve_part` | Runs once per part, at the same time. Finds excerpts from the part's document, or from the whole library (hybrid search, then reranked by a cross-encoder). A failing part finds nothing; the chat goes on. |
+| `merge_parts` | Joins the parts: best excerpt of each part first, a chunk found twice once. Parts that found nothing are named in the prompt so the answer says so. |
 | `assess_care` | Picks the tone: `normal`, `sensitive`, `grief` or `risk` (LLM call 2). |
 | `review_search` | Waits for the three parallel steps. If documents were searched and nothing was found, it sends the flow to `retry_search`. |
 | `retry_search` | Searches the documents **once more**, using the other wording of the question (the original words if the rewrite found nothing). In library mode it also uses a looser cutoff (`RETRY_MIN_SIMILARITY`, default 0.35). If that also finds nothing, the answer says it could not find related information instead of guessing. |
@@ -1047,7 +1053,7 @@ Some modules read a secret when they are imported (for example the Groq key, or 
 
 **A document ends as "Failed"**
 
-- The message under it says why: the file is damaged or not the type its name says, it has no readable text (scanned pages are not supported, there is no OCR), it is too large or too long, or reading it took too long. Fix or replace the file and upload it again.
+- The message under it says why: the file is damaged or not the type its name says, it has no readable text (a scan that OCR could not read, for example one in Nepali), it is too large or too long, or reading it took too long. Fix or replace the file and upload it again.
 
 **A document keeps showing "Deleting"**
 
@@ -1055,7 +1061,7 @@ Some modules read a secret when they are imported (for example the Groq key, or 
 
 **I asked about a document and the answer says it is not there**
 
-- If you ticked the document, the AI gets its best parts (or all of it, when it is short), so check that the file really contains the answer and has text (no OCR). If you ticked **nothing**, only parts that clearly match the question are used, so a vaguely worded question can find nothing. Tick the document, or name it in your question.
+- If you ticked the document, the AI gets its best parts (or all of it, when it is short), so check that the file really contains the answer and has text (OCR of scans reads English and Chinese only). If you ticked **nothing**, only parts that clearly match the question are used, so a vaguely worded question can find nothing. Tick the document, or name it in your question.
 
 **The ingestion service fails to start**
 
@@ -1073,7 +1079,12 @@ Some modules read a secret when they are imported (for example the Groq key, or 
 
 - **The ingestion port must stay on an internal network** (or use TLS), because the ingestion service trusts the user id it receives, like the retriever.
 
-- **No OCR, no web pages, no sharing:** scanned PDFs fail with "no readable text", URLs cannot be ingested, and documents cannot be shared between users.
+- **Backup:** `.\backup.ps1` copies the three SQLite databases and the originals folder into `backups/<date_time>`, safely while the app runs. It does not copy `.env` files: keep `CHAT_ENCRYPTION_KEYS` somewhere else too, or a backup cannot be read. To restore, stop the app and copy the files back.
+- **Library:** the sidebar's **Library** link opens a page with your own uploads: search by file name; tabs Recent (10 newest), PDF, DOC (`.docx`), TXT, MD, Image (image upload is not supported yet) and Scanned; open a PDF or download other files; upload and delete. Files uploaded before originals were kept cannot be opened: delete and upload them again.
+- **Upload limits:** PDF 10 MB, DOCX 5 MB, TXT and MD 2 MB per file, 100 MB and 20 documents per user (`MAX_PDF_MB`, `MAX_DOCX_MB`, `MAX_TXT_MB`, `MAX_MD_MB`, `MAX_TOTAL_MB`, `MAX_DOCS_PER_USER` for ingestion). Originals are kept encrypted in `backend/ingestion/data/originals` (`ORIGINALS_DIR`), or in the bucket when `STORAGE_BUCKET` is set; `KEEP_ORIGINALS=false` keeps none.
+- **Scans and pictures:** a PDF page with a picture and fewer than 40 characters of text is read with OCR ([RapidOCR](https://github.com/RapidAI/RapidOCR), on the ingestion machine; `OCR_ENABLED=false` turns it off). At most 30 pages (`MAX_OCR_PAGES`) and 180 seconds (`OCR_TIME_BUDGET_SECONDS`) per document; the document list says how many pages were not read. Only English and Chinese are read, not Devanagari. OCR needs about 700 MB of memory, more than a 512 MB host has.
+- **Picture captions:** off unless `CAPTION_MODEL` in `backend/ingestion/.env` names a Groq [vision model](https://console.groq.com/docs/vision). When on, up to 20 pictures per PDF or DOCX document (at least 100x100 pixels, no repeats) are **sent to Groq**, like text sent for answers, and each description is searchable.
+- **No web pages, no sharing:** URLs cannot be ingested, and documents cannot be shared between users.
 
 - **The rate limiters are in memory.** They reset when the server restarts and are not shared between workers (use Redis for that). The same is true of the "question in progress" locks.
 
