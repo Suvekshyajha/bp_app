@@ -454,7 +454,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .doc-delete:hover:not(:disabled) { background: var(--error-soft); color: var(--error-ink); }
 
 /* ---- 11. Citations and sources --------------------------------------------- */
-.citation-marker { margin: 0 2px; padding: 0 5px; border: 1px solid #d3ccfa; border-radius: 6px; background: var(--lavender); color: var(--primary); cursor: pointer; font: inherit; font-size: 0.78em; font-weight: 750; line-height: 1.55; vertical-align: baseline; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
+.citation-marker { white-space: nowrap; margin: 0 2px; padding: 0 6px; border: 1px solid #d3ccfa; border-radius: 6px; background: var(--lavender); color: var(--primary); cursor: pointer; font: inherit; font-size: 0.78em; font-weight: 750; line-height: 1.55; vertical-align: baseline; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
 .citation-marker:hover, .citation-marker[aria-expanded="true"] { border-color: var(--primary); background: var(--primary); color: #fff; }
 .citation-popover { position: fixed; z-index: 40; display: flex; width: min(360px, calc(100vw - 16px)); max-height: min(340px, calc(100vh - 16px)); flex-direction: column; gap: 9px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-lg); color: var(--text); animation: fade-in 0.16s var(--ease); }
 .citation-head { display: flex; align-items: center; gap: 10px; }

@@ -6,7 +6,12 @@ import { Citation } from "./Citation";
 import { ContextPanel } from "./ContextPanel";
 import { FactApproval } from "./FactApproval";
 import { FileIcon } from "./Icons";
-import { documentSources, hasOldStyleCitations, remarkCitations } from "./citations";
+import {
+  documentSources,
+  hasOldStyleCitations,
+  readableCitations,
+  remarkCitations,
+} from "./citations";
 
 // "report.final.PDF" -> "PDF"; a name without an extension -> "Document"
 function fileType(filename: string): string {
@@ -105,14 +110,14 @@ const SourcesContext = createContext<RetrievedMessage[]>([]);
 // <cite> elements are only made by remarkCitations: raw HTML in an answer is
 // never rendered
 function CitationElement(props: ComponentPropsWithoutRef<"cite">) {
-  const data = props as { "data-cite"?: string; "data-claim"?: string };
+  const data = props as { "data-cite"?: string; "data-shown"?: string; "data-claim"?: string };
   const sources = useContext(SourcesContext);
   const number = Number(data["data-cite"]);
   const source = sources[number - 1]?.payload;
 
   if (!source) return null;
 
-  return <Citation number={number} claim={data["data-claim"] ?? ""} source={source} />;
+  return <Citation number={Number(data["data-shown"])} claim={data["data-claim"] ?? ""} source={source} />;
 }
 
 // Model output is untrusted. The browser loads an image on its own, with no
@@ -282,7 +287,9 @@ export function MessageBubble({
 
         {isUser && !editing && (
           <div className={"message-actions" + (canRetry ? " message-actions--visible" : "")}>
-            <CopyButton text={message.content} />
+            <CopyButton
+              text={isUser ? message.content : readableCitations(message.content, documentSources(message.context).length)}
+            />
             {/* Editing sends it again, so a forgotten message is remembered first */}
             {!message.forgotten && (
               <button
