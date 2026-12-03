@@ -28,7 +28,7 @@ else by then).
                                   review_search --no excerpt--> retry_search
                                                         |                |
                                                         v                v
-                              emit_context -> save_question -> generate
+                  search_web -> emit_context -> save_question -> generate
                                                                     |
                                                               propose_facts --none--> END
                                                                     |some
@@ -52,7 +52,7 @@ BEFORE_SEARCH = ["cut_old", "load_history", "rewrite_question", "split_question"
 # retrieve_part runs once per sub-question (Send); merge_parts joins them. A
 # later task adds retrieve_web here.
 PARALLEL = ["retrieve_chat", "merge_parts", "assess_care"]
-AFTER_SEARCH = ["emit_context", "save_question", "generate"]
+AFTER_SEARCH = ["search_web", "emit_context", "save_question", "generate"]
 JOIN = "review_search"  # waits for the parallel steps, then may retry once
 
 
@@ -94,6 +94,7 @@ def build(turn=None):
     g.add_node("assess_care", turn.node_assess_care)
     g.add_node("review_search", turn.node_review_search)
     g.add_node("retry_search", turn.node_retry_search)
+    g.add_node("search_web", turn.node_search_web)
     g.add_node("emit_context", turn.node_emit_context)
     g.add_node("save_question", turn.node_save_question)
     g.add_node("generate", turn.node_generate)

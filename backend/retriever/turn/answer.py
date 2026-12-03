@@ -15,7 +15,7 @@ from turn import care, shared
 from turn.jobs import _jobs, _spawn
 from turn.memory import _index
 from turn.replay import answer_id_for
-from turn.shared import DOC_FIELDS, Context, Done, Token, TurnState, _logged
+from turn.shared import DOC_FIELDS, WEB_FIELDS, Context, Done, Token, TurnState, _logged
 
 logger = logging.getLogger("turn")
 
@@ -46,6 +46,9 @@ def context_for_storage(results: list[dict]) -> list[dict]:
         # answer still show after a reload
         if payload.get("document_id"):
             for key in DOC_FIELDS:
+                entry[key] = payload.get(key)
+        elif payload.get("url"):
+            for key in WEB_FIELDS:
                 entry[key] = payload.get(key)
 
         saved.append(entry)
@@ -83,7 +86,11 @@ async def _save_answer(
 async def node_emit_context(state: TurnState) -> dict:
     """Send the Context event (chat messages first, then document excerpts)."""
 
-    results = (state.get("chat_results") or []) + (state.get("doc_results") or [])
+    results = (
+        (state.get("chat_results") or [])
+        + (state.get("doc_results") or [])
+        + (state.get("web_results") or [])
+    )
 
     shared._writer()(Context(results))
 
@@ -235,10 +242,14 @@ async def node_generate(state: TurnState) -> dict:
     chat_results = state.get("chat_results") or []
     doc_results = state.get("doc_results") or []
     library = state.get("library") or []
+    web_results = state.get("web_results") or []
 
     # `documents` is only passed when there are excerpts. With no document
     # chosen the model also gets the NAMES of the user's documents.
     extra_args = {"documents": doc_results} if doc_results else {}
+
+    if web_results:
+        extra_args["web_results"] = web_results
 
     if library:
         extra_args["available_documents"] = [d["filename"] for d in library]
@@ -327,14 +338,14 @@ async def node_generate(state: TurnState) -> dict:
                 _save_answer(
                     user_id,
                     conversation_id,
-                    _checked("".join(parts), doc_results),
-                    chat_results + doc_results,  # citations are saved with the answer
+                    _checked("".join(parts), doc_results + web_results),
+                    chat_results + doc_results + web_results,  # citations are saved with the answer
                     answer_id_for(user_message_id),
                 )
             )
             await asyncio.shield(saving)
 
-    answer = _checked("".join(parts), doc_results)
+    answer = _checked("".join(parts), doc_results + web_results)
     assistant_message_id = saving.result() if saving else ""
 
     # Fold old turns into the chat summary, in the background (no latency)

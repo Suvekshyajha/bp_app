@@ -18,6 +18,7 @@ The graph nodes live in the module for their part of the turn:
   planning  split_question, retrieve_part, merge_parts   (sub-questions, searched in parallel)
   search    plan_search, retrieve_chat, review_search, retry_search
   care      assess_care                  (care level, helplines)
+  online    search_web                   (when to search the web, and the search)
   answer    emit_context, save_question, generate
   approval  propose_facts, approve_facts, save_facts
   run       run_turn, resolve_facts      (runs the graph from turn_graph.py)
@@ -35,6 +36,7 @@ from turn.replay import answer_id_for
 from turn.run import resolve_facts, run_turn
 from turn.shared import (
     DOC_FIELDS,
+    WEB_FIELDS,
     Context,
     DocumentNotFound,
     DocumentNotReady,
@@ -49,6 +51,6 @@ from turn.shared import (
 __all__ = [
     "DOC_FIELDS", "Context", "DocumentNotFound", "DocumentNotReady", "Done",
     "FactsProposed", "MessageNotFound", "ProposalNotFound", "Token",
-    "TurnInProgress", "answer_id_for", "resolve_facts", "run_turn",
+    "TurnInProgress", "WEB_FIELDS", "answer_id_for", "resolve_facts", "run_turn",
     "search_memories", "set_message_forgotten",
 ]

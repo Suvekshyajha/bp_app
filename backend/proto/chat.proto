@@ -56,6 +56,9 @@ message ChatRequest {
 
     // Documents to search besides past chat messages. Empty = no document search.
     repeated string document_ids = 6;
+
+    // Web search for this question: "" or "off", "auto", "always"
+    string web_mode = 7;
 }
 
 message ChatEvent {
@@ -85,6 +88,11 @@ message RetrievedMessage {
     string section_title = 9;
     int32 page = 10;
     string chunk_type = 11;   // text | table | ocr | image_caption ("" = not a document chunk)
+
+    // Set only for a web source (filename is then the site name)
+    string url = 12;
+    string source_kind = 13;  // "web"
+    string web_query = 14;    // what was sent to the search services
 }
 
 message Token {
