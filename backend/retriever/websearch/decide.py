@@ -8,8 +8,9 @@ it on.
 
 import json
 import re
+import unicodedata
 
-from common.sanitize import clean_for_prompt, find_injection
+from common.sanitize import clean_for_prompt, find_injection, strip_hidden_characters
 from context_policy import asks_about_earlier_talk
 
 MODES = ("auto", "always")  # anything else = off
@@ -17,8 +18,11 @@ MAX_QUERY_CHARS = 300
 
 _PRIVATE = re.compile(
     r"[\w.+-]+@[\w-]+\.[\w.-]+"                      # email address
-    r"|\d(?:[ \-.]?\d){8,}"                          # phone, card, id numbers
+    r"|\d(?:[ \-.()/]{0,2}\d){8,}"                   # phone, card, id numbers
+    r"|://[^\s/@]+@"                                 # a login inside an address
+    r"|https?://\S+\?\S+="                           # addresses with codes in them
     r"|\b(?:password|passwd|passcode|pin|otp|api[ _-]?key|secret|token)\b\s*(?:is\b|[:=])\s*\S+"
+    r"|\b(?:password|passwd|passcode|pin|otp)\s+(?=\S*\d)\S{4,}"
     r"|\b(?:sk|gsk|tvly|ghp|gho|AKIA|AIza|xox[bp])[_\-]?[A-Za-z0-9_\-]{12,}"
     r"|\b(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_]{24,}\b"
     r"|\bmy\s+(?:diagnosis|therap\w*|medication|salary|bank|password|address)\b"
@@ -37,8 +41,14 @@ _SMALL_TALK = re.compile(
 )
 
 
+def _plain(text: str) -> str:
+    """Full-width letters and invisible characters must not hide anything."""
+
+    return strip_hidden_characters(unicodedata.normalize("NFKC", text or ""))
+
+
 def is_private(text: str) -> bool:
-    return bool(_PRIVATE.search(text or ""))
+    return bool(_PRIVATE.search(_plain(text)))
 
 
 def rule(question: str, mode: str, care_level: str, documents_chosen: bool) -> str:

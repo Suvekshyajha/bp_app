@@ -33,6 +33,10 @@ async def _json(client: httpx.AsyncClient, method: str, url: str, **options) -> 
         if response.status_code != 200:
             raise ValueError(f"status {response.status_code}")
 
+        # Unpacking happens before the size can be checked, so none is allowed
+        if response.headers.get("content-encoding", "identity").lower() != "identity":
+            raise ValueError("compressed reply")
+
         body = bytearray()
 
         async for chunk in response.aiter_bytes():
@@ -124,7 +128,8 @@ SERVICES = (
 
 async def _one(client, name, call, query: str, key: str) -> list[dict]:
     try:
-        return await call(client, query, key)
+        # A limit on the whole call: a reply sent drop by drop ends too
+        return await asyncio.wait_for(call(client, query, key), TIMEOUT_SECONDS)
     except Exception as error:
         # Only the kind: an error text can hold the address with the query
         logger.warning("Web service %s failed (%s)", name, type(error).__name__)
@@ -142,7 +147,8 @@ async def search(query: str) -> list[list[dict]]:
 
     async with httpx.AsyncClient(
         timeout=TIMEOUT_SECONDS, follow_redirects=False,
-        headers={"User-Agent": USER_AGENT}, transport=_transport,
+        headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"},
+        transport=_transport,
     ) as client:
         return list(await asyncio.gather(
             *(_one(client, name, call, query, key) for name, call, key in wanted)

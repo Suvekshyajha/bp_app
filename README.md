@@ -1014,7 +1014,7 @@ Wikipedia refuses requests that give no contact: set `WEB_CONTACT` to a web addr
 
 **Safety.** The app contacts only those four fixed addresses and never opens a page link itself. Page text is cleaned, pages that try to give instructions are dropped, the answer model has no tools, and links are shown only for plain web addresses. A page can still be wrong or slant an answer: check the source.
 
-Optional settings: `WEB_SEARCH_ENABLED` (`false` turns it off), `WEB_SEARCHES_PER_HOUR` (30 per user), `WEB_MAX_RESULTS` (5), `WEB_BUDGET_CHARS` (5000), `WEB_DECIDE_MODEL`, `WEB_DECIDE_TIMEOUT_SECONDS` (5), `WEB_TIMEOUT_SECONDS` (8), `WEB_SEARCH_TIMEOUT_SECONDS` (12).
+Optional settings: `WEB_SEARCH_ENABLED` (`false` turns it off), `WEB_SEARCHES_PER_HOUR` (30 per user), `WEB_SEARCHES_PER_DAY` (200 for everyone), `WEB_MAX_RESULTS` (5), `WEB_BUDGET_CHARS` (5000), `WEB_DECIDE_MODEL`, `WEB_DECIDE_TIMEOUT_SECONDS` (5), `WEB_TIMEOUT_SECONDS` (8), `WEB_SEARCH_TIMEOUT_SECONDS` (12).
 
 ## Troubleshooting
 

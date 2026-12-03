@@ -13,7 +13,8 @@ import time
 
 import llm
 from common import usage
-from turn import rewrite
+from common.sanitize import find_injection
+from turn import care, rewrite
 from turn.shared import TurnState, _logged
 from websearch import combine, decide, providers
 
@@ -24,6 +25,8 @@ DECIDE_TIMEOUT_SECONDS = float(os.getenv("WEB_DECIDE_TIMEOUT_SECONDS", "5"))
 SEARCH_TIMEOUT_SECONDS = float(os.getenv("WEB_SEARCH_TIMEOUT_SECONDS", "12"))
 # Protects the free search quota
 SEARCHES_PER_HOUR = int(os.getenv("WEB_SEARCHES_PER_HOUR", "30"))
+# All users together, so many accounts cannot use up the quota either
+SEARCHES_PER_DAY = int(os.getenv("WEB_SEARCHES_PER_DAY", "200"))
 EARLIER_QUESTIONS = 3
 
 DECIDE_PROMPT = (
@@ -41,19 +44,32 @@ DECIDE_PROMPT = (
 )
 
 _used: dict[str, list[float]] = {}  # user id -> times of recent searches
+_all: list[float] = []  # everyone's searches of the last day
 
 
-def _within_limit(user_id: str) -> bool:
+def _recent(times: list[float], seconds: int) -> list[float]:
     now = time.monotonic()
-    recent = [t for t in _used.get(user_id, []) if now - t < 3600]
-    allowed = len(recent) < SEARCHES_PER_HOUR
+    return [t for t in times if now - t < seconds]
 
-    if allowed:
-        recent.append(now)
 
-    _used[user_id] = recent
+def _has_room(user_id: str) -> bool:
+    _all[:] = _recent(_all, 86400)
+    _used[user_id] = _recent(_used.get(user_id, []), 3600)
 
-    return allowed
+    return len(_all) < SEARCHES_PER_DAY and len(_used[user_id]) < SEARCHES_PER_HOUR
+
+
+def _count(user_id: str) -> None:
+    now = time.monotonic()
+    _used.setdefault(user_id, []).append(now)
+    _all.append(now)
+
+
+def _may_be_shown(text: str) -> bool:
+    """An earlier question the deciding model may see: nothing private,
+    painful or trying to give orders, so none of it reaches a query."""
+
+    return not (decide.is_private(text) or care.looks_at_risk(text) or find_injection(text))
 
 
 async def _ask(state: TurnState) -> str:
@@ -62,7 +78,7 @@ async def _ask(state: TurnState) -> str:
     earlier = [
         rewrite._without_conversation_tags(turn["content"])[:rewrite.REWRITE_TURN_CHARS]
         for turn in state.get("history") or []
-        if turn.get("role") == "user" and not decide.is_private(turn.get("content", ""))
+        if turn.get("role") == "user" and _may_be_shown(turn.get("content", ""))
     ][-EARLIER_QUESTIONS:]
     found = "yes" if state.get("doc_results") else "no"
 
@@ -119,10 +135,17 @@ async def node_search_web(state: TurnState) -> dict:
     if os.getenv("WEB_SEARCH_ENABLED", "true").strip().lower() in ("false", "0", "no"):
         return {"web_results": []}
 
+    # Checked first: past the limit not even the deciding model is asked
+    if not _has_room(state["user_id"]):
+        return {"web_results": []}
+
     query = await _choose_query(state)
 
-    if not query or not _within_limit(state["user_id"]):
+    # Checked again: other questions may have searched while the model decided
+    if not query or not _has_room(state["user_id"]):
         return {"web_results": []}
+
+    _count(state["user_id"])
 
     try:
         lists = await asyncio.wait_for(providers.search(query), SEARCH_TIMEOUT_SECONDS)
