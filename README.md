@@ -1238,3 +1238,25 @@ doc attachment:
 <img width="836" height="216" alt="image" src="https://github.com/user-attachments/assets/e4e1f786-342e-419d-b21b-727d39235dda" />
 
 
+library page:
+
+
+picture upload:
+
+
+question about a picture:
+
+
+reading a table:
+
+
+web search switch:
+
+
+web search answer with sources:
+
+
+more web sources opened:
+
+
+citation popup:
