@@ -995,6 +995,27 @@ The reply checks are simple text rules, so read the replies too. A missed risk m
 
 Some modules read a secret when they are imported (for example the Groq key, or `INGEST_SERVICE_TOKEN` in the orchestrator), and a real `.env` is never in git. The workflow's `Test` step therefore gives the tests dummy values. If CI fails at collection with a "... is missing" error, add the missing variable there. The ingestion and shared-package tests are not part of CI yet, so run them locally.
 
+## Web search
+
+Off by default. The switch next to **Documents** has three settings: **off**, **auto** (the app decides) and **this message** (search once). **Search the web** under the newest answer asks again with a search.
+
+| Service | Key (retriever environment) |
+|---|---|
+| Tavily | `TAVILY_API_KEY` |
+| Exa | `EXA_API_KEY` |
+| Wikipedia | none, but set `WEB_CONTACT` (see below) |
+| DuckDuckGo Instant Answer | none |
+
+Wikipedia refuses requests that give no contact: set `WEB_CONTACT` to a web address or email you are happy to send to Wikimedia with each search. A service without its key is skipped. Check each provider's current free limits when you sign up.
+
+**When it searches.** Never when the switch is off, for a message judged sensitive, grief or risk, or one that looks like it holds an email address, a long number, a password or a key. In *auto*, code settles clear cases and a small model call decides the rest; if that call fails or is unsure, nothing is searched.
+
+**Privacy.** Only a short query is sent, shown under the answer. The model that writes it sees your questions only, never answers, documents or saved facts. Pattern matching cannot catch every private detail (a name, a health problem said casually), so leave the switch off for private matters.
+
+**Safety.** The app contacts only those four fixed addresses and never opens a page link itself. Page text is cleaned, pages that try to give instructions are dropped, the answer model has no tools, and links are shown only for plain web addresses. A page can still be wrong or slant an answer: check the source.
+
+Optional settings: `WEB_SEARCH_ENABLED` (`false` turns it off), `WEB_SEARCHES_PER_HOUR` (30 per user), `WEB_MAX_RESULTS` (5), `WEB_BUDGET_CHARS` (5000), `WEB_DECIDE_MODEL`, `WEB_DECIDE_TIMEOUT_SECONDS` (5), `WEB_TIMEOUT_SECONDS` (8), `WEB_SEARCH_TIMEOUT_SECONDS` (12).
+
 ## Troubleshooting
 
 **Chat sends me back to the login page**
