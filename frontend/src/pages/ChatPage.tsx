@@ -797,7 +797,7 @@ export function ChatPage({
         )}
       </button>
 
-      <select
+      <select name="web-search"
         className={"composer-web" + (webMode !== "off" ? " is-active" : "")}
         aria-label="Web search"
         title="When on, your question is sent to online search services"

@@ -68,7 +68,7 @@ export function FactApproval({
           return (
             <li key={item.index} className={choice.approve ? "" : "is-rejected"}>
               <label className="fact-approval-check">
-                <input
+                <input name="approve-fact"
                   type="checkbox"
                   checked={choice.approve}
                   disabled={busy}
@@ -79,7 +79,7 @@ export function FactApproval({
 
               <div className="fact-approval-body">
                 {editing === position ? (
-                  <input
+                  <input name="fact-text"
                     className="fact-approval-input"
                     type="text"
                     value={choice.text}

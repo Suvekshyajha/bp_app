@@ -106,7 +106,7 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
         <div className="lib-toolbar">
           <div className="lib-search-wrap">
             <SearchIcon />
-            <input
+            <input name="library-search"
               type="search"
               className="lib-search"
               aria-label="Search your documents by name"
@@ -115,7 +115,7 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
               onChange={(event) => setQuery(event.target.value)}
             />
           </div>
-          <input
+          <input name="library-upload"
             ref={pickerRef}
             className="sr-only"
             type="file"

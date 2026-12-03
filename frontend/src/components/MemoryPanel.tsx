@@ -161,7 +161,7 @@ export function MemoryPanel({
         </p>
 
         <form className="memory-search" onSubmit={handleSearch}>
-          <input
+          <input name="memory-search"
             type="search"
             value={text}
             maxLength={500}

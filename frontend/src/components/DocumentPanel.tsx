@@ -135,7 +135,7 @@ export function DocumentPanel({
                   key={document.id}
                 >
                   <label className="doc-check">
-                    <input
+                    <input name="document"
                       type="checkbox"
                       checked={selected}
                       disabled={!canTick}

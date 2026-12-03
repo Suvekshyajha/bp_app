@@ -213,7 +213,7 @@ export function MessageBubble({
       <div className={"message-stack" + (editing ? " message-stack--editing" : "")}>
         {editing ? (
           <div className="edit-box">
-            <textarea
+            <textarea name="edit-message"
               ref={editRef}
               value={draft}
               maxLength={4000}

@@ -118,7 +118,7 @@ export function FactsTab({ onAuthError }: { onAuthError: () => void }) {
       </p>
 
       <form className="memory-search" onSubmit={add}>
-        <input
+        <input name="new-fact"
           type="text"
           value={newText}
           maxLength={MAX_FACT_CHARS}
@@ -159,7 +159,7 @@ export function FactsTab({ onAuthError }: { onAuthError: () => void }) {
                   save(fact);
                 }}
               >
-                <input
+                <input name="edit-fact"
                   type="text"
                   value={editText}
                   maxLength={MAX_FACT_CHARS}
