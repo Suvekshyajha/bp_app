@@ -259,20 +259,39 @@ def _docx_heading_level(style_name: str) -> int | None:
     return None
 
 
+def _looks_like_xml(head: bytes) -> bool:
+    """By content, not by name: the file itself says what each part is."""
+
+    if head.startswith((b"\xff\xfe", b"\xfe\xff", b"\x00<")):
+        return True
+
+    return head.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"<")
+
+
 def _check_docx_elements(path: str) -> None:
-    """Count the XML elements of the document without building a tree, and
-    refuse a file with too many: the tree python-docx builds is what uses the
-    memory, and a tiny file can hold millions of elements."""
+    """Count the XML elements of every part without building a tree, and
+    refuse a file with too many: the trees python-docx builds are what uses the
+    memory, and a tiny file can hold millions of elements in any part."""
 
     count = 0
 
-    with zipfile.ZipFile(path) as archive, archive.open("word/document.xml") as stream:
-        for _event, element in ElementTree.iterparse(stream, events=("end",)):
-            count += 1
-            element.clear()  # keeps the memory flat while counting
+    with zipfile.ZipFile(path) as archive:
+        for info in archive.infolist():
+            with archive.open(info) as stream:
+                if not _looks_like_xml(stream.read(64)):
+                    continue
 
-            if count > limits.MAX_DOCX_ELEMENTS:
-                raise ParseError(limits.ERR_TOO_LARGE)
+            with archive.open(info) as stream:
+                try:
+                    for _event, element in ElementTree.iterparse(stream, events=("end",)):
+                        count += 1
+                        element.clear()  # keeps the memory flat while counting
+
+                        if count > limits.MAX_DOCX_ELEMENTS:
+                            raise ParseError(limits.ERR_TOO_LARGE)
+                except ElementTree.ParseError:
+                    if info.filename == "word/document.xml":
+                        raise  # python-docx could not read it either
 
 
 def _has_picture(element) -> bool:
@@ -373,6 +392,8 @@ def _parse_docx(path: str, parsed: ParsedDocument) -> tuple[list[Block], int | N
     flush_list()
     if collector is not None:
         parsed.images.extend(collector.images)
+    if not blocks and _has_picture(document.element.body):
+        parsed.picture_pages.append(None)
     return blocks, None
 
 

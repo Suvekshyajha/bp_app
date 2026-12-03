@@ -623,3 +623,28 @@ def two_pages(data):
     out = io.BytesIO()
     writer.write(out)
     return out.getvalue()
+
+
+def test_elements_in_any_part_of_a_docx_count(tmp_path, monkeypatch):
+    """Styles, headers and the rest are read into memory too."""
+
+    import zipfile
+
+    source = _docx_with_extra_xml(tmp_path, "")
+    path = str(tmp_path / "styles.docx")
+
+    with zipfile.ZipFile(source) as archive, zipfile.ZipFile(path, "w") as out:
+        for info in archive.infolist():
+            data = archive.read(info.filename)
+
+            if info.filename == "word/styles.xml":
+                data = data.replace(b"</w:styles>", b"<w:x/>" * 50_000 + b"</w:styles>")
+
+            out.writestr(info.filename, data)
+
+    monkeypatch.setattr(limits, "MAX_DOCX_ELEMENTS", 40_000)
+
+    with pytest.raises(ParseError) as error:
+        parsers.parse_file(path, "docx")
+
+    assert error.value.code == limits.ERR_TOO_LARGE

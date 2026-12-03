@@ -52,7 +52,7 @@ class PdfMedia:
         # A text layer in another script is kept: OCR would replace it with noise
         scanning = limits.OCR_ENABLED and len(layer) < limits.OCR_MIN_TEXT_CHARS and _ocr_can_read(layer)
 
-        if not scanning and (self.collector is None or self.collector.full):
+        if not scanning and layer and (self.collector is None or self.collector.full):
             return
 
         try:
@@ -66,20 +66,25 @@ class PdfMedia:
         if not pictures:
             return
 
-        # A picture page where OCR finds no words (a photo, a diagram) still
-        # gets its pictures captioned
-        if scanning and not self._scan(page, number, blocks, start):
+        found = self._scan(page, number, blocks, start) if scanning else None
+
+        if found == "text":
             return
+
+        # Looked at and nothing to read (a photo, a diagram): remembered, so a
+        # file of only such pages can still say what it holds
+        if not layer and found != "skipped":
+            self.document.picture_pages.append(number)
 
         if self.collector is not None:
             self._collect(pictures, number, len(blocks))
 
-    def _scan(self, page, number: int, blocks: list[Block], start: int) -> bool:
-        """OCR one page. True when it was read and held no text."""
+    def _scan(self, page, number: int, blocks: list[Block], start: int) -> str:
+        """OCR one page: "text", "empty", or "skipped" when it was not read."""
 
         if self._read >= limits.MAX_OCR_PAGES or self.ocr_seconds >= limits.OCR_TIME_BUDGET_SECONDS:
             self._skipped += 1
-            return False
+            return "skipped"
 
         began = time.monotonic()
 
@@ -89,19 +94,19 @@ class PdfMedia:
             text = ocr.ocr_page(page.render(scale=scale).to_pil()).strip()
         except Exception:
             self._skipped += 1
-            return False
+            return "skipped"
         finally:
             self.ocr_seconds += time.monotonic() - began
 
         self._read += 1
 
         if not text:
-            return True
+            return "empty"
 
         # The few characters of the text layer are in the picture too
         self._with_text += 1
         blocks[start:] = [Block("paragraph", text, page=number, kind="ocr")]
-        return False
+        return "text"
 
     def _collect(self, pictures: list, number: int, after: int) -> None:
         for picture in pictures:
