@@ -590,24 +590,24 @@ def _forgotten_among(db, message_ids: list[str]) -> set[str]:
     return {row.id for row in rows}
 
 
-def _without_forgotten(db, context: list[dict]) -> list[dict]:
-    """Saved sources minus the forgotten messages. Filtered when read, not
-    erased, so remembering a message brings its copies back."""
+def _source_ids(context: list[dict]) -> list[str]:
+    return [item["id"] for item in context if isinstance(item, dict) and item.get("id")]
 
-    ids = [
-        item["id"] for item in context
-        if isinstance(item, dict) and item.get("id")
-    ]
 
-    if not ids:
-        return context
-
-    hidden = _forgotten_among(db, ids)
-
+def _without(context: list[dict], hidden: set[str]) -> list[dict]:
     return [
         item for item in context
         if not (isinstance(item, dict) and item.get("id") in hidden)
     ]
+
+
+def _without_forgotten(db, context: list[dict]) -> list[dict]:
+    """Saved sources minus the forgotten messages. Filtered when read, not
+    erased, so remembering a message brings its copies back."""
+
+    ids = _source_ids(context)
+
+    return _without(context, _forgotten_among(db, ids)) if ids else context
 
 
 # ---------- What is remembered ----------
@@ -840,17 +840,23 @@ def list_messages(
         has_more = len(rows) > limit
         rows = rows[:limit]
 
+        # The forgotten sources of the WHOLE page in one query: one per answer
+        # ran past the time limit against a distant database
+        contexts = [parse_context(row.context) for row in rows]
+        ids = [i for context in contexts for i in _source_ids(context)]
+        hidden = _forgotten_among(db, ids) if ids else set()
+
         items = [
             {
                 "id": row.id,
                 "role": row.role,
                 "content": row.content,
                 "created_at": row.created_at,
-                "context": _without_forgotten(db, parse_context(row.context)),
+                "context": _without(context, hidden),
                 "forgotten": bool(row.forgotten),
                 "attachments": parse_context(row.attachments),
             }
-            for row in rows
+            for row, context in zip(rows, contexts)
         ]
 
     next_cursor = (

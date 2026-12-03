@@ -42,7 +42,8 @@ CHAT_TLS_CLIENT_KEY = os.getenv("CHAT_TLS_CLIENT_KEY")
 
 # A whole answer may take a while; history calls should be quick
 CHAT_TIMEOUT_SECONDS = 120
-HISTORY_TIMEOUT_SECONDS = 10
+# A distant database needs seconds for even a few queries
+HISTORY_TIMEOUT_SECONDS = int(os.getenv("HISTORY_TIMEOUT_SECONDS", "25"))
 # Continuing a chat makes a summary with the model, which takes longer
 CONTINUE_TIMEOUT_SECONDS = 90
 
