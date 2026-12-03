@@ -8,7 +8,7 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Sign up and login:** create an account with a name, email and password. Passwords are stored hashed (argon2), never as plain text.
 
-- **Cookie-based sessions:** login uses an HttpOnly session cookie. A session lasts 12 minutes and restarts every time you send a message, so only idle users are logged out.
+- **Cookie-based sessions:** login uses an HttpOnly session cookie. A session lasts 12 minutes and restarts while you use the app, so only idle users are logged out.
 
 - **Secure chat connection:** the chat WebSocket checks both the website that opened it (Origin) and your session cookie. A bad or expired session closes the connection and logs you out automatically.
 - **Protection from other websites (CSRF):** every API request that changes data (POST, PUT, PATCH, DELETE) must come from an address in `CORS_ORIGINS`, checked by its Origin header (or Referer). Other sites get 403, so they cannot, for example, upload a document into your account while you are logged in. When the cookie is `SameSite=none`, a request with neither header is also refused.
@@ -592,6 +592,10 @@ Limits of the free plans:
 
 **Token use.** Every model call logs one line with its step (`answer`, `rewrite`, `care`, `planner`, `facts`, `chat_summary`, `document_summary`, `analysis`, `caption`), model, token counts and the running totals of that process, for example `tokens step=rewrite model=openai/gpt-oss-120b prompt=412 completion=18 calls=3 total_prompt=1204 total_completion=61`. Counts only, never text. Totals start again at every restart. Embedding and rerank calls are not counted, and neither is a stopped answer.
 
+**Staying logged in.** A login ends after `SESSION_MINUTES` (12) without use. Any signed-in request restarts the clock, and the browser reports clicking, typing and scrolling every 2 minutes.
+
+**Source numbers.** Answers show `Source 1`, `Source 2` in the order the sources appear; hovering names the file and page.
+
 **Keeping context apart.** Messages from your other chats reach an answer only when they match closely, at most three, and without the assistant's old answers. With documents selected, other chats are left out. Asking about earlier talk ("what did you suggest last time?") brings both back; this check knows English phrasing only. The prompt tells the model which source wins and which documents are selected.
 
 **When a limit runs out.** With `GROQ_FALLBACK_API_KEY` or `GROQ_FALLBACK_MODELS` in `backend/retriever/.env`, a chat call that gets HTTP 429 is tried with the backup key and the same model, then with each backup model. The limited key and model rest for the time Groq asks. A stream never switches once text has appeared. Keys of one Groq organization share its limits, so the second key helps only if it has its own quota. Embeddings, document analysis and picture captions have no backup.
@@ -766,7 +770,7 @@ The settings other than the token have the defaults shown above. The orchestrato
 | `CHAT_SERVICE_ADDRESS` | Where the retriever listens. The older name `RETRIEVER_ADDRESS` still works if this one is not set. |
 | `CHAT_SERVICE_TOKEN` | Required. The same value as in the retriever's `.env`. Sent with every call. |
 | `CHAT_TLS_CA`, `CHAT_TLS_CLIENT_CERT`, `CHAT_TLS_CLIENT_KEY` | Optional TLS to the retriever. Leave empty on one machine. See [Securing the service links](#securing-the-service-links). |
-| `SESSION_MINUTES` | How long an idle login lasts. It restarts on every chat message. |
+| `SESSION_MINUTES` | How long an idle login lasts. It restarts on signed-in requests and chat messages. |
 | `CORS_ORIGINS` | Website addresses allowed to call the API and open the chat WebSocket. Requests that change data from any other address get 403. |
 | `COOKIE_SECURE`, `COOKIE_SAMESITE` | Cookie settings. Local (http): `false` and `lax`. Deployed with the frontend and API on different sites: `true` and `none`. `none` requires `true`, or the orchestrator will not start. |
 | `APP_ENV` | `production` turns on the production rules: every service refuses to start without `DATABASE_URL`. Leave unset locally. `ALLOW_SQLITE_IN_PRODUCTION=true` lifts that rule for a throwaway demo. |
@@ -1090,6 +1094,8 @@ Some modules read a secret when they are imported (for example the Groq key, or 
 - **Backup:** `.\backup.ps1` copies the three SQLite databases and the originals folder into `backups/<date_time>`, safely while the app runs. It does not copy `.env` files: keep `CHAT_ENCRYPTION_KEYS` somewhere else too, or a backup cannot be read. To restore, stop the app and copy the files back.
 - **Library:** the sidebar's **Library** link opens a page with your own uploads: search by file name; tabs Recent (10 newest), PDF, DOC (`.docx`), TXT, MD, Image (image upload is not supported yet) and Scanned; open a PDF or download other files; upload and delete. Files uploaded before originals were kept cannot be opened: delete and upload them again.
 - **Upload limits:** PDF 10 MB, DOCX 5 MB, TXT and MD 2 MB per file, 100 MB and 20 documents per user (`MAX_PDF_MB`, `MAX_DOCX_MB`, `MAX_TXT_MB`, `MAX_MD_MB`, `MAX_TOTAL_MB`, `MAX_DOCS_PER_USER` for ingestion). Originals are kept encrypted in `backend/ingestion/data/originals` (`ORIGINALS_DIR`), or in the bucket when `STORAGE_BUCKET` is set; `KEEP_ORIGINALS=false` keeps none.
+- **Files of pictures only:** a PDF or Word file with pictures and no readable words is kept, with one line saying its pictures could not be read. To have pictures described, set `CAPTION_MODEL` (a vision model) for ingestion.
+- **Word file size:** the XML elements of every part count towards `MAX_DOCX_ELEMENTS`. Long file names are shortened before the extension.
 - **Scans and pictures:** a PDF page with a picture and fewer than 40 characters of text is read with OCR ([RapidOCR](https://github.com/RapidAI/RapidOCR), on the ingestion machine; `OCR_ENABLED=false` turns it off). At most 30 pages (`MAX_OCR_PAGES`) and 180 seconds (`OCR_TIME_BUDGET_SECONDS`) per document; the document list says how many pages were not read. Only English and Chinese are read, not Devanagari. OCR needs about 700 MB of memory, more than a 512 MB host has, so `render.yaml` turns it off. A page whose few characters of text are in a script OCR cannot read keeps its text and is not read with OCR.
 - **Picture captions:** off unless `CAPTION_MODEL` in `backend/ingestion/.env` names a Groq [vision model](https://console.groq.com/docs/vision). When on, up to 20 pictures per PDF or DOCX document (at least 100x100 pixels, no repeats) are **sent to Groq**, like text sent for answers, and each description is searchable.
 - **No web pages, no sharing:** URLs cannot be ingested, and documents cannot be shared between users.
