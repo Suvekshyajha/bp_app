@@ -6,11 +6,24 @@ document. pypdfium2 is imported only when a PDF actually needs it.
 
 import math
 import time
+import unicodedata
 
 import limits
 import ocr
 from doc_model import Block, ParsedDocument
 from pictures import Collector
+
+
+def _ocr_can_read(text: str) -> bool:
+    """False when most letters are of a script the OCR models do not know
+    (they read English and Chinese), for example Devanagari."""
+
+    letters = [character for character in text if character.isalpha()]
+    known = sum(
+        any(script in unicodedata.name(character, "") for script in ("LATIN", "CJK"))
+        for character in letters
+    )
+    return not letters or known * 2 >= len(letters)
 
 
 class PdfMedia:
@@ -35,8 +48,9 @@ class PdfMedia:
     def page(self, number: int, blocks: list[Block], start: int) -> None:
         """Called after page `number` added blocks[start:]."""
 
-        short = sum(len(block.text.strip()) for block in blocks[start:]) < limits.OCR_MIN_TEXT_CHARS
-        scanning = short and limits.OCR_ENABLED
+        layer = "".join(block.text.strip() for block in blocks[start:])
+        # A text layer in another script is kept: OCR would replace it with noise
+        scanning = limits.OCR_ENABLED and len(layer) < limits.OCR_MIN_TEXT_CHARS and _ocr_can_read(layer)
 
         if not scanning and (self.collector is None or self.collector.full):
             return
