@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ChatMessage, RetrievedMessage } from "../types";
 import { MessageBubble } from "./MessageBubble";
-import { findSupportingText } from "./citations";
+import { findSupportingText, readableCitations } from "./citations";
 
 afterEach(cleanup);
 
@@ -62,8 +62,8 @@ describe("inline citations", () => {
   it("turns a marker into a button inside the sentence", () => {
     const { container } = show("My name is Suvekshya [C1].");
 
-    expect(cite("C1").textContent).toBe("[C1]");
-    expect(cite("C1").closest("p")?.textContent).toBe("My name is Suvekshya [C1].");
+    expect(cite("1").textContent).toBe("Source 1");
+    expect(cite("1").closest("p")?.textContent).toBe("My name is Suvekshya Source 1.");
     expect(container.querySelector(".context-panel")).toBeNull();
     expect(popover()).toBeNull();
   });
@@ -71,7 +71,7 @@ describe("inline citations", () => {
   it("opens a popover with the file name and the exact source sentence", () => {
     show("My name is Suvekshya [C1].");
 
-    fireEvent.click(cite("C1"));
+    fireEvent.click(cite("1"));
 
     const dialog = popover()!;
     expect(dialog.querySelector(".citation-title")?.textContent).toBe("resume.pdf");
@@ -82,7 +82,7 @@ describe("inline citations", () => {
   it("counts only document excerpts, so past chat messages do not shift the numbers", () => {
     show("Revenue grew by 12 percent [C2].", [pastChat, RESUME, REPORT]);
 
-    fireEvent.click(cite("C2"));
+    fireEvent.click(cite("1"));
 
     expect(popover()!.querySelector(".citation-title")?.textContent).toBe("report.pdf");
     expect(popover()!.querySelector("blockquote")?.textContent).toBe(
@@ -95,8 +95,8 @@ describe("inline citations", () => {
   it("shows only one popover: another citation replaces the open one", () => {
     show("My name is Suvekshya [C1]. Revenue grew by 12 percent [C2].");
 
-    fireEvent.click(cite("C1"));
-    fireEvent.click(cite("C2"));
+    fireEvent.click(cite("1"));
+    fireEvent.click(cite("2"));
 
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(popover()!.textContent).toContain("report.pdf");
@@ -104,7 +104,7 @@ describe("inline citations", () => {
 
   it("closes with the close button", () => {
     show("My name is Suvekshya [C1].");
-    fireEvent.click(cite("C1"));
+    fireEvent.click(cite("1"));
 
     fireEvent.click(screen.getByRole("button", { name: "Close source" }));
 
@@ -113,7 +113,7 @@ describe("inline citations", () => {
 
   it("closes on a click outside, but not on a click inside", () => {
     show("My name is Suvekshya [C1].");
-    fireEvent.click(cite("C1"));
+    fireEvent.click(cite("1"));
 
     fireEvent.click(popover()!.querySelector("blockquote")!);
     expect(popover()).not.toBeNull();
@@ -125,39 +125,56 @@ describe("inline citations", () => {
   it("closes on Escape and when its own marker is clicked again", () => {
     show("My name is Suvekshya [C1].");
 
-    fireEvent.click(cite("C1"));
+    fireEvent.click(cite("1"));
     fireEvent.keyDown(document, { key: "Escape" });
     expect(popover()).toBeNull();
 
-    fireEvent.click(cite("C1"));
-    fireEvent.click(cite("C1"));
+    fireEvent.click(cite("1"));
+    fireEvent.click(cite("1"));
     expect(popover()).toBeNull();
   });
 
   it("splits grouped markers and accepts the model's other bracket style", () => {
     show("Both say so [C1, C2]. Again【C2†L1-L3】.");
 
-    expect(screen.getAllByRole("button", { name: "Source C1" })).toHaveLength(1);
-    expect(screen.getAllByRole("button", { name: "Source C2" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Source 1" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Source 2" })).toHaveLength(2);
   });
 
   it("leaves a marker with no matching source as plain text", () => {
     const { container } = show("Made up [C7].");
 
-    expect(screen.queryByRole("button", { name: "Source C7" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Source/ })).toBeNull();
     expect(container.textContent).toContain("[C7]");
+  });
+
+  it("numbers the sources in the order the reader meets them", () => {
+    show("Revenue grew by 12 percent [C2]. My name is Suvekshya [C1]. Again [C2].");
+
+    const buttons = screen.getAllByRole("button", { name: /^Source/ });
+    expect(buttons.map((b) => b.textContent)).toEqual(["Source 1", "Source 2", "Source 1"]);
+    expect(buttons[0].getAttribute("title")).toBe("report.pdf, p. 4");
+
+    fireEvent.click(buttons[0]);
+    expect(popover()!.querySelector(".citation-title")?.textContent).toBe("report.pdf");
+  });
+
+  it("copies the same numbers the reader sees", () => {
+    expect(readableCitations("B [C2]. A [C1, C2]. `x[C1]` 【C2†L1-L3】", 2)).toBe(
+      "B [1]. A [2][1]. `x[C1]` [1]",
+    );
   });
 
   it("leaves markers inside code alone", () => {
     show("Type `[C1]` here.");
 
-    expect(screen.queryByRole("button", { name: "Source C1" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Source/ })).toBeNull();
   });
 
   it("shows the whole retrieved passage when no sentence matches", () => {
     show("Completely unrelated words [C1].");
 
-    fireEvent.click(cite("C1"));
+    fireEvent.click(cite("1"));
 
     expect(popover()!.querySelector("blockquote")?.textContent).toBe(RESUME.payload!.content);
     expect(popover()!.querySelector("mark")).toBeNull();

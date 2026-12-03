@@ -109,6 +109,24 @@ def _add_captions(parsed: ParsedDocument, document_id: str) -> None:
     parsed.images = []
 
 
+def _describe_unread_pictures(parsed: ParsedDocument) -> None:
+    """A file of pictures with no words (and no captions) is still kept. It
+    gets one line saying so, so an answer can say it instead of guessing.
+    Not when pages were skipped: those were never looked at."""
+
+    if parsed.blocks or not parsed.picture_pages or parsed.notes.get("ocr_skipped_pages"):
+        return
+
+    pages = [str(number) for number in parsed.picture_pages if number]
+    word = "page" if len(pages) == 1 else "pages"
+    where = f" ({word} {', '.join(pages[:50])})" if pages else ""
+    parsed.blocks.append(Block(
+        "paragraph",
+        f"This document holds only pictures{where}. Any words in them could not be read, "
+        "so what they show is not known.",
+    ))
+
+
 def _embedding_text(chunk) -> str:
     return f"{chunk.section_title}\n{chunk.text}" if chunk.section_title else chunk.text
 
@@ -148,6 +166,7 @@ def process_document(document_id: str) -> None:
         parsed = parse_in_child(path, document["source_type"])
         if captions.enabled():
             _add_captions(parsed, document_id)
+        _describe_unread_pictures(parsed)
         parsed = _clean(parsed)
         if not parsed.blocks:
             raise ParseError(limits.ERR_NO_TEXT)

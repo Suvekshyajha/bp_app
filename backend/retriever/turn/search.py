@@ -6,6 +6,7 @@ import asyncio
 import logging
 import os
 
+import context_policy
 import doc_retrieval
 import facts
 import repository
@@ -172,8 +173,15 @@ async def node_retrieve_chat(state: TurnState) -> dict:
         )
         found = [item for item in found if item["id"] in usable]
 
+    found = context_policy.select_past(
+        drop_messages_already_in_history(found, history),
+        state.get("conversation_id", ""),
+        state["query"],
+        bool(state.get("document_ids")),
+    )
+
     return {
-        "chat_results": drop_messages_already_in_history(found, history)[:RETRIEVAL_LIMIT],
+        "chat_results": found[:RETRIEVAL_LIMIT],
         "facts": known,
     }
 

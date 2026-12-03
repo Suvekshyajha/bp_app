@@ -38,6 +38,8 @@ class ParsedDocument:
     page_count: int | None
     images: list[PendingImage] = field(default_factory=list)
     notes: dict[str, int] = field(default_factory=dict)  # e.g. ocr_skipped_pages
+    # Pages with pictures and no text at all (None = a file without pages)
+    picture_pages: list[int | None] = field(default_factory=list)
 
 
 @dataclass

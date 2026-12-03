@@ -15,6 +15,15 @@ export const MAX_SELECTED_DOCUMENTS = 5;
 const TYPE_LIMITS_MB: Record<string, number> = { pdf: 10, docx: 5, txt: 2, md: 2 };
 export const MAX_TOTAL_MB = 100;
 
+// No type may go past the limit for every file
+const limitFor = (type: string) => Math.min(TYPE_LIMITS_MB[type], MAX_UPLOAD_MB);
+
+export const LIMITS_TEXT =
+  `PDF up to ${limitFor("pdf")} MB · DOCX up to ${limitFor("docx")} MB · ` +
+  (limitFor("txt") === limitFor("md")
+    ? `TXT and MD up to ${limitFor("txt")} MB`
+    : `TXT up to ${limitFor("txt")} MB · MD up to ${limitFor("md")} MB`);
+
 // Returns a message when the file should not be sent, or null when it is fine.
 // `usedBytes` is the size of the documents the user already keeps.
 export function checkFile(

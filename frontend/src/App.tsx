@@ -7,6 +7,7 @@ import {
   setIdentity as saveIdentity,
 } from "./services/identity";
 import { UnauthorizedError, getMe, logoutRequest } from "./api";
+import { useKeepAlive } from "./hooks/useKeepAlive";
 import { LoginPage } from "./pages/LoginPage";
 import { ChatPage } from "./pages/ChatPage";
 import { LibraryPage } from "./pages/LibraryPage";
@@ -60,6 +61,8 @@ export default function App() {
     // Also end the session on the server (best effort)
     void logoutRequest().catch(() => undefined);
   };
+
+  useKeepAlive(identity !== null && !checking, logOut);
 
   if (checking) {
     return (

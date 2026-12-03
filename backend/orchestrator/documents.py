@@ -65,6 +65,17 @@ def to_http_error(error: IngestError) -> HTTPException:
     )
 
 
+def _shortened(name: str) -> str:
+    """At most MAX_FILENAME_CHARS, cut before the extension: the type is read
+    from it."""
+
+    if len(name) <= MAX_FILENAME_CHARS:
+        return name
+
+    stem, extension = os.path.splitext(name)
+    return stem[:MAX_FILENAME_CHARS - len(extension)] + extension
+
+
 def clean_filename(raw: str | None) -> str:
     """No folders and no control characters."""
 
@@ -156,7 +167,7 @@ async def upload_document(request: Request, user: User = Depends(get_current_use
         try:
             status_code, body = await ingest_client.upload(
                 user.id,
-                full_name[:MAX_FILENAME_CHARS],
+                _shortened(full_name),
                 spool,
             )
         except IngestError as error:

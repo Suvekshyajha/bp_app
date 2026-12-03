@@ -27,11 +27,49 @@ interface MarkdownNode {
 // A claim never reaches past one of these
 const BLOCKS = new Set(["paragraph", "heading", "tableCell"]);
 
-function citeNode(number: number, claim: string): MarkdownNode {
+// The label's number is the excerpt's place in the search results, which means
+// nothing to a reader. Readers see 1, 2, 3 in the order the sources come up.
+type Shown = Map<number, number>;
+
+function shownNumber(shown: Shown, number: number): number {
+  const known = shown.get(number) ?? shown.size + 1;
+  shown.set(number, known);
+  return known;
+}
+
+function numbersIn(marker: string): number[] {
+  return [...new Set([...marker.split("†")[0].matchAll(/C(\d+)/g)].map((m) => Number(m[1])))];
+}
+
+// The answer as copied: the same numbers the reader sees, code left alone
+export function readableCitations(content: string, count: number): string {
+  if (count === 0) return content;
+
+  const shown: Shown = new Map();
+  const marker = new RegExp(MARKER_SOURCE, "g");
+
+  return content
+    .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/)
+    .map((part, index) =>
+      index % 2 === 1
+        ? part
+        : part.replace(marker, (found) =>
+            numbersIn(found)
+              .map((n) => (n >= 1 && n <= count ? "[" + shownNumber(shown, n) + "]" : "[C" + n + "]"))
+              .join(""),
+          ),
+    )
+    .join("");
+}
+
+function citeNode(number: number, shown: number, claim: string): MarkdownNode {
   return {
     type: "citation",
-    data: { hName: "cite", hProperties: { dataCite: String(number), dataClaim: claim } },
-    children: [{ type: "text", value: "[C" + number + "]" }],
+    data: {
+      hName: "cite",
+      hProperties: { dataCite: String(number), dataShown: String(shown), dataClaim: claim },
+    },
+    children: [{ type: "text", value: "Source " + shown }],
   };
 }
 
@@ -41,7 +79,12 @@ function lastSentence(text: string): string {
   return last ? text.slice(last.start, last.end) : "";
 }
 
-function splitMarkers(text: string, count: number, block: { text: string }): MarkdownNode[] {
+function splitMarkers(
+  text: string,
+  count: number,
+  block: { text: string },
+  shown: Shown,
+): MarkdownNode[] {
   const nodes: MarkdownNode[] = [];
   const marker = new RegExp(MARKER_SOURCE, "g");
   let copied = 0;
@@ -56,11 +99,9 @@ function splitMarkers(text: string, count: number, block: { text: string }): Mar
     block.text += before;
 
     const claim = lastSentence(block.text);
-    const numbers = [...match[0].split("†")[0].matchAll(/C(\d+)/g)].map((m) => Number(m[1]));
-
-    for (const number of new Set(numbers)) {
+    for (const number of numbersIn(match[0])) {
       // A number with no excerpt behind it stays as the text the model wrote
-      if (number >= 1 && number <= count) nodes.push(citeNode(number, claim));
+      if (number >= 1 && number <= count) nodes.push(citeNode(number, shownNumber(shown, number), claim));
       else addText("[C" + number + "]");
     }
 
@@ -77,21 +118,21 @@ function splitMarkers(text: string, count: number, block: { text: string }): Mar
 // A remark plugin. Code blocks and `inline code` are not text nodes, so a
 // marker written inside code is left alone.
 export function remarkCitations(count: number) {
-  const walk = (node: MarkdownNode, block: { text: string }) => {
+  const walk = (node: MarkdownNode, block: { text: string }, shown: Shown) => {
     if (!node.children) return;
 
     const own = BLOCKS.has(node.type) ? { text: "" } : block;
 
     node.children = node.children.flatMap((child) => {
-      if (child.type === "text") return splitMarkers(child.value ?? "", count, own);
+      if (child.type === "text") return splitMarkers(child.value ?? "", count, own, shown);
       if (child.type === "inlineCode") own.text += child.value ?? "";
-      walk(child, own);
+      walk(child, own, shown);
       return [child];
     });
   };
 
   return (tree: MarkdownNode) => {
-    if (count > 0) walk(tree, { text: "" });
+    if (count > 0) walk(tree, { text: "" }, new Map());
   };
 }
 

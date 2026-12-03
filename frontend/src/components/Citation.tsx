@@ -27,7 +27,7 @@ export function Citation({
   claim,
   source,
 }: {
-  number: number;
+  number: number; // as the reader counts them
   claim: string;
   source: RetrievedPayload;
 }) {
@@ -109,12 +109,13 @@ export function Citation({
         type="button"
         ref={buttonRef}
         className="citation-marker"
-        aria-label={"Source C" + number}
+        aria-label={"Source " + number}
+        title={[source.filename || "Document", source.page ? "p. " + source.page : ""].filter(Boolean).join(", ")}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        [C{number}]
+        Source {number}
       </button>
       {open &&
         createPortal(

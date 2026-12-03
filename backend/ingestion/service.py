@@ -186,7 +186,12 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
         if not full_name or source_type is None:
             logger.warning("Upload refused: unsupported or missing file type.")
             raise Refused(Code.INVALID_ARGUMENT, "Only .pdf, .docx, .txt and .md files are accepted.")
-        filename = full_name[:MAX_FILENAME_CHARS]
+        stem, extension = os.path.splitext(full_name)
+        # Cut before the extension: the Library and the download need it
+        filename = (
+            full_name if len(full_name) <= MAX_FILENAME_CHARS
+            else stem[:MAX_FILENAME_CHARS - len(extension)] + extension
+        )
         logger.debug(f"Upload received (type {source_type}).")
 
         limits.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)

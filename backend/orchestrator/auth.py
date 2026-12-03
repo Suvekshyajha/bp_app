@@ -34,7 +34,7 @@ if COOKIE_SAMESITE == "none" and not COOKIE_SECURE:
     raise ValueError("COOKIE_SAMESITE=none requires COOKIE_SECURE=true")
 
 # The cookie outlives the login on purpose: the real 12-minute limit lives in
-# the database (UserSession.expires_at) and moves forward while the user chats.
+# the database (UserSession.expires_at) and moves forward while the app is used.
 COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
 
 # Frontend addresses allowed to call the API (used for CORS and Origin checks)
@@ -117,8 +117,8 @@ def get_session_user_id(db: Session, token: str | None) -> str | None:
 def extend_session(db: Session, token: str | None) -> None:
     """Restart the clock: the session now lasts SESSION_MINUTES from this moment.
 
-    Called on every chat message, so an active user stays logged in and
-    only someone who is idle for SESSION_MINUTES gets logged out.
+    Called on chat messages and signed-in requests, so an active user stays
+    logged in and only someone idle for SESSION_MINUTES gets logged out.
     """
 
     if not token:
@@ -130,6 +130,21 @@ def extend_session(db: Session, token: str | None) -> None:
         "expires_at": _now() + timedelta(minutes=SESSION_MINUTES),
     })
     db.commit()
+
+
+def keep_session(db: Session, token: str | None) -> None:
+    """extend_session, but written at most about once a minute: most requests
+    arrive close together and need no write."""
+
+    due = _now() + timedelta(minutes=SESSION_MINUTES - 1)
+
+    changed = db.query(UserSession).filter(
+        UserSession.id == _hash_token(token or ""),
+        UserSession.expires_at < due,
+    ).update({"expires_at": _now() + timedelta(minutes=SESSION_MINUTES)})
+
+    if changed:
+        db.commit()
 
 
 def delete_session(db: Session, token: str | None) -> None:
@@ -194,10 +209,11 @@ def get_current_user(
     request: Request,
     db: Session = Depends(get_db),
 ) -> User:
-    user_id = get_session_user_id(
-        db,
-        request.cookies.get(SESSION_COOKIE_NAME),
-    )
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    user_id = get_session_user_id(db, token)
+
+    if user_id:
+        keep_session(db, token)
 
     user = (
         db.query(User).filter(User.id == user_id).first()
