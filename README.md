@@ -1241,6 +1241,8 @@ doc attachment:
 library page:
 
 
+<img width="1906" height="917" alt="image" src="https://github.com/user-attachments/assets/4fe478ac-e363-4d9b-abd4-97e6fbb41e0d" />
+
 picture upload:
 
 
