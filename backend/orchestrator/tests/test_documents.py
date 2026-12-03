@@ -300,3 +300,12 @@ def test_download_of_a_missing_file_is_404(logged_in, fake_ingest):
     response = logged_in.get(f"/api/documents/{DOC}/file")
 
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize("extension", [".pdf", ".docx", ".txt", ".md"])
+def test_a_long_filename_keeps_its_extension(logged_in, fake_ingest, extension):
+    response = upload(logged_in, name="a" * 300 + extension)
+
+    sent = fake_ingest.uploads[0]["filename"]
+    assert response.status_code == 202
+    assert len(sent) == documents.MAX_FILENAME_CHARS and sent.endswith(extension)
