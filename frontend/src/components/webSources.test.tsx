@@ -35,16 +35,48 @@ describe("web sources", () => {
 
   it("lists the sources, cited ones first with their number, and what was searched", () => {
     show("Lima [C2].", [web("https://a.com/1", "a.com"), web("https://b.org/2", "b.org")]);
+    fireEvent.click(screen.getByRole("button", { name: "+ 1 more source" }));
     const links = screen.getAllByRole("link");
     expect(links.map((l) => l.getAttribute("href"))).toEqual(["https://b.org/2", "https://a.com/1"]);
     expect(links[0].getAttribute("rel")).toBe("noopener noreferrer nofollow");
     expect(links[0].getAttribute("target")).toBe("_blank");
     expect(screen.getByRole("list", { name: "Web sources" }).textContent).toContain("Source 1");
-    expect(screen.getByText(/Searched online for/).textContent).toContain("capital of Peru");
+    expect(screen.getByTitle("Searched online for: capital of Peru")).toBeTruthy();
+    expect(screen.getByText("2 results")).toBeTruthy();
+  });
+
+  it("shows two cited sources and keeps the rest behind a control", () => {
+    const sites = ["a.com", "b.org", "c.net", "d.io"];
+    show("One [C1]. Two [C2]. Three [C3].", sites.map((s) => web(`https://www.${s}/x`, s)));
+    const rows = () => screen.getByRole("list", { name: "Web sources" }).querySelectorAll("li");
+    expect(rows().length).toBe(2);
+    expect(rows()[0].querySelector(".web-site")?.textContent).toBe("a.com");
+    const more = screen.getByRole("button", { name: "+ 2 more sources" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(more);
+    expect(rows().length).toBe(4);
+    expect(rows()[3].textContent).toContain("Also found");
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer sources" }));
+    expect(rows().length).toBe(2);
+  });
+
+  it("offers the sources even when the answer cites none", () => {
+    show("x", [web("https://a.com/1", "a.com")]);
+    expect(screen.queryByRole("link")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show 1 source" }));
+    expect(screen.getAllByRole("link").length).toBe(1);
+  });
+
+  it("marks a web citation with its number only, and still opens it", () => {
+    show("Lima [C1].", [web("https://a.com/1", "a.com")]);
+    const marker = screen.getByRole("button", { name: "Source 1" });
+    expect(marker.textContent).toBe("1");
+    fireEvent.click(marker);
+    expect(screen.getByRole("link", { name: "Open page" }).getAttribute("href")).toBe("https://a.com/1");
   });
 
   it("never links an unsafe address", () => {
-    show("x", [web("javascript:alert(1)", "evil.com")]);
+    show("x [C1]", [web("javascript:alert(1)", "evil.com")]);
     expect(screen.queryByRole("link")).toBeNull();
   });
 

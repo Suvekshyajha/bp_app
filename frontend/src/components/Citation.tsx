@@ -111,14 +111,14 @@ export function Citation({
       <button
         type="button"
         ref={buttonRef}
-        className="citation-marker"
+        className={"citation-marker" + (source.source_kind === "web" ? " citation-marker--web" : "")}
         aria-label={"Source " + number}
         title={[source.filename || "Document", source.page ? "p. " + source.page : ""].filter(Boolean).join(", ")}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        Source {number}
+        {source.source_kind === "web" ? number : "Source " + number}
       </button>
       {open &&
         createPortal(

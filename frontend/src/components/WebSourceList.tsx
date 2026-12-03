@@ -1,35 +1,43 @@
-import { GlobeIcon } from "./Icons";
+import { useId, useState } from "react";
 import { safeLink, type WebSource } from "./webSources";
+
+const SHOWN = 2; // cited sources visible before the list is opened
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 // No site icons: loading them would tell those sites what is being read
 export function WebSources({ items }: { items: WebSource[] }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+
   if (items.length === 0) return null;
 
   const query = items[0].source.web_query;
+  const first = items.filter((item) => item.number !== null).slice(0, SHOWN);
+  const hidden = items.length - first.length;
 
   return (
     <section className="web-sources">
       <div className="web-head">
-        <GlobeIcon />
         <strong>From the web</strong>
-        {query && <span className="web-query">Searched online for: “{query}”</span>}
+        {query && (
+          <span className="web-query" title={`Searched online for: ${query}`}>“{query}”</span>
+        )}
+        <span className="web-count">{plural(items.length, "result")}</span>
       </div>
-      <ul aria-label="Web sources">
-        {items.map(({ number, source }) => {
+      <ul aria-label="Web sources" id={listId}>
+        {(open ? items : first).map(({ number, source }) => {
           const link = safeLink(source.url);
-          const site = source.filename || "web page";
-          const card = (
+          // The address's own host: where the link really goes
+          const site = link ? new URL(link).hostname.replace(/^www\./, "") : source.filename || "web page";
+          const row = (
             <>
-              <span className="web-tile" aria-hidden="true">{site.charAt(0).toUpperCase()}</span>
-              <span className="web-text">
-                <span className="web-title">{source.section_title || site}</span>
-                <span className="web-meta">
-                  <span className="web-site">{site}</span>
-                  <span className={"web-number" + (number ? "" : " is-uncited")}>
-                    {number ? "Source " + number : "Also found"}
-                  </span>
-                </span>
+              <span className={"web-number" + (number ? "" : " is-uncited")} aria-hidden="true">
+                {number ?? "·"}
               </span>
+              <span className="sr-only">{number ? `Source ${number}: ` : "Also found: "}</span>
+              <span className="web-title">{source.section_title || source.filename || site}</span>
+              <span className="web-site">{site}</span>
               {link && <span className="web-arrow" aria-hidden="true">↗</span>}
             </>
           );
@@ -37,16 +45,27 @@ export function WebSources({ items }: { items: WebSource[] }) {
           return (
             <li key={source.url}>
               {link ? (
-                <a className="web-card" href={link} target="_blank" rel="noopener noreferrer nofollow" title={link}>
-                  {card}
+                <a className="web-row" href={link} target="_blank" rel="noopener noreferrer nofollow" title={link}>
+                  {row}
                 </a>
               ) : (
-                <span className="web-card">{card}</span>
+                <span className="web-row">{row}</span>
               )}
             </li>
           );
         })}
       </ul>
+      {hidden > 0 && (
+        <button
+          type="button"
+          className="web-more"
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {open ? "Show fewer sources" : first.length ? `+ ${plural(hidden, "more source")}` : `Show ${plural(hidden, "source")}`}
+        </button>
+      )}
     </section>
   );
 }
