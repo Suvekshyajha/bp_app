@@ -275,7 +275,11 @@ def _result(document: dict, index: int, payload: dict, content: str, title: str)
     return {
         "id": str(uuid.uuid5(uuid.NAMESPACE_OID, f"summary:{document['document_id']}:{index}")),
         "score": 1.0,
-        "payload": {**payload, "section_title": title, "content": content, "whole_document": True},
+        # A summary is plain text, whatever the first chunk of its group was
+        "payload": {
+            **payload, "section_title": title, "content": content,
+            "chunk_type": "text", "whole_document": True,
+        },
     }
 
 

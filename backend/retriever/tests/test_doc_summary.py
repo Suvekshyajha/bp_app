@@ -546,3 +546,12 @@ async def test_a_detail_question_searches_as_before(node_parts):
     await planning.node_retrieve_part(state("what does page 3 say about fees", [DOC_A]))
 
     assert calls["whole"] == [] and len(calls["search"]) == 1
+
+
+def test_a_summary_is_not_labelled_with_the_kind_of_its_first_chunk():
+    document = {"document_id": DOC_A}
+
+    result = doc_summary._result(document, 0, {"chunk_type": "table", "page": 1}, "notes", "Summary of page 1")
+
+    assert result["payload"]["chunk_type"] == "text"
+    assert result["payload"]["page"] == 1
