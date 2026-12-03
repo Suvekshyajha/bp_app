@@ -32,8 +32,11 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
   const pickerRef = useRef<HTMLInputElement>(null);
 
   const shown = filterDocuments(documents, tab, query);
-  const usedMb = documents.reduce((sum, d) => sum + (d.sizeBytes ?? 0), 0) / 1024 / 1024;
-  const usedPercent = Math.min(100, Math.round((usedMb / MAX_TOTAL_MB) * 100));
+  const usedBytes = documents.reduce((sum, d) => sum + (d.sizeBytes ?? 0), 0);
+  const usedText = usedBytes ? sizeText(usedBytes) : "0 MB";
+  const usedPercent = Math.min(100, Math.round((usedBytes / 1024 / 1024 / MAX_TOTAL_MB) * 100));
+  // A few KB are far below 1%: any stored file still fills a visible bit
+  const barPercent = usedBytes ? Math.max(2, usedPercent) : 0;
   const problem = error ?? openError;
 
   async function openOriginal(item: DocumentInfo) {
@@ -288,7 +291,7 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
             <section className="lib-side-card lib-storage">
               <div className="lib-storage-text">
                 <h2>Storage</h2>
-                <span><strong>{usedMb.toFixed(1) + " MB"}</strong> {"of " + MAX_TOTAL_MB + " MB used"}</span>
+                <span><strong>{usedText}</strong> {"of " + MAX_TOTAL_MB + " MB used"}</span>
               </div>
               <div
                 className="lib-meter"
@@ -297,8 +300,9 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={usedPercent}
+                aria-valuetext={usedText + " of " + MAX_TOTAL_MB + " MB used"}
               >
-                <span className={usedPercent >= 90 ? "is-full" : ""} style={{ width: usedPercent + "%" }} />
+                <span className={usedPercent >= 90 ? "is-full" : ""} style={{ width: barPercent + "%" }} />
               </div>
             </section>
 

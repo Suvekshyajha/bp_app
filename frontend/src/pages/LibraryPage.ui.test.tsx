@@ -44,6 +44,24 @@ describe("the Library layout", () => {
     expect(screen.getByRole("progressbar", { name: "Space used" }).getAttribute("aria-valuenow")).toBe("25");
   });
 
+  it("shows a file of a few KB in the space used", async () => {
+    open([doc("a.txt", { sizeBytes: 3 * 1024 })]);
+    await screen.findByText("a.txt");
+
+    const bar = screen.getByRole("progressbar", { name: "Space used" });
+    expect(bar.getAttribute("aria-valuetext")).toBe("3 KB of 100 MB used");
+    expect((bar.firstElementChild as HTMLElement).style.width).toBe("2%");
+  });
+
+  it("leaves the bar empty when nothing is stored", async () => {
+    open([]);
+    await screen.findByRole("button", { name: "Upload your first document" });
+
+    const bar = screen.getByRole("progressbar", { name: "Space used" });
+    expect(bar.getAttribute("aria-valuetext")).toBe("0 MB of 100 MB used");
+    expect((bar.firstElementChild as HTMLElement).style.width).toBe("0%");
+  });
+
   it("offers an upload when there is nothing yet", async () => {
     open([]);
 
