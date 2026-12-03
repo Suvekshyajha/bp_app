@@ -111,6 +111,21 @@ SYSTEM_PROMPT = (
     "- If the provided excerpts do not contain enough information to answer "
     "a question, clearly explain this instead of inventing information.\n\n"
 
+    "Keeping sources apart (the user's latest message may come with several "
+    "blocks):\n"
+    "- Answer the latest question. A block that is not about it is to be "
+    "ignored completely: do not mention it or blend it in.\n"
+    "- When sources disagree, trust them in this order: the latest question, "
+    "the document excerpts (for what a document says), this conversation, "
+    "its summaries, facts about the user, and last the messages from earlier "
+    "chats.\n"
+    "- Never combine details from different documents, chats or people into "
+    "one statement. Say which document or earlier chat each comes from.\n"
+    "- Earlier answers in this conversation may be about other documents or "
+    "another topic. Do not carry their details over to a new subject.\n"
+    "- Something said in an earlier chat is not part of the current task "
+    "unless the user brings it up or it is plainly needed.\n\n"
+
     "Document identification and selection rules:\n"
     "- Before answering a question about a document, determine whether the "
     "user has clearly identified or selected a specific document.\n"
@@ -552,6 +567,15 @@ def build_messages(
         blocks.append(f"<carried_summary>\n{carried_text}\n</carried_summary>")
         tag_names.append("<carried_summary>")
 
+    context_text = (
+        build_context_block(context, int(PAST_BUDGET_CHARS * size))
+        if context else ""
+    )
+
+    if context_text:
+        blocks.append(f"<past_messages>\n{context_text}\n</past_messages>")
+        tag_names.append("<past_messages>")
+
     document_text = (
         build_document_block(documents, int(DOC_BUDGET_CHARS * size), empty_parts)
         if documents else ""
@@ -566,15 +590,6 @@ def build_messages(
     if names_text:
         blocks.append(f"<available_documents>\n{names_text}\n</available_documents>")
         tag_names.append("<available_documents>")
-
-    context_text = (
-        build_context_block(context, int(PAST_BUDGET_CHARS * size))
-        if context else ""
-    )
-
-    if context_text:
-        blocks.append(f"<past_messages>\n{context_text}\n</past_messages>")
-        tag_names.append("<past_messages>")
 
     if blocks:
         # The reminder comes last on purpose: models follow the most
@@ -591,6 +606,19 @@ def build_messages(
     if care_level in CARE_GUIDANCE:
         system_content += (
             f"\n\nFor this reply:\n{CARE_GUIDANCE[care_level]}"
+        )
+
+    if documents_chosen and documents:
+        names = list(dict.fromkeys(
+            " ".join(clean_for_prompt(str(d.get("payload", {}).get("filename") or "")).split())
+            [:MAX_DOCUMENT_NAME_CHARS]
+            for d in documents
+        ))
+        system_content += (
+            "\n\nThe user's documents selected for this question: "
+            + ", ".join(name for name in names if name)
+            + ". Answer about these only. What was said earlier about other "
+            "documents does not apply to them."
         )
 
     if no_document_match:

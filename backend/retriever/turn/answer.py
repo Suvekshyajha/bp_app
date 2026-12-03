@@ -264,6 +264,9 @@ async def node_generate(state: TurnState) -> dict:
     if state.get("no_document_match"):
         extra_args["no_document_match"] = True
         extra_args["documents_chosen"] = bool(state.get("document_ids"))
+    elif state.get("document_ids") and doc_results:
+        # The prompt then names them as the only current documents
+        extra_args["documents_chosen"] = True
 
 
     # Chat messages and document excerpts go in separate arguments

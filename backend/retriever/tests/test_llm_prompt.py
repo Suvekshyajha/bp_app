@@ -108,17 +108,18 @@ def test_a_hostile_name_leaves_exactly_one_block():
     assert blocks.count("</available_documents>") == 1
 
 
-def test_excerpts_come_first_then_the_names_then_the_old_messages():
+def test_old_messages_come_first_and_the_excerpts_after_them():
     context = [{"payload": {"role": "user", "content": "an old message"}}]
 
     text = last_user_message(
         build_messages("q", context, [], [excerpt()], ["report.pdf"])
     )
 
+    # What matters most sits closest to the question
     assert (
-        text.index("<document_excerpts>")
+        text.index("<past_messages>")
+        < text.index("<document_excerpts>")
         < text.index("<available_documents>")
-        < text.index("<past_messages>")
     )
 
 

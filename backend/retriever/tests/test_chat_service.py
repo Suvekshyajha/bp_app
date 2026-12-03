@@ -58,7 +58,7 @@ def _fake_modules():
     retrieval.strip_hidden_characters = lambda text: text
     llm = types.ModuleType("llm")
 
-    async def stream_response(query, results, history, documents=None):
+    async def stream_response(query, results, history, documents=None, **options):
         for piece in ["Hel", "lo"]:
             yield piece
 

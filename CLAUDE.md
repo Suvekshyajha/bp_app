@@ -86,6 +86,7 @@ check_input -> check_replay -> cut_old -> load_history -> rewrite_question -> sp
 
 ### Memory and prompt
 
+- `context_policy.select_past` decides which found messages reach the model: from other chats no old assistant answers, nothing while documents are chosen (both lifted when the question asks about earlier talk), and only a few matches near the best one. Prompt blocks run from least to most trusted, documents nearest the question.
 - Message search covers all of a user's chats. Forgotten messages (`Message.forgotten`) must stay out of history, the search index, search results and saved sources, including when sources are read back.
 - `llm.py` builds the prompt: the system prompt, trimmed history, and delimited reference blocks. Stored or uploaded text is untrusted and goes through `common.sanitize`. A 413 from Groq is retried with less context.
 - Care levels (`normal`, `sensitive`, `grief`, `risk`) change the tone. Helpline text comes only from `CRISIS_HELPLINE_TEXT`; the model must never write phone numbers.

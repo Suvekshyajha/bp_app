@@ -32,6 +32,8 @@ REWRITE_PROMPT = (
     "use the common one. Leave it as it is only if you cannot tell what "
     "it means. Expanding counts as a change, even in a clear question.\n"
     "- Keep the user's language and meaning. Add no new facts.\n"
+    "- If the question starts a new topic, add nothing from the earlier "
+    "conversation to it.\n"
     "- Do not answer the question.\n"
     "- If there is nothing to replace or expand, repeat the question "
     "unchanged.\n"
