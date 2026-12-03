@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DocumentInfo } from "../types";
 import {
   NotFoundError,
@@ -31,7 +31,14 @@ function newestFirst(list: DocumentInfo[]): DocumentInfo[] {
 }
 
 export function useDocuments(onAuthError?: () => void) {
-  const [documents, setDocuments] = useState<DocumentInfo[]>([]);
+  const [allDocuments, setDocuments] = useState<DocumentInfo[]>([]);
+  // Deleted, or being deleted: hidden at once, because the server takes a few
+  // seconds. Also hides it from a refresh that was already on its way.
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set<string>());
+  const documents = useMemo(
+    () => allDocuments.filter((d) => !removed.has(d.id)),
+    [allDocuments, removed],
+  );
   const [status, setStatus] = useState<DocumentListStatus>("loading");
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -122,6 +129,10 @@ export function useDocuments(onAuthError?: () => void) {
     return () => window.clearInterval(timer);
   }, [shouldPoll, refresh]);
 
+  const unhide = useCallback((id: string) => {
+    setRemoved((current) => new Set([...current].filter((x) => x !== id)));
+  }, []);
+
   const upload = useCallback(
     async (file: File) => {
       const used = documents.reduce((sum, d) => sum + (d.sizeBytes ?? 0), 0);
@@ -138,6 +149,7 @@ export function useDocuments(onAuthError?: () => void) {
       try {
         const created = await uploadDocument(file);
         lastStatus.current.set(created.id, created.status);
+        unhide(created.id);
 
         // The same file twice gives back the same id: replace, never duplicate
         setDocuments((current) =>
@@ -155,18 +167,21 @@ export function useDocuments(onAuthError?: () => void) {
         setUploading(false);
       }
     },
-    [documents, handleFailure],
+    [documents, handleFailure, unhide],
   );
 
   const remove = useCallback(
     async (id: string) => {
       setError(null);
+      setRemoved((current) => new Set(current).add(id));
+      lastStatus.current.delete(id);
 
       try {
         await deleteDocument(id);
       } catch (failure) {
         // "Not found" means it is already gone: that is what we wanted
         if (!(failure instanceof NotFoundError)) {
+          unhide(id); // it is still there: show it again
           if (!handleFailure(failure)) {
             setError(
               failure instanceof Error
@@ -178,10 +193,9 @@ export function useDocuments(onAuthError?: () => void) {
         }
       }
 
-      lastStatus.current.delete(id);
       setDocuments((current) => current.filter((d) => d.id !== id));
     },
-    [handleFailure],
+    [handleFailure, unhide],
   );
 
   const dismissError = useCallback(() => setError(null), []);

@@ -235,7 +235,45 @@ describe("upload", () => {
 });
 
 describe("remove", () => {
-  it("removes the document after the server confirms", async () => {
+  it("takes the document off the list at once, even if a refresh still has it", async () => {
+    getDocumentsMock.mockResolvedValue([doc("a"), doc("b")]);
+    let finish = () => {};
+    deleteMock.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+
+    const { result } = renderHook(() => useDocuments());
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+
+    let removing = Promise.resolve();
+    act(() => {
+      removing = result.current.remove("a");
+    });
+    expect(ids(result.current.documents)).toEqual(["b"]);
+
+    await act(() => result.current.refresh());
+    expect(ids(result.current.documents)).toEqual(["b"]);
+
+    await act(async () => {
+      finish();
+      await removing;
+    });
+    expect(ids(result.current.documents)).toEqual(["b"]);
+  });
+
+  it("shows a deleted file again when it is uploaded again", async () => {
+    getDocumentsMock.mockResolvedValue([doc("a")]);
+    deleteMock.mockResolvedValue(undefined);
+    uploadMock.mockResolvedValue(doc("a"));
+
+    const { result } = renderHook(() => useDocuments());
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+
+    await act(() => result.current.remove("a"));
+    await act(() => result.current.upload(new File(["hi"], "a.txt")));
+
+    expect(ids(result.current.documents)).toEqual(["a"]);
+  });
+
+  it("removes the document and tells the server", async () => {
     getDocumentsMock.mockResolvedValue([doc("a"), doc("b")]);
     deleteMock.mockResolvedValue(undefined);
 
