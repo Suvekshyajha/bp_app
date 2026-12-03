@@ -185,7 +185,7 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
         source_type = source_type_from_filename(full_name)
         if not full_name or source_type is None:
             logger.warning("Upload refused: unsupported or missing file type.")
-            raise Refused(Code.INVALID_ARGUMENT, "Only .pdf, .docx, .txt and .md files are accepted.")
+            raise Refused(Code.INVALID_ARGUMENT, "Only .pdf, .docx, .txt, .md, .png, .jpg and .webp files are accepted.")
         stem, extension = os.path.splitext(full_name)
         # Cut before the extension: the Library and the download need it
         filename = (
@@ -229,7 +229,11 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
             except ParseError as error:
                 if error.code == limits.ERR_TOO_LARGE:
                     logger.warning("Upload refused: the file has too much text.")
-                    raise Refused(Code.OUT_OF_RANGE, "The file has too much text.") from None
+                    too_much = (
+                        "The picture is too large in pixels. Make it smaller and try again."
+                        if source_type == "image" else "The file has too much text."
+                    )
+                    raise Refused(Code.OUT_OF_RANGE, too_much) from None
                 logger.warning(f"File signature check failed (expected {source_type}, code {error.code}).")
                 raise Refused(Code.INVALID_ARGUMENT, "The file content does not match its type.") from None
 

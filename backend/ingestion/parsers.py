@@ -22,7 +22,9 @@ import zipfile
 from xml.etree import ElementTree
 
 import captions
+import image_guard
 import limits
+import ocr
 import picture_text
 import table_layout
 from doc_model import Block, ParsedDocument, assign_section_paths
@@ -38,7 +40,8 @@ class ParseError(Exception):
         self.code = code
 
 
-_EXTENSION_TO_TYPE = {".pdf": "pdf", ".docx": "docx", ".txt": "txt", ".md": "md"}
+_EXTENSION_TO_TYPE = {".pdf": "pdf", ".docx": "docx", ".txt": "txt", ".md": "md",
+                      ".png": "image", ".jpg": "image", ".jpeg": "image", ".webp": "image"}
 
 
 def source_type_from_filename(filename: str) -> str | None:
@@ -85,6 +88,13 @@ def check_file_signature(path: str, source_type: str) -> None:
 
         elif source_type in ("txt", "md"):
             _read_text(path)
+
+        elif source_type == "image":
+            try:
+                image_guard.check(path)
+            except image_guard.BadImage as error:
+                code = limits.ERR_TOO_LARGE if error.too_large else limits.ERR_UNSUPPORTED
+                raise ParseError(code) from None
 
         else:
             raise ParseError(limits.ERR_UNSUPPORTED)
@@ -315,7 +325,8 @@ def _use_docx_pictures(element, document, collector, reader, blocks: list[Block]
 
         try:
             key = next(value for name, value in child.attrib.items() if name.endswith("}embed"))
-            with Image.open(io.BytesIO(document.part.related_parts[key].blob)) as image:
+            with Image.open(io.BytesIO(document.part.related_parts[key].blob),
+                            formats=image_guard.EMBEDDED_FORMATS) as image:
                 if collector is not None and not collector.full and collector.wants_size(*image.size):
                     collector.add(image, None, after)
 
@@ -656,6 +667,40 @@ def _parse_pdf(path: str, parsed: ParsedDocument) -> tuple[list[Block], int | No
     return blocks, page_count
 
 
+# ---------- picture files ----------
+
+def _parse_image(path: str, parsed: ParsedDocument) -> tuple[list[Block], None]:
+    """A picture on its own: its words are read here, and a clean copy is kept
+    for the vision model to describe."""
+
+    try:
+        image = image_guard.load(path)
+    except image_guard.BadImage as error:
+        raise ParseError(limits.ERR_TOO_LARGE if error.too_large else limits.ERR_UNSUPPORTED) from None
+
+    parsed.picture_pages = [None]
+    blocks: list[Block] = []
+
+    if captions.wanted():
+        collector = Collector()
+        collector.add(image.copy(), None, 0)
+        parsed.images = collector.images
+
+    if limits.OCR_ENABLED:
+        smaller = image.copy()
+        scale = (limits.MAX_OCR_PIXELS / (image.width * image.height)) ** 0.5
+
+        if scale < 1:
+            smaller = image.resize((max(1, int(image.width * scale)), max(1, int(image.height * scale))))
+
+        try:
+            blocks = picture_text.blocks_from(ocr.ocr_page(smaller), None)
+        except Exception:
+            blocks = []  # the description may still work
+
+    return blocks, None
+
+
 # ---------- Entry points ----------
 
 _PARSERS = {
@@ -663,6 +708,7 @@ _PARSERS = {
     "md": _parse_md,
     "docx": _parse_docx,
     "pdf": _parse_pdf,
+    "image": _parse_image,
 }
 
 
@@ -677,7 +723,7 @@ def parse_file(path: str, source_type: str) -> ParsedDocument:
     parsed = ParsedDocument(blocks=[], source_type=source_type, page_count=None)
 
     try:
-        extra = (parsed,) if source_type in ("pdf", "docx") else ()
+        extra = (parsed,) if source_type in ("pdf", "docx", "image") else ()
         blocks, page_count = _PARSERS[source_type](path, *extra)
     except ParseError:
         raise
@@ -694,7 +740,7 @@ def parse_file(path: str, source_type: str) -> ParsedDocument:
 
 
 def _uses_ocr(source_type: str) -> bool:
-    return source_type in ("pdf", "docx") and limits.OCR_ENABLED
+    return source_type in ("pdf", "docx", "image") and limits.OCR_ENABLED
 
 
 def parse_timeout(source_type: str) -> float:

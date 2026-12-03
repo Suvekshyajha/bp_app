@@ -115,11 +115,11 @@ describe("actions", () => {
     expect(onUpload).toHaveBeenCalledWith(file);
   });
 
-  it("the picker only offers the four accepted types", () => {
+  it("the picker only offers the accepted types", () => {
     setup([]);
     const input = document.getElementById("document-file-input") as HTMLInputElement;
 
-    expect(input.accept).toBe(".pdf,.docx,.txt,.md");
+    expect(input.accept).toBe(".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp");
   });
 
   it("shows an upload error and lets the user dismiss it", () => {

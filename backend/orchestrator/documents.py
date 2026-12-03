@@ -32,7 +32,7 @@ MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "10"))
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 MULTIPART_OVERHEAD = 1024 * 1024  # headers and boundaries around the file
 MAX_FILENAME_CHARS = 120
-ALLOWED_EXTENSIONS = (".pdf", ".docx", ".txt", ".md")
+ALLOWED_EXTENSIONS = (".pdf", ".docx", ".txt", ".md", ".png", ".jpg", ".jpeg", ".webp")
 READ_BLOCK = 1024 * 1024
 TEXT_TYPE = "text/plain; charset=utf-8"
 CONTENT_TYPES = {
@@ -40,6 +40,10 @@ CONTENT_TYPES = {
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".txt": TEXT_TYPE,
     ".md": TEXT_TYPE,
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
 }
 
 # What the ingestion service said, passed on as it is. Anything else (a wrong
@@ -136,7 +140,7 @@ async def upload_document(request: Request, user: User = Depends(get_current_use
         if not full_name.lower().endswith(ALLOWED_EXTENSIONS):
             raise HTTPException(
                 status_code=415,
-                detail="Only .pdf, .docx, .txt and .md files are accepted.",
+                detail="Only .pdf, .docx, .txt, .md, .png, .jpg and .webp files are accepted.",
             )
 
         # 4. Count the bytes while copying; stop as soon as it is too big

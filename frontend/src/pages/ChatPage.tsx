@@ -774,7 +774,7 @@ export function ChatPage({
         className="composer-tool"
         disabled={uploading}
         aria-label="Attach a document"
-        title="Attach a document (PDF, DOCX, TXT, MD)"
+        title="Attach a document or picture (PDF, DOCX, TXT, MD, PNG, JPG, WEBP)"
         onClick={() => attachInputRef.current?.click()}
       >
         <PaperclipIcon />

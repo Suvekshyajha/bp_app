@@ -43,7 +43,7 @@ def test_docx_limit(api, small, monkeypatch):
 
 def test_the_default_limits():
     mb = 1024 * 1024
-    assert limits.MAX_TYPE_BYTES == {"pdf": 10 * mb, "docx": 5 * mb, "txt": 2 * mb, "md": 2 * mb}
+    assert limits.MAX_TYPE_BYTES == {"pdf": 10 * mb, "docx": 5 * mb, "txt": 2 * mb, "md": 2 * mb, "image": 5 * mb}
     assert limits.MAX_TOTAL_BYTES == 100 * mb
 
 

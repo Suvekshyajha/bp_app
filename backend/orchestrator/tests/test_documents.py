@@ -87,7 +87,7 @@ def test_a_long_filename_is_cut_to_120_characters(logged_in, fake_ingest):
     assert len(fake_ingest.uploads[0]["filename"]) == documents.MAX_FILENAME_CHARS
 
 
-@pytest.mark.parametrize("name", ["virus.exe", "noextension", "photo.png", "archive.pdf.exe", ".txt.bak"])
+@pytest.mark.parametrize("name", ["virus.exe", "noextension", "photo.svg", "photo.gif", "archive.pdf.exe", ".txt.bak"])
 def test_other_file_types_are_refused_and_never_forwarded(logged_in, fake_ingest, name):
     response = upload(logged_in, name=name)
 

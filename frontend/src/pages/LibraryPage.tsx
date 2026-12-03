@@ -5,7 +5,7 @@ import type { DocumentInfo } from "../types";
 import { useDocuments } from "../hooks/useDocuments";
 import { LIBRARY_TABS, filterDocuments, type LibraryTab } from "../components/libraryFilter";
 import { STATUS_LABELS, describeDocumentError } from "../components/documentStatus";
-import { ACCEPTED_EXTENSIONS, MAX_TOTAL_MB } from "../services/documentLimits";
+import { ACCEPTED_EXTENSIONS, IMAGE_EXTENSIONS, MAX_TOTAL_MB } from "../services/documentLimits";
 import { FileIcon, SearchIcon, TrashIcon, UploadIcon } from "../components/Icons";
 import { ThemeToggle } from "../components/ThemeToggle";
 
@@ -15,6 +15,7 @@ const KEEP_URL_MS = 60_000;
 // The short label and colour of a file's tile
 function fileKind(filename: string): string {
   const extension = filename.slice(filename.lastIndexOf(".") + 1).toLowerCase();
+  if (IMAGE_EXTENSIONS.includes("." + extension)) return "image";
   return ["pdf", "docx", "txt", "md"].includes(extension) ? extension : "file";
 }
 
@@ -75,7 +76,7 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
 
   const emptyText =
     tab === "image"
-      ? "Image upload is not supported yet."
+      ? "No pictures here yet."
       : query.trim()
         ? "No documents match your search."
         : "No documents here yet.";
@@ -207,7 +208,7 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
                     <UploadIcon /> Upload your first document
                   </button>
                 )}
-                <span className="doc-hint">PDF, DOCX, TXT and Markdown files</span>
+                <span className="doc-hint">Pictures, PDF, DOCX, TXT and Markdown files</span>
               </div>
             )}
 

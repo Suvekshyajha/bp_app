@@ -99,6 +99,9 @@ def _add_captions(parsed: ParsedDocument, document_id: str) -> None:
 
         if caption:
             where = f"Figure on page {image.page}" if image.page else "Figure"
+
+            if parsed.source_type == "image":
+                where = "Picture"
             text = f"{where}: {caption[:limits.MAX_CAPTION_CHARS]}"
             added.append((image.after, Block("paragraph", text, page=image.page, kind="image_caption")))
 

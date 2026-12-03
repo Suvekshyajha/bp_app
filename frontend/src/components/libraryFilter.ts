@@ -1,6 +1,7 @@
 // What each tab of the Library shows. The list is short (the server keeps at
 // most 20 documents a user), so it is filtered here.
 import type { DocumentInfo } from "../types";
+import { IMAGE_EXTENSIONS } from "../services/documentLimits";
 
 export const LIBRARY_TABS = [
   { id: "recent", label: "Recent" },
@@ -35,7 +36,9 @@ export function filterDocuments(
 
   if (extension) list = list.filter((d) => d.filename.toLowerCase().endsWith(extension));
   if (tab === "scanned") list = list.filter((d) => d.scanned);
-  if (tab === "image") list = []; // images cannot be uploaded yet
+  if (tab === "image") {
+    list = list.filter((d) => IMAGE_EXTENSIONS.some((end) => d.filename.toLowerCase().endsWith(end)));
+  }
 
   if (wanted) return list.filter((d) => d.filename.toLowerCase().includes(wanted));
 

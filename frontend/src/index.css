@@ -979,6 +979,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .lib-tile { position: relative; display: flex; width: 56px; height: 68px; flex: 0 0 56px; align-items: flex-end; justify-content: center; padding-bottom: 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--border-soft); color: var(--text); font-size: 10.5px; font-weight: 800; letter-spacing: 0.03em; }
 .lib-tile::before { content: ""; position: absolute; top: 13px; right: 12px; left: 12px; height: 18px; opacity: 0.35; background: repeating-linear-gradient(currentColor 0 2px, transparent 2px 8px); }
 .lib-tile.is-pdf { background: var(--error-soft); color: var(--error-ink); }
+.lib-tile.is-image { background: var(--lavender); color: var(--primary); }
 .lib-card-text { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: 3px; }
 .lib-name { max-width: 100%; font-size: 14.5px; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
 .lib-meta { display: flex; flex-wrap: wrap; column-gap: 8px; color: var(--text-muted); font-size: 12.5px; }

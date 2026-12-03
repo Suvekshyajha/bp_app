@@ -65,7 +65,7 @@ describe("LibraryPage", () => {
     tab("MD");
     expect(screen.getByText("No documents here yet.")).toBeTruthy();
     tab("Image");
-    expect(screen.getByText("Image upload is not supported yet.")).toBeTruthy();
+    expect(screen.getByText("No pictures here yet.")).toBeTruthy();
   });
 
   it("offers Open only when the original is kept", async () => {
