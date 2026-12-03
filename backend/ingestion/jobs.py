@@ -15,6 +15,7 @@ Rules this file keeps:
 import json
 import logging
 import os
+import re
 import time
 
 import captions
@@ -25,7 +26,7 @@ import repository
 from analyzer import analyze
 from chunking import run_chunking
 from chunking.validate import ChunkingError
-from common.sanitize import clean_for_prompt, strip_hidden_characters
+from common.sanitize import clean_for_prompt, strip_hidden_characters, find_injection
 from doc_model import Block, ParsedDocument, assign_section_paths
 from parsers import ParseError, parse_in_child
 from stats import compute_stats
@@ -61,14 +62,36 @@ def _discard_chunks(user_id: str, document_id: str) -> None:
         logger.warning("Could not remove chunks: %s", type(error).__name__)
 
 
+# What stands where a picture gave an order. Nobody types such a line into a
+# picture for a reader; a typed document that quotes one is left alone.
+REMOVED_ORDER = "[A line that read like an instruction to the assistant was removed.]"
+_SENTENCES = re.compile(r"(\n|(?<=[.!?])[ \t]+)")
+
+
+def _without_orders(text: str) -> str:
+    if find_injection(text) is None:
+        return text
+
+    pieces = [REMOVED_ORDER if find_injection(piece) else piece for piece in _SENTENCES.split(text)]
+    kept = "".join(pieces)
+
+    # Split over lines, so no single line shows it: nothing of the block is kept
+    return REMOVED_ORDER if find_injection(kept) else kept
+
+
 def _clean(parsed: ParsedDocument) -> ParsedDocument:
     """Strip hidden characters and drop blocks that end up empty."""
 
     kept = []
     for block in parsed.blocks:
         # Text read out of pictures also loses our prompt tags here
-        clean = strip_hidden_characters if block.kind == "text" else clean_for_prompt
-        block.text = clean(block.text).strip()
+        if block.kind == "text":
+            block.text = strip_hidden_characters(block.text).strip()
+        else:
+            block.text = clean_for_prompt(block.text).strip()
+
+        if block.kind in ("ocr", "image_caption"):
+            block.text = _without_orders(block.text)
         if block.text:
             kept.append(block)
 

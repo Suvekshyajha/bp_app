@@ -18,6 +18,8 @@ import grpc
 
 import auth
 import file_store
+import image_guard
+import image_strip
 import ingest_pb2
 import ingest_pb2_grpc
 import limits
@@ -238,6 +240,14 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
                 raise Refused(Code.INVALID_ARGUMENT, "The file content does not match its type.") from None
 
             logger.debug("File signature check passed.")
+
+            # A picture is stored without place data, notes or anything appended
+            if source_type == "image":
+                try:
+                    size = image_strip.strip_file(str(temporary))
+                except image_guard.BadImage:
+                    logger.warning("Upload refused: the picture file is damaged.")
+                    raise Refused(Code.INVALID_ARGUMENT, "The file content does not match its type.") from None
 
             file_hash = digest.hexdigest()
             document_id = repository.make_document_id(user_id, file_hash)

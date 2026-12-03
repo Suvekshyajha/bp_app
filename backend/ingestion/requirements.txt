@@ -22,5 +22,6 @@ pdfplumber==0.11.11
 rapidocr==3.10.0
 onnxruntime
 pypdfium2
-pillow
+# Opens untrusted pictures: never older than this
+pillow>=13.0.0
 groq

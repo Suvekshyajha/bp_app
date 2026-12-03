@@ -14,9 +14,11 @@ Any library error is turned into a short safe code, never a stack trace.
 """
 
 import io
+import logging
 import multiprocessing
 import os
 import re
+import sys
 import time
 import zipfile
 from xml.etree import ElementTree
@@ -753,18 +755,31 @@ def parse_timeout(source_type: str) -> float:
     return limits.PARSE_TIMEOUT_SECONDS
 
 
+logger = logging.getLogger(__name__)
+
+
+def _limit_windows(size: int) -> None:
+    if sys.platform != "win32" or multiprocessing.parent_process() is None:
+        return  # never the service itself
+
+    import windows_cap
+
+    if not windows_cap.limit_current_process(size):
+        logger.warning("Could not limit the parser process.")
+
+
 def _limit_memory(source_type: str) -> None:
     """Cap the child's memory so a hostile file cannot take the whole machine.
-    Linux only: Windows has no `resource` module, so there the element count
-    and the size guards are the protection."""
+    On Windows the child also may not start other programs."""
+
+    extra = limits.OCR_EXTRA_MEMORY_MB if _uses_ocr(source_type) else 0
+    size = (limits.PARSE_MEMORY_LIMIT_MB + extra) * 1024 * 1024
 
     try:
         import resource
     except ImportError:
+        _limit_windows(size)
         return
-
-    extra = limits.OCR_EXTRA_MEMORY_MB if _uses_ocr(source_type) else 0
-    size = (limits.PARSE_MEMORY_LIMIT_MB + extra) * 1024 * 1024
 
     try:
         resource.setrlimit(resource.RLIMIT_AS, (size, size))
