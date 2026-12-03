@@ -716,7 +716,24 @@ def _limit_memory(source_type: str) -> None:
         pass
 
 
+# Names of settings that hold a secret
+_SECRET_NAME = re.compile(r"(KEYS?|TOKEN|SECRET|PASSWORD|DATABASE_URL)$", re.IGNORECASE)
+
+
+def _drop_secrets() -> None:
+    """Removes keys and passwords from this process's environment. A parser
+    flaw could still read memory: this narrows what is easy to take, it is
+    not a sandbox."""
+
+    if multiprocessing.parent_process() is None:
+        return  # not a child: these are the service's own settings
+
+    for name in [n for n in os.environ if _SECRET_NAME.search(n)]:
+        del os.environ[name]
+
+
 def _child_main(connection, path: str, source_type: str) -> None:
+    _drop_secrets()
     _limit_memory(source_type)
 
     try:
