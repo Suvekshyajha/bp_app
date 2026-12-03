@@ -454,9 +454,9 @@ def _clean_cell(cell) -> str:
     return " ".join(str(cell or "").split())
 
 
-def _pdf_tables(plumber_page) -> list[tuple[float, float, str]]:
-    """The tables of one page, top to bottom, as (top, bottom, text): rows
-    joined by newline and cells by " | ", header first. pdfplumber finds them
+def _pdf_tables(plumber_page) -> list[tuple[float, float, float, float, str]]:
+    """The tables of one page, top to bottom, as (top, bottom, left, right,
+    text): rows joined by newline and cells by " | ", header first. pdfplumber finds them
     from the ruling lines. A one-row or one-column "table" is not a table."""
 
     found = []
@@ -468,22 +468,35 @@ def _pdf_tables(plumber_page) -> list[tuple[float, float, str]]:
         if len(rows) < 2 or max(len(row) for row in rows) < 2:
             continue
 
-        _, top, _, bottom = table.bbox
-        found.append((top, bottom, "\n".join(" | ".join(row) for row in rows)))
+        left, top, right, bottom = table.bbox
+        found.append((top, bottom, left, right, "\n".join(" | ".join(row) for row in rows)))
 
     return sorted(found)
 
 
 def _pdf_page_with_tables(plumber_page, tables, number: int) -> tuple[list[Block], int]:
-    """Blocks of a page that has tables: the text between the tables goes
-    through the usual paragraph logic, each table is a table block, all in the
-    order they are on the page. Returns the blocks and the characters read."""
+    """Blocks of a page that has tables: the text outside the tables goes
+    through the usual paragraph logic, each table is a table block, top to
+    bottom. Text beside a table comes after it. Returns the blocks and the characters read."""
 
     blocks: list[Block] = []
     characters = 0
     cursor = 0.0
     height = float(plumber_page.height)
     width = float(plumber_page.width)
+
+    def outside_tables(character, top: float, bottom: float) -> bool:
+        # By the middle of the character, so a line crossing the edge of a
+        # band is read once and never lost
+        x = (character["x0"] + character["x1"]) / 2
+        y = (character["top"] + character["bottom"]) / 2
+
+        if not (0 <= x <= width and top <= y < bottom):
+            return False
+
+        return not any(
+            t <= y <= b and left <= x <= right for t, b, left, right, _ in tables
+        )
 
     def text_between(top: float, bottom: float) -> None:
         nonlocal characters
@@ -493,17 +506,21 @@ def _pdf_page_with_tables(plumber_page, tables, number: int) -> tuple[list[Block
         if bottom - top < 1:
             return
 
-        text = plumber_page.within_bbox((0, top, width, bottom)).extract_text() or ""
+        region = plumber_page.filter(
+            lambda item: item.get("object_type") == "char" and outside_tables(item, top, bottom)
+        )
+        text = region.extract_text() or ""
         text = text.replace("\r\n", "\n").replace("\r", "\n")
         characters += len(text)
 
         for segment in _split_segments(text.split("\n")):
             blocks.extend(_pdf_segment_blocks(segment, number))
 
-    for top, bottom, text in tables:
+    for top, bottom, _, _, text in tables:
         text_between(cursor, top)
         characters += len(text)
         blocks.append(Block("table", text, page=number))
+        text_between(max(cursor, top), bottom)  # beside the table
         cursor = max(cursor, bottom)
 
     text_between(cursor, height)

@@ -557,3 +557,36 @@ def test_pdf_table_detection_stops_at_its_time_budget(tmp_path, monkeypatch):
     parsed = parsers.parse_file(path, "pdf")
 
     assert "apple" in " ".join(block.text for block in parsed.blocks)
+
+
+@pytest.mark.parametrize("y", [
+    625,  # level with a row of the table
+    551,  # crossing the bottom edge of the table
+    646,  # crossing the top edge of the table
+])
+def test_pdf_text_beside_a_table_is_kept(tmp_path, y):
+    data = make_table_pdf(["Price list for the week"], TABLE_ROWS, ["Thanks for reading"])
+    path = write(tmp_path, "t.pdf", with_extra_text(data, 430, y, "sidebar note"))
+
+    parsed = parsers.parse_file(path, "pdf")
+
+    table = next(block for block in parsed.blocks if block.type == "table")
+    assert table.text == "Item | Qty | Price\napple | 3 | 1.50\npear | 2 | 2.00\nplum | 9 | 0.75"
+    text = "\n".join(block.text for block in parsed.blocks)
+    assert text.count("sidebar note") == 1
+    assert text.count("apple") == 1
+    assert "Price list" in text and "Thanks for reading" in text
+
+
+def with_extra_text(data, x, y, line):
+    """The PDF of make_table_pdf with one more line of text at (x, y)."""
+
+    head, rest = data.split(b"stream\n", 1)
+    body, tail = rest.split(b"\nendstream", 1)
+    body += f"\nBT /F1 10 Tf {x} {y} Td ({line}) Tj ET".encode()
+    head = head[: head.rindex(b"<< /Length")] + b"<< /Length %d >>\n" % len(body)
+    out = head + b"stream\n" + body + b"\nendstream" + tail
+
+    # The stream is the last object, so only the xref position moves
+    start = out.index(b"xref\n")
+    return out[: out.rindex(b"startxref\n")] + b"startxref\n%d\n%%%%EOF\n" % start
