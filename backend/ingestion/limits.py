@@ -69,16 +69,18 @@ OCR_ENABLED = os.getenv("OCR_ENABLED", "true").strip().lower() != "false"
 OCR_MIN_TEXT_CHARS = 40  # a page with less text than this, and a picture, is a scan
 MAX_OCR_PAGES = _int_env("MAX_OCR_PAGES", 30)
 OCR_DPI = 200
-# Pictures on pages with text are read to find tables in them: at most this
-# many, and only ones big enough to hold a table
+# Pictures in Word files and on PDF pages with text are read for their words:
+# at most this many different ones per document
 MAX_PICTURE_OCR = _int_env("MAX_PICTURE_OCR", 10)
-MIN_TABLE_PICTURE = (300, 150)  # width, height in pixels
+# A scanned page with fewer words than this is also described (it is likely a
+# picture with a caption)
+DESCRIBE_UNDER_CHARS = 200
 MAX_OCR_PIXELS = 6_000_000  # a very large page is rendered smaller
 OCR_TIME_BUDGET_SECONDS = _int_env("OCR_TIME_BUDGET_SECONDS", 180)
 # The OCR engine needs about 700 MB, on top of the parser's own limit
 OCR_EXTRA_MEMORY_MB = 1536
 
-# ---------- Picture captions (on only when CAPTION_MODEL is set) ----------
+# ---------- Picture descriptions (see captions.py) ----------
 
 MAX_IMAGES_PER_DOCUMENT = 20
 MIN_IMAGE_PIXELS = 100 * 100
@@ -86,8 +88,8 @@ MAX_IMAGE_PIXELS = 25_000_000
 CAPTION_IMAGE_SIDE = 1024
 CAPTION_TIMEOUT_SECONDS = 20
 CAPTION_TIME_BUDGET_SECONDS = 90
-CAPTION_MAX_TOKENS = 250
-MAX_CAPTION_CHARS = 1000
+CAPTION_MAX_TOKENS = 700
+MAX_CAPTION_CHARS = 2000
 
 # ---------- Chunking ----------
 

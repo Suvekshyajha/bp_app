@@ -110,7 +110,8 @@ def test_a_pdf_gets_a_longer_parse_timeout_for_ocr(monkeypatch):
     monkeypatch.setattr(limits, "OCR_ENABLED", True)
 
     assert parsers.parse_timeout("pdf") > limits.PARSE_TIMEOUT_SECONDS + limits.OCR_TIME_BUDGET_SECONDS
-    assert parsers.parse_timeout("docx") == limits.PARSE_TIMEOUT_SECONDS
+    assert parsers.parse_timeout("docx") > limits.PARSE_TIMEOUT_SECONDS  # its pictures are read
+    assert parsers.parse_timeout("txt") == limits.PARSE_TIMEOUT_SECONDS
 
 
 @pytest.fixture

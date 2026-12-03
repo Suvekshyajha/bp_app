@@ -37,7 +37,7 @@ def sent(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def store(session_factory, monkeypatch):
-    monkeypatch.delenv("CAPTION_MODEL", raising=False)
+    monkeypatch.setenv("CAPTION_MODEL", "off")
     fake = FakeQdrant()
     monkeypatch.setattr(qdrant_docs, "client", fake)
     monkeypatch.setattr(limits, "ANALYSIS_ENABLED", False)
@@ -79,7 +79,7 @@ def test_docx_caption_follows_the_text_before_the_picture(store, sent):
 
 
 def test_nothing_is_sent_without_a_caption_model(sent, monkeypatch):
-    monkeypatch.delenv("CAPTION_MODEL")
+    monkeypatch.setenv("CAPTION_MODEL", "off")
 
     done = run_job(docx_with_pictures([LINE, picture()]))
 
@@ -124,7 +124,7 @@ def test_caption_is_sanitised(store, monkeypatch):
 
 def test_a_scanned_page_is_not_also_captioned(sent, monkeypatch):
     monkeypatch.setattr(limits, "OCR_ENABLED", True)
-    monkeypatch.setattr(ocr, "ocr_page", lambda image: "words from the scan")
+    monkeypatch.setattr(ocr, "ocr_page", lambda image: "words from the scan " * 20)
 
     run_job(pdf_with_pictures([([], [picture()])]), "pdf")
 

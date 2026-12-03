@@ -29,6 +29,9 @@ os.environ["INGEST_TLS_KEY"] = ""
 os.environ["INGEST_TLS_CA"] = ""
 os.environ.setdefault("QDRANT_URL", "http://localhost:6333")
 os.environ.setdefault("GROQ_API_KEY", "test-key")
+# No test may reach the vision model unless it turns descriptions on
+os.environ["CAPTION_MODEL"] = "off"
+os.environ["CAPTION_GROQ_API_KEY"] = ""
 
 import pytest
 

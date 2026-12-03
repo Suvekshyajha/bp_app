@@ -210,6 +210,7 @@ def test_a_picture_of_a_table_on_a_text_page_is_read(tmp_path, monkeypatch):
     assert any("real text layer" in b.text for b in parsed.blocks)
 
 
-def test_another_picture_on_a_text_page_adds_nothing(tmp_path, monkeypatch):
+def test_a_few_words_in_a_picture_are_kept_as_such(tmp_path, monkeypatch):
     parsed = with_picture(tmp_path, monkeypatch, "a sign on a wall")
-    assert all(b.kind == "text" for b in parsed.blocks) and parsed.notes == {}
+    assert [b.text for b in parsed.blocks if b.kind == "ocr"] == ["Words in a picture: a sign on a wall"]
+    assert parsed.notes == {}

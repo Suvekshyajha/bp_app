@@ -23,6 +23,7 @@ from xml.etree import ElementTree
 
 import captions
 import limits
+import picture_text
 import table_layout
 from doc_model import Block, ParsedDocument, assign_section_paths
 from pdf_media import PdfMedia
@@ -299,22 +300,30 @@ def _has_picture(element) -> bool:
     return any(child.tag.rsplit("}", 1)[-1] == "blip" for child in element.iter())
 
 
-def _collect_docx_pictures(element, document, collector, after: int) -> None:
-    """The pictures inside one paragraph or table, in the order they appear."""
+def _use_docx_pictures(element, document, collector, reader, blocks: list[Block]) -> None:
+    """The pictures inside one paragraph or table, in the order they appear:
+    kept for a description, and their words read."""
 
     from PIL import Image
 
+    after = len(blocks)  # a description goes before the words read from it
+    found: list[Block] = []
+
     for child in element.iter():
-        if child.tag.rsplit("}", 1)[-1] != "blip" or collector.full:
+        if child.tag.rsplit("}", 1)[-1] != "blip":
             continue
 
         try:
             key = next(value for name, value in child.attrib.items() if name.endswith("}embed"))
             with Image.open(io.BytesIO(document.part.related_parts[key].blob)) as image:
-                if collector.wants_size(*image.size):
+                if collector is not None and not collector.full and collector.wants_size(*image.size):
                     collector.add(image, None, after)
+
+                found.extend(reader.read(image.size, lambda: image.convert("RGB"), None))
         except Exception:
             continue
+
+    blocks.extend(found)
 
 
 def _parse_docx(path: str, parsed: ParsedDocument) -> tuple[list[Block], int | None]:
@@ -331,10 +340,11 @@ def _parse_docx(path: str, parsed: ParsedDocument) -> tuple[list[Block], int | N
     from docx.text.paragraph import Paragraph
 
     document = DocxDocument(path)
+    reader = picture_text.Reader()
     blocks: list[Block] = []
     list_items: list[str] = []
 
-    collector = Collector() if captions.enabled() else None
+    collector = Collector() if captions.wanted() else None
 
     def flush_list() -> None:
         if list_items:
@@ -344,7 +354,7 @@ def _parse_docx(path: str, parsed: ParsedDocument) -> tuple[list[Block], int | N
     for child in document.element.body.iterchildren():
         tag = child.tag.rsplit("}", 1)[-1]
 
-        has_picture = collector is not None and _has_picture(child)
+        has_picture = (collector is not None or reader.open) and _has_picture(child)
 
         if tag == "p":
             paragraph = Paragraph(child, document)
@@ -352,7 +362,7 @@ def _parse_docx(path: str, parsed: ParsedDocument) -> tuple[list[Block], int | N
             if not text:
                 if has_picture:
                     flush_list()
-                    _collect_docx_pictures(child, document, collector, len(blocks))
+                    _use_docx_pictures(child, document, collector, reader, blocks)
                 continue
 
             try:
@@ -388,7 +398,7 @@ def _parse_docx(path: str, parsed: ParsedDocument) -> tuple[list[Block], int | N
 
         if has_picture:
             flush_list()
-            _collect_docx_pictures(child, document, collector, len(blocks))
+            _use_docx_pictures(child, document, collector, reader, blocks)
 
     flush_list()
     if collector is not None:
@@ -604,7 +614,7 @@ def _parse_pdf(path: str, parsed: ParsedDocument) -> tuple[list[Block], int | No
     except Exception:
         plumber = None
 
-    media = PdfMedia(path, parsed, captions.enabled())
+    media = PdfMedia(path, parsed, captions.wanted())
 
     try:
         for number, page in enumerate(reader.pages, start=1):
@@ -684,7 +694,7 @@ def parse_file(path: str, source_type: str) -> ParsedDocument:
 
 
 def _uses_ocr(source_type: str) -> bool:
-    return source_type == "pdf" and limits.OCR_ENABLED
+    return source_type in ("pdf", "docx") and limits.OCR_ENABLED
 
 
 def parse_timeout(source_type: str) -> float:

@@ -23,7 +23,7 @@ def finished(parsed):
 
 @pytest.fixture(autouse=True)
 def no_captions(monkeypatch):
-    monkeypatch.delenv("CAPTION_MODEL", raising=False)
+    monkeypatch.setenv("CAPTION_MODEL", "off")
     monkeypatch.setattr(limits, "OCR_ENABLED", True)
     monkeypatch.setattr(ocr, "ocr_page", lambda image: "")
 
