@@ -6,6 +6,8 @@ import { Citation } from "./Citation";
 import { ContextPanel } from "./ContextPanel";
 import { FactApproval } from "./FactApproval";
 import { FileIcon } from "./Icons";
+import { ImageAttachment } from "./ImageAttachment";
+import { pictureType } from "./pictureType";
 import { WebSources } from "./WebSourceList";
 import { webSources } from "./webSources";
 import {
@@ -239,17 +241,27 @@ export function MessageBubble({
           <>
           {isUser && message.attachments && message.attachments.length > 0 && (
             <ul className="message-attachments" aria-label="Attached documents">
-              {message.attachments.map((item) => (
-                <li key={item.document_id} className="attachment-chip" title={item.filename}>
-                  <span className="attachment-icon" aria-hidden="true">
-                    <FileIcon />
-                  </span>
-                  <span className="attachment-text">
-                    <span className="attachment-name">{item.filename}</span>
-                    <span className="attachment-type">{fileType(item.filename)}</span>
-                  </span>
-                </li>
-              ))}
+              {message.attachments.map((item) => {
+                const chip = (
+                  <li key={item.document_id} className="attachment-chip" title={item.filename}>
+                    <span className="attachment-icon" aria-hidden="true">
+                      <FileIcon />
+                    </span>
+                    <span className="attachment-text">
+                      <span className="attachment-name">{item.filename}</span>
+                      <span className="attachment-type">{fileType(item.filename)}</span>
+                    </span>
+                  </li>
+                );
+                const picture = pictureType(item.filename);
+
+                return picture ? (
+                  <ImageAttachment key={item.document_id} documentId={item.document_id}
+                    filename={item.filename} type={picture} fallback={chip} />
+                ) : (
+                  chip
+                );
+              })}
             </ul>
           )}
           <div className={"message-bubble " + (isUser ? "message-bubble--user" : "message-bubble--assistant")}>

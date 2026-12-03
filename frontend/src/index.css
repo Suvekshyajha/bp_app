@@ -865,6 +865,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 /* Documents sent with a question: file chips above the user's bubble */
 .message-attachments { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 100%; margin: 0 0 6px; padding: 0; list-style: none; }
 .attachment-chip { display: flex; align-items: center; gap: 9px; max-width: 240px; padding: 7px 12px 7px 7px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.attachment-picture { max-width: 100%; }
+.attachment-picture button { display: block; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; cursor: zoom-in; }
+.attachment-picture img { display: block; max-width: min(240px, 100%); max-height: 180px; object-fit: contain; }
+.attachment-picture.is-large button { cursor: zoom-out; }
+.attachment-picture.is-large img { max-width: min(560px, 100%); max-height: 70vh; }
+.attachment-picture button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .attachment-icon { display: grid; place-items: center; width: 32px; height: 32px; flex: 0 0 auto; border-radius: var(--radius-sm); background: var(--lavender); color: var(--primary); }
 .attachment-icon .icon { width: 17px; height: 17px; }
 .attachment-text { display: flex; min-width: 0; flex-direction: column; }
