@@ -6,6 +6,8 @@ import { Citation } from "./Citation";
 import { ContextPanel } from "./ContextPanel";
 import { FactApproval } from "./FactApproval";
 import { FileIcon } from "./Icons";
+import { WebSources } from "./WebSourceList";
+import { webSources } from "./webSources";
 import {
   documentSources,
   hasOldStyleCitations,
@@ -144,6 +146,7 @@ export function MessageBubble({
   onRetry,
   onEdit,
   onRegenerate,
+  onSearchWeb,
   actionsDisabled,
   canRegenerate,
   isLast = false,
@@ -155,6 +158,7 @@ export function MessageBubble({
   onRetry: (id: string) => void;
   onEdit: (id: string, text: string) => boolean; // true = accepted, editor closes
   onRegenerate: (id: string) => void;
+  onSearchWeb?: (id: string) => void; // a new answer, searching the web
   actionsDisabled: boolean;
   canRegenerate: boolean;
   isLast?: boolean; // the newest message in the chat
@@ -164,6 +168,7 @@ export function MessageBubble({
 }) {
   const isUser = message.role === "user";
   const sources = documentSources(message.context);
+  const web = isUser ? [] : webSources(message.content, message.context);
   // Something went wrong: sending failed, or the question never got an answer
   const canRetry =
     isUser && !message.forgotten &&
@@ -330,6 +335,8 @@ export function MessageBubble({
           </div>
         )}
 
+        {!isUser && !editing && <WebSources items={web} />}
+
         {!isUser && message.proposal && onProposalResolved && (
           <FactApproval
             proposal={message.proposal}
@@ -349,6 +356,18 @@ export function MessageBubble({
             >
               <RegenerateIcon /><span>Regenerate</span>
             </button>
+            {onSearchWeb && web.length === 0 && (
+              <button
+                type="button"
+                className="action-button"
+                onClick={() => onSearchWeb(message.id)}
+                disabled={actionsDisabled}
+                aria-label="Search the web"
+                title="Answer again, searching the web"
+              >
+                <span>Search the web</span>
+              </button>
+            )}
           </div>
         )}
 

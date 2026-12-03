@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import type { RetrievedPayload } from "../types";
 import { findSupportingText, keyWords } from "./citations";
 import { CloseIcon, FileIcon } from "./Icons";
+import { safeLink } from "./webSources";
 
 const GAP = 6; // between the marker and the popover
 const EDGE = 8; // smallest distance to the window edge
@@ -103,6 +104,8 @@ export function Citation({
     .filter(Boolean)
     .join(" · ");
 
+  const link = source.source_kind === "web" ? safeLink(source.url) : null;
+
   return (
     <>
       <button
@@ -136,6 +139,11 @@ export function Citation({
               </button>
             </div>
             {where && <div className="citation-place">{where}</div>}
+            {link && (
+              <a className="citation-link" href={link} target="_blank" rel="noopener noreferrer nofollow">
+                Open page
+              </a>
+            )}
             {range ? (
               <blockquote>
                 <Marked text={content.slice(range.start, range.end)} claim={claim} />

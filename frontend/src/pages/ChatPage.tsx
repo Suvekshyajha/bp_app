@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FactProposal, Identity } from "../types";
+import type { FactProposal, Identity, WebMode } from "../types";
 import {
   UnauthorizedError,
   continueConversation,
@@ -140,6 +140,12 @@ export function ChatPage({
 
   const [draft, setDraft] = useState("");
 
+  // ---- Web search ----------------------------------------------------
+  // Off unless switched on. "always" applies to the next question only.
+  const [webMode, setWebMode] = useState<WebMode | "off">("off");
+  // What each question was sent with, so retry and regenerate do the same
+  const messageWebRef = useRef(new Map<string, WebMode | "off">());
+
   // ---- Documents in the chat box -------------------------------------
   const [docsOpen, setDocsOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -259,6 +265,8 @@ export function ChatPage({
       const documentIds =
         messageDocsRef.current.get(messageId) ?? selectedDocIds;
 
+      const web = messageWebRef.current.get(messageId) ?? (webMode === "auto" ? "auto" : "off");
+
       updateMessage(conversationId, messageId, (message) => ({
         ...message,
         status: "pending",
@@ -299,6 +307,7 @@ export function ChatPage({
             ...(documentIds.length > 0
               ? { document_ids: [...documentIds] }
               : {}),
+            ...(web !== "off" ? { web_mode: web } : {}),
           },
           handleToken,
         );
@@ -363,6 +372,7 @@ export function ChatPage({
       selectedDocIds,
       send,
       updateMessage,
+      webMode,
     ],
   );
 
@@ -504,6 +514,8 @@ export function ChatPage({
       // The chosen documents go with this question and leave the chat box
       messageDocsRef.current.set(messageId, selectedDocIds);
       setPickedDocIds([]);
+      messageWebRef.current.set(messageId, webMode);
+      if (webMode === "always") setWebMode("off");
 
       void sendExistingMessage(query, messageId, conversationId);
     },
@@ -518,6 +530,7 @@ export function ChatPage({
       selectedDocIds,
       selectedId,
       sendExistingMessage,
+      webMode,
       showMemoryNotice,
       touchConversation,
     ],
@@ -673,6 +686,19 @@ export function ChatPage({
     ],
   );
 
+  // A new answer to the newest question, this time searching the web
+  const handleSearchWeb = useCallback(
+    (assistantMessageId: string) => {
+      const index = messages.findIndex((message) => message.id === assistantMessageId);
+
+      if (index < 1) return;
+
+      messageWebRef.current.set(messages[index - 1].id, "always");
+      handleRegenerate(assistantMessageId);
+    },
+    [handleRegenerate, messages],
+  );
+
   // ---- Pieces of the chat box (attachments and buttons) ----------------
   const attachedDocs = selectedDocIds.flatMap((id) => {
     const found = documents.find((item) => item.id === id);
@@ -770,6 +796,18 @@ export function ChatPage({
           <span className="composer-badge">{selectedDocIds.length}</span>
         )}
       </button>
+
+      <select
+        className={"composer-web" + (webMode !== "off" ? " is-active" : "")}
+        aria-label="Web search"
+        title="When on, your question is sent to online search services"
+        value={webMode}
+        onChange={(event) => setWebMode(event.target.value as WebMode | "off")}
+      >
+        <option value="off">Web: off</option>
+        <option value="auto">Web: auto</option>
+        <option value="always">Web: this message</option>
+      </select>
     </>
   );
 
@@ -968,6 +1006,7 @@ export function ChatPage({
           onRetry={handleRetry}
           onEdit={handleEdit}
           onRegenerate={handleRegenerate}
+          onSearchWeb={handleSearchWeb}
           onForget={handleForget}
           onProposalResolved={handleProposalResolved}
           onAuthError={onLogout}

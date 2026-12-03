@@ -21,6 +21,7 @@ export function MessageList({
   onRetry,
   onEdit,
   onRegenerate,
+  onSearchWeb,
   onForget,
   onProposalResolved,
   onAuthError,
@@ -37,6 +38,7 @@ export function MessageList({
   onRetry: (id: string) => void;
   onEdit: (id: string, text: string) => boolean;
   onRegenerate: (id: string) => void;
+  onSearchWeb?: (id: string) => void;
   onForget?: (id: string, forgotten: boolean) => void;
   onProposalResolved?: (id: string, remembered: string[]) => void;
   onAuthError?: () => void;
@@ -132,6 +134,8 @@ export function MessageList({
               onRetry={onRetry}
               onEdit={onEdit}
               onRegenerate={onRegenerate}
+              // Only the newest answer: searching again removes what follows it
+              onSearchWeb={index === messages.length - 1 ? onSearchWeb : undefined}
               onForget={onForget}
               onProposalResolved={onProposalResolved}
               onAuthError={onAuthError}
