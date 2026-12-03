@@ -23,6 +23,8 @@ RUN pip install /tmp/shared_common && rm -rf /tmp/shared_common
 RUN python -c "from common.embeddings import get_sparse; get_sparse()"
 
 COPY backend/ingestion ./
+# Download the OCR models now: the package folder is read-only at run time
+RUN python -c "import ocr; ocr.load()"
 COPY backend/proto /tmp/proto
 # The gRPC code is not stored in Git, so it is generated here
 RUN python -m grpc_tools.protoc -I /tmp/proto \
