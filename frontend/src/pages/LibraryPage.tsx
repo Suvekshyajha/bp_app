@@ -136,25 +136,6 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
           </button>
         </div>
 
-        <div className="lib-tabs" role="tablist" aria-label="Kinds of documents">
-          {LIBRARY_TABS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-label={item.label}
-              aria-selected={tab === item.id}
-              className={"lib-tab" + (tab === item.id ? " is-active" : "")}
-              onClick={() => setTab(item.id)}
-            >
-              {item.label}
-              <span className="lib-count" data-testid="count">
-                {filterDocuments(documents, item.id, "").length}
-              </span>
-            </button>
-          ))}
-        </div>
-
         {problem && (
           <p className="doc-error" role="alert">
             <span>{problem}</span>
@@ -172,6 +153,28 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
         )}
 
         <div className="lib-body">
+          <section className="lib-rail" aria-labelledby="lib-browse">
+            <h2 id="lib-browse">Browse library</h2>
+            <div className="lib-tabs" role="tablist" aria-label="Kinds of documents">
+              {LIBRARY_TABS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-label={item.label}
+                  aria-selected={tab === item.id}
+                  className={"lib-tab" + (tab === item.id ? " is-active" : "")}
+                  onClick={() => setTab(item.id)}
+                >
+                  {item.label}
+                  <span className="lib-count" data-testid="count">
+                    {filterDocuments(documents, item.id, "").length}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+
           <section className="lib-panel" aria-labelledby="lib-recent">
             <div className="lib-section">
               <h2 id="lib-recent">Recent files</h2>
@@ -206,13 +209,6 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
             )}
 
             {shown.length > 0 && (
-              <>
-              <div className="lib-columns" aria-hidden="true">
-                <span>File name</span>
-                <span>Type</span>
-                <span>Size</span>
-                <span>Actions</span>
-              </div>
               <ul className="lib-grid">
                 {shown.map((item) => {
                   const kind = fileKind(item.filename);
@@ -221,15 +217,18 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
                   return (
                     <li className="lib-card" key={item.id}>
                       <div className="lib-card-top">
-                        <span className={"lib-tile is-" + kind} aria-hidden="true">
+                        <span className={"lib-tile is-" + kind}>
                           {kind.toUpperCase()}
                         </span>
                         <div className="lib-card-text">
                           <span className="lib-name" title={item.filename}>{item.filename}</span>
                           <span className="lib-meta">
-                            {new Date(item.createdAt).toLocaleDateString(undefined, {
-                              day: "numeric", month: "short", year: "numeric",
-                            })}
+                            <span>
+                              {new Date(item.createdAt).toLocaleDateString(undefined, {
+                                day: "numeric", month: "short", year: "numeric",
+                              })}
+                            </span>
+                            <span className="lib-size">{item.sizeBytes ? sizeText(item.sizeBytes) : "—"}</span>
                           </span>
                           {(item.status !== "ready" || item.scanned) && (
                             <div className="lib-badges">
@@ -251,9 +250,6 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
                           )}
                         </div>
                       </div>
-
-                      <span className="lib-type">{kind.toUpperCase()}</span>
-                      <span className="lib-size">{item.sizeBytes ? sizeText(item.sizeBytes) : "—"}</span>
 
                       <div className="lib-card-foot">
                         {item.hasOriginal && (
@@ -285,7 +281,6 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
                   );
                 })}
               </ul>
-              </>
             )}
           </section>
 
@@ -293,7 +288,7 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
             <section className="lib-side-card lib-storage">
               <div className="lib-storage-text">
                 <h2>Storage</h2>
-                <span>{usedMb.toFixed(1) + " of " + MAX_TOTAL_MB + " MB used"}</span>
+                <span><strong>{usedMb.toFixed(1) + " MB"}</strong> {"of " + MAX_TOTAL_MB + " MB used"}</span>
               </div>
               <div
                 className="lib-meter"
@@ -309,10 +304,10 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
 
             <section className="lib-side-card lib-guide">
               <h2>Use a document in chat</h2>
-              <p>Answers can draw on the files you keep here.</p>
+              <p>Files in your library can give your conversations context.</p>
               <ol>
                 <li>Upload a document to your library.</li>
-                <li>Select it from the Documents panel in chat.</li>
+                <li>Select it from Documents in chat.</li>
                 <li>Ask a question about its contents.</li>
               </ol>
             </section>
