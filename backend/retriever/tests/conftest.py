@@ -44,6 +44,8 @@ async def drain_background():
 
     while turn.jobs._background:
         await asyncio.gather(*list(turn.jobs._background), return_exceptions=True)
+        # gather of finished tasks does not yield: let them leave the set
+        await asyncio.sleep(0)
 
 
 @pytest.fixture

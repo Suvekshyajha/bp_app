@@ -56,6 +56,8 @@ def ask(query="I am vegetarian"):
         events = [e async for e in turn.run_turn(USER, CHAT, query)]
         while turn.jobs._background:
             await asyncio.gather(*list(turn.jobs._background), return_exceptions=True)
+            # gather of finished tasks does not yield: let them leave the set
+            await asyncio.sleep(0)
         return events
 
     return asyncio.run(run())

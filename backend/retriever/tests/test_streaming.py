@@ -21,6 +21,7 @@ import asyncio
 import logging
 import re
 import sys
+import threading
 import time
 from contextlib import asynccontextmanager
 
@@ -736,3 +737,22 @@ def test_with_coalescing_on_stopping_still_saves_the_held_text(
     asyncio.run(scenario())
 
     assert saved_messages(db) == [("user", "hello"), ("assistant", "ab")]
+
+def test_draining_returns_when_a_task_has_finished_but_is_not_yet_discarded():
+    # A thread, because the old loop never gave control back to asyncio
+    async def scenario():
+        async def work():
+            pass
+
+        task = turn.jobs._spawn(work())
+
+        while not task.done():  # done, but its discard callback has not run yet
+            await asyncio.sleep(0)
+
+        await drain_background()
+
+    runner = threading.Thread(target=asyncio.run, args=(scenario(),), daemon=True)
+    runner.start()
+    runner.join(5)
+
+    assert not runner.is_alive(), "drain_background never returned"
