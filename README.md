@@ -2,7 +2,7 @@
 
 A chat app with a memory. You talk to an AI assistant, and it can remember what you said earlier, even in another chat. When you ask a question, the app searches your older messages from all your chats for anything relevant and gives it to the AI along with your question. Everything that is saved is **encrypted**, so a copy of the database or of Qdrant's storage is unreadable without the server's key.
 
-> **Status: work in progress.** The chat pipeline, sign up / login, saved chat history, rate limiting, encryption at rest, document upload with questions about your documents, service-to-service tokens (with optional TLS), request-traced logging, continuous integration and automated tests are built. Also built: rolling chat summaries, long-term facts about the user that are saved only after the user approves them, cross-encoder reranking, a search retry when nothing is found, and per-IP and per-account rate limits.
+> **Status: work in progress.** The chat pipeline, sign up / login, saved chat history, rate limiting, encryption at rest, document and picture upload with questions about them, optional web search with sources, service-to-service tokens (with optional TLS), request-traced logging, continuous integration and automated tests are built. Also built: rolling chat summaries, long-term facts about the user that are saved only after the user approves them, cross-encoder reranking, a search retry when nothing is found, and per-IP and per-account rate limits.
 
 ## Features
 
@@ -57,7 +57,15 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Live chat screen:** typing indicator, connection status, automatic reconnect, retry for failed messages, and the related past messages shown as context under each answer.
 
-- **Ask about your documents:** upload a PDF, DOCX, TXT or Markdown file (up to 10 MB), wait until it shows **Ready**, tick it, and ask questions about it. A tick applies to the question you send and then clears from the chat box; tick it again for the next question. Up to 5 documents can be ticked per question, and the answer is written from the best matching parts of them. If you tick nothing, the app searches all your ready documents instead (with a stricter relevance check) and tells the AI which documents you have.
+- **Ask about your documents:** upload a PDF, DOCX, TXT or Markdown file or a picture (PNG, JPG, WebP), wait until it shows **Ready**, tick it, and ask questions about it. A tick applies to the question you send and then clears from the chat box; tick it again for the next question. Up to 5 documents can be ticked per question, and the answer is written from the best matching parts of them. If you tick nothing, the app searches all your ready documents instead (with a stricter relevance check) and tells the AI which documents you have.
+
+- **Pictures are understood:** the app reads the words in a picture and can describe what it shows. This also works for pictures inside PDF and Word files (see [Pictures](#pictures)).
+
+- **Web search with sources:** off until you switch it on. Answers show numbered links to the pages they used (see [Web search](#web-search)).
+
+- **Better table reading:** tables with or without borders are read, also from scanned pages.
+
+- **Library:** one page for all your uploads, where you can search, filter, open, upload and delete them.
 
 - **Attachments shown on your question:** the documents you sent with a question appear as file chips above your message, and stay there after a reload.
 
@@ -79,7 +87,7 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Traceable logs:** every log line shows the service and a request id that follows a question from the orchestrator into the retriever (see [Logging](#logging)).
 
-- **Continuous integration:** GitHub Actions lints, tests and builds the frontend and runs the orchestrator, retriever, ingestion and shared-package tests on every pull request and on pushes to `dev` and `main` (see [Tests](#tests)).
+- **Continuous integration:** GitHub Actions lints, tests and builds the frontend and runs the orchestrator, retriever, ingestion and shared-package tests on every pull request and on pushes to `dev`, `main` and `langraph-implement` (see [Tests](#tests)).
 
 - **One command start (Windows):** `run-all.ps1` starts Qdrant, the retriever, the ingestion API, the ingestion worker, the orchestrator and the frontend.
 
@@ -194,7 +202,7 @@ All routes are under `/api`. Everything except `health`, `signup` and `login` ne
 | `GET /me` | Who is logged in |
 | `GET /conversations?limit=&cursor=` | The user's chats, most recently active first |
 | `GET /conversations/{id}/messages?limit=&cursor=` | One chat's messages, newest page first |
-| `POST /documents` | Upload one document (multipart field `file`; `.pdf`, `.docx`, `.txt`, `.md`; up to `MAX_UPLOAD_MB`). `202` for a new document, `200` if the same file was uploaded before |
+| `POST /documents` | Upload one document (multipart field `file`; `.pdf`, `.docx`, `.txt`, `.md`, `.png`, `.jpg`, `.jpeg`, `.webp`; up to `MAX_UPLOAD_MB`). `202` for a new document, `200` if the same file was uploaded before |
 | `GET /documents` | The user's documents with their status |
 | `GET /documents/{id}` | One document's status |
 | `DELETE /documents/{id}` | Delete the document and its chunks (`204`) |
@@ -371,6 +379,7 @@ The nodes are grouped by part of the turn. This replaced the single 1,700-line `
 | `planning.py` | `split_question`, `retrieve_part`, `merge_parts` | sub-questions, `route_parts` (one `Send` per part) |
 | `search.py` | `plan_search`, `retrieve_chat`, `review_search`, `retry_search` | document checks, embedding the question |
 | `care.py` | `assess_care` | risk phrases, helpline text |
+| `online.py` | `search_web` | choosing the search query, search limits |
 | `answer.py` | `emit_context`, `save_question`, `generate` | token sending, saving the answer |
 | `approval.py` | `propose_facts`, `approve_facts`, `save_facts` | |
 | `run.py` | (runs the graph) | `run_turn`, `resolve_facts` |
@@ -398,9 +407,10 @@ flowchart TD
     merge_parts --> review_search
     assess_care --> review_search
 
-    review_search -->|found excerpts, or no documents| emit_context
+    review_search -->|found excerpts, or no documents| search_web
     review_search -->|documents but no excerpt| retry_search
-    retry_search -->|once only| emit_context
+    retry_search -->|once only| search_web
+    search_web --> emit_context
 
     emit_context --> save_question --> generate --> propose_facts
 
@@ -428,6 +438,7 @@ flowchart TD
 | `assess_care` | Picks the tone: `normal`, `sensitive`, `grief` or `risk` (LLM call 2). |
 | `review_search` | Waits for the three parallel steps. If documents were searched and nothing was found, it sends the flow to `retry_search`. |
 | `retry_search` | Searches the documents **once more**, using the other wording of the question (the original words if the rewrite found nothing). In library mode it also uses a looser cutoff (`RETRY_MIN_SIMILARITY`, default 0.35). If that also finds nothing, the answer says it could not find related information instead of guessing. |
+| `search_web` | Searches the web, only when the message asks for it and the question may leave the app. |
 | `emit_context` | Sends the sources to the browser before the answer starts. |
 | `save_question` | Saves the question. It runs after the searches, so a question can't find itself. |
 | `generate` | Streams the answer and saves it; a stopped answer is kept (LLM call 3). It also starts the background chat summary. |
@@ -541,6 +552,8 @@ For **mutual TLS**, also set `CHAT_TLS_CLIENT_CA` in the retriever, and `CHAT_TL
 
 **Ingestion service (TLS optional).** Set `INGEST_TLS_CERT` and `INGEST_TLS_KEY` in the ingestion service and `INGEST_TLS_CA` in the orchestrator (the certificate that signed it). Without them keep port 8100 on an internal network.
 
+**Website security headers.** `vercel.json` stops other sites from showing the app in a frame, blocks plugin content and limits what is shared with other sites.
+
 **Qdrant.** `docker-compose.yml` reads `QDRANT_API_KEY` from a `.env` file next to it (not committed). Use the same value as `QDRANT_API_KEY` in the retriever's and the ingestion service's `.env`. The key is sent with every request, so over plain `http` (fine on localhost) it is readable on the network: use `https` for a real deployment. The Qdrant client warns about this ("Api key is used with an insecure connection").
 
 ## Deploying (Vercel + Render)
@@ -634,6 +647,7 @@ The orchestrator and the retriever write every line as `time LEVEL [service] [re
 ```text
 day2-bp_app/
 ├── .github/workflows/ci.yml  # CI: frontend lint, test, build; backend tests
+├── .github/dependabot.yml    # weekly pull requests for newer libraries
 ├── docs/                     # design notes (document ingestion migration plan)
 ├── frontend/                 # React app
 │   ├── vite.config.ts        # Vite + Vitest config
@@ -700,6 +714,8 @@ day2-bp_app/
 │   │   ├── .env.example
 │   │   ├── service.py        # gRPC: upload, list, status, delete (ingest_pb2*.py generated, not in git)
 │   │   ├── jobs.py           # one document job: parse, analyse, chunk, embed, store
+│   │   ├── image_guard.py, image_strip.py, windows_cap.py   # safety checks for pictures and the parser process
+│   │   ├── ocr.py, picture_text.py, captions.py             # words in pictures and their descriptions
 │   │   ├── worker.py         # background worker (runs at low priority)
 │   │   ├── parsers.py, stats.py, analyzer.py, analysis_schema.py, chunking/   # reading and splitting
 │   │   ├── qdrant_docs.py    # writes the encrypted chunks to Qdrant
@@ -844,6 +860,8 @@ CHAT_ENCRYPTION_KEYS=exactly_the_same_keys_as_the_retriever
 INGEST_SERVICE_TOKEN=a_long_random_token
 GEMINI_API_KEY=your_key_here
 GROQ_API_KEY=your_key_here
+# optional: a separate Groq key used only for describing pictures
+CAPTION_GROQ_API_KEY=
 ```
 
 The ingestion worker will not start without `GEMINI_API_KEY`, the ingestion service will not start without `INGEST_SERVICE_TOKEN`, and a different `CHAT_ENCRYPTION_KEYS` than the retriever's means document text cannot be read back.
@@ -855,11 +873,14 @@ The ingestion worker will not start without `GEMINI_API_KEY`, the ingestion serv
 | `QDRANT_URL`, `QDRANT_API_KEY` | The same Qdrant as the retriever. `http://` is fine to this machine (`localhost`) or a Docker service name (`qdrant`); anywhere else use `https://`, which `APP_ENV=production` requires. The client is built in one place, `common/qdrant.py`. |
 | `INGEST_BIND_HOST`, `INGEST_PORT` | Where the ingestion service listens (gRPC). Default `127.0.0.1` and `8100`. |
 | `GROQ_API_KEY`, `INGEST_ANALYSIS_MODEL`, `INGEST_ANALYSIS_ENABLED` | Stage 1 of chunking: an AI model picks how a document is split. Without a key, or with `INGEST_ANALYSIS_ENABLED=false`, fixed rules choose and the upload still works. |
+| `CAPTION_GROQ_API_KEY`, `CAPTION_MODEL` | Picture descriptions. Without a separate key, `GROQ_API_KEY` is used. `CAPTION_MODEL=off` sends no pictures to Groq. |
+| `OCR_ENABLED` | `false` stops reading words from pictures and scans. Default `true`. |
 | `MAX_UPLOAD_MB`, `MAX_DOCS_PER_USER` | 10 MB and 20 documents. Keep `MAX_UPLOAD_MB` equal in the orchestrator, the ingestion service and (as `VITE_MAX_UPLOAD_MB`) the frontend. |
 | `INGEST_SEMANTIC_MAX_CHARS`, `INGEST_SEMANTIC_PERCENTILE`, `INGEST_JOB_TIMEOUT_SECONDS` | Tuning. Defaults 80000, 90 and 300. |
 | `INGEST_DB_PATH`, `INGEST_UPLOAD_DIR` | Defaults `./ingest.db` and `./data/uploads`. |
 | `INGEST_ALLOW_NO_AUTH` | Development only, localhost only: start without a token. |
 | `INGEST_SERVICE_ADDRESS`, `INGEST_TLS_CA` (orchestrator) | Where and how the orchestrator reaches the ingestion API. |
+| `HISTORY_TIMEOUT_SECONDS` (orchestrator) | How long loading a chat may take. Default 25. |
 | `DOC_UPLOAD_RATE_LIMIT` (orchestrator) | Uploads per user per 60 seconds. Default 5. |
 
 Ports: Qdrant 6333, retriever 50051, orchestrator 8000, frontend 5173, **ingestion 8100**.
@@ -987,17 +1008,52 @@ The reply checks are simple text rules, so read the replies too. A missed risk m
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs on every pull request and on every push to `dev` or `main`:
+`.github/workflows/ci.yml` runs on every pull request and on every push to `dev`, `main` or `langraph-implement`:
 
 - **Frontend:** `npm ci`, `npm run lint`, `npm test`, `npm run build` (Node 22).
 
+- **Shared package:** runs the `shared_common` tests.
+
 - **Backend (orchestrator, retriever, ingestion):** installs `requirements-dev.txt`, generates the gRPC Python files from `backend/proto` (they are not stored in git), then runs `python -m pytest` (Python 3.12).
 
-Some modules read a secret when they are imported (for example the Groq key, or `INGEST_SERVICE_TOKEN` in the orchestrator), and a real `.env` is never in git. The workflow's `Test` step therefore gives the tests dummy values. If CI fails at collection with a "... is missing" error, add the missing variable there. The ingestion and shared-package tests are not part of CI yet, so run them locally.
+Some modules read a secret when they are imported (for example the Groq key, or `INGEST_SERVICE_TOKEN` in the orchestrator), and a real `.env` is never in git. The workflow's `Test` step therefore gives the tests dummy values. If CI fails at collection with a "... is missing" error, add the missing variable there.
+
+## Pictures
+
+You can upload a picture on its own, or a PDF or Word file with pictures in it.
+
+| What | How it is understood |
+|---|---|
+| Words in a picture | Read on your own computer with OCR ([RapidOCR](https://github.com/RapidAI/RapidOCR)). |
+| What a picture shows | Described by a Groq [vision model](https://console.groq.com/docs/vision). |
+| A scanned page full of text | Read on your own computer only. |
+
+**Privacy.** Up to 20 pictures per document are **sent to Groq** to be described. The default model is `qwen/qwen3.8-27b`, which Groq lists as a preview model. Set `CAPTION_MODEL` to use another one, or to `off` to send nothing. With it off, words are still read, but a picture without words stays unknown. A file where nothing can be read is still kept, and the app says it does not know what it shows.
+
+**Accepted picture files.** PNG, JPG and WebP, up to 5 MB (`MAX_IMAGE_MB`), 25 million pixels and 10,000 pixels per side. SVG, GIF, HEIC and animations are not accepted.
+
+**Safety.**
+
+- The file's content is checked, not only its name, and huge pictures are refused before they are opened.
+- Pictures are opened in a separate process with a memory limit. On Windows it also cannot start other programs. It is not a full sandbox.
+- Place and camera data, hidden notes and anything added to the end of the file are removed before the picture is stored. Photos inside PDF or Word files keep their data in the original file.
+- Lines in a picture that look like orders to the AI are removed. This cannot catch every wording.
+
+**Limits.** OCR reads English and Chinese, not Devanagari, and not handwriting reliably. It reads at most 30 scanned pages (`MAX_OCR_PAGES`) in 180 seconds (`OCR_TIME_BUDGET_SECONDS`) and 10 other pictures (`MAX_PICTURE_OCR`) per document. It needs about 700 MB of memory, so `render.yaml` turns it off.
 
 ## Web search
 
-Off by default. The switch next to **Documents** has three settings: **off**, **auto** (the app decides) and **this message** (search once). **Search the web** under the newest answer asks again with a search.
+Off by default. The **Web** switch next to **Documents** has three settings:
+
+| Setting | What happens |
+|---|---|
+| **Off** | Nothing is searched online, also when you retry or regenerate. |
+| **Auto** | The app searches only when a question needs it. |
+| **Once** | Searches for the next question, then goes back to Off. |
+
+When the switch is on, **Search the web** under the newest answer asks again with a search.
+
+**What you see.** Small numbers in the answer point to the pages used. Under the answer, **From the web** shows the search words and the number of results. The first two used pages are listed; **+ more sources** shows the rest.
 
 | Service | Key (retriever environment) |
 |---|---|
@@ -1088,6 +1144,14 @@ Optional settings: `WEB_SEARCH_ENABLED` (`false` turns it off), `WEB_SEARCHES_PE
 
 - The message under it says why: the file is damaged or not the type its name says, it has no readable text (a scan that OCR could not read, for example one in Nepali), it is too large or too long, or reading it took too long. Fix or replace the file and upload it again.
 
+**Uploading a picture says only .pdf, .docx, .txt and .md are accepted**
+
+- A service or the page is still running old code. Close the service windows, run `.\run-all.ps1` again and reload the page with Ctrl + Shift + R.
+
+**A picture gets no description**
+
+- Check that `CAPTION_GROQ_API_KEY` or `GROQ_API_KEY` is set in `backend/ingestion/.env` and that `CAPTION_MODEL` is not `off`. Look for `Could not caption a picture` in the ingestion worker window. Then delete the document and upload it again.
+
 **A document keeps showing "Deleting"**
 
 - The search index (Qdrant) could not be reached when you deleted it. Start Qdrant and click the × again.
@@ -1113,14 +1177,10 @@ Optional settings: `WEB_SEARCH_ENABLED` (`false` turns it off), `WEB_SEARCHES_PE
 - **The ingestion port must stay on an internal network** (or use TLS), because the ingestion service trusts the user id it receives, like the retriever.
 
 - **Backup:** `.\backup.ps1` copies the three SQLite databases and the originals folder into `backups/<date_time>`, safely while the app runs. It does not copy `.env` files: keep `CHAT_ENCRYPTION_KEYS` somewhere else too, or a backup cannot be read. To restore, stop the app and copy the files back.
-- **Library:** the sidebar's **Library** link opens a page with your own uploads: search by file name; tabs Recent (10 newest), PDF, DOC (`.docx`), TXT, MD, Image (image upload is not supported yet) and Scanned; open a PDF or download other files; upload and delete. Files uploaded before originals were kept cannot be opened: delete and upload them again.
-- **Upload limits:** PDF 10 MB, DOCX 5 MB, TXT and MD 2 MB per file, 100 MB and 20 documents per user (`MAX_PDF_MB`, `MAX_DOCX_MB`, `MAX_TXT_MB`, `MAX_MD_MB`, `MAX_TOTAL_MB`, `MAX_DOCS_PER_USER` for ingestion). Originals are kept encrypted in `backend/ingestion/data/originals` (`ORIGINALS_DIR`), or in the bucket when `STORAGE_BUCKET` is set; `KEEP_ORIGINALS=false` keeps none.
+- **Library:** the sidebar's **Library** link opens a page with your own uploads: search by file name; tabs Recent (10 newest), PDF, DOC (`.docx`), TXT, MD, Image and Scanned; open a PDF or download other files; upload and delete. Files uploaded before originals were kept cannot be opened: delete and upload them again.
+- **Upload limits:** PDF 10 MB, DOCX and pictures 5 MB, TXT and MD 2 MB per file, 100 MB and 20 documents per user (`MAX_PDF_MB`, `MAX_DOCX_MB`, `MAX_TXT_MB`, `MAX_MD_MB`, `MAX_IMAGE_MB`, `MAX_TOTAL_MB`, `MAX_DOCS_PER_USER` for ingestion). Originals are kept encrypted in `backend/ingestion/data/originals` (`ORIGINALS_DIR`), or in the bucket when `STORAGE_BUCKET` is set; `KEEP_ORIGINALS=false` keeps none.
 - **Tables:** Word and Markdown tables are read as marked. In PDFs they come from drawn lines or, without lines, from aligned columns (empty cells allowed; long text beside short labels counts). Scanned pages and larger pictures on text pages (`MAX_PICTURE_OCR`, 10 per file) use the positions of the recognised words; tilted pages are levelled and unclear ones read twice. Badly aligned or mostly empty tables can still be missed, two columns of short phrases can still be taken for a table, and handwriting is not read reliably. A `|` inside a cell is stored as `¦`.
-- **Files of pictures only:** a PDF or Word file with pictures and no readable words or description is kept, with one line saying its pictures could not be read.
 - **Word file size:** the XML elements of every part count towards `MAX_DOCX_ELEMENTS`. Long file names are shortened before the extension.
-- **Scans and pictures:** a PDF page with a picture and fewer than 40 characters of text is read with OCR ([RapidOCR](https://github.com/RapidAI/RapidOCR), on the ingestion machine; `OCR_ENABLED=false` turns it off). At most 30 pages (`MAX_OCR_PAGES`) and 180 seconds (`OCR_TIME_BUDGET_SECONDS`) per document; the document list says how many pages were not read. Only English and Chinese are read, not Devanagari. OCR needs about 700 MB of memory, more than a 512 MB host has, so `render.yaml` turns it off. A page whose few characters of text are in a script OCR cannot read keeps its text and is not read with OCR.
-- **What is in pictures:** words in pictures of PDF and Word files are read with OCR on this machine (`OCR_ENABLED`). A Groq [vision model](https://console.groq.com/docs/vision) also writes down their words and says what they show, whenever ingestion has a `CAPTION_GROQ_API_KEY` (a separate key just for pictures) or, without one, a `GROQ_API_KEY`: up to 20 pictures per document are **sent to Groq**. The default is `qwen/qwen3.8-27b`, which Groq lists as a preview model; set `CAPTION_MODEL` to use another, or to `off` to send no pictures. Scanned pages with much text are only read locally.
-- **Picture files:** PNG, JPEG and WebP up to 5 MB (`MAX_IMAGE_MB`), 25 million pixels and 10,000 per side; no animations, SVG, GIF or HEIC. The first bytes and the header size are checked before anything is decoded. Decoding happens in the parser process, and only a fresh copy of the pixels (no camera or place data, nothing hidden or appended) is read or sent to the vision model. The stored original is the same picture without place or camera data (only which way up it is), notes, colour profile or anything appended. Lines read from pictures that look like orders to the assistant are removed. The parser process has a memory limit, and on Windows may not start other programs; it is not a full sandbox.
 - **No web pages, no sharing:** URLs cannot be ingested, and documents cannot be shared between users.
 
 - **The rate limiters are in memory.** They reset when the server restarts and are not shared between workers (use Redis for that). The same is true of the "question in progress" locks.
