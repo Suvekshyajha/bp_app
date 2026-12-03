@@ -1245,20 +1245,27 @@ library page:
 
 picture upload:
 
+<img width="750" height="113" alt="image" src="https://github.com/user-attachments/assets/8cdc6203-d5dd-4bad-998a-8bfbf5f432c9" />
+
 
 question about a picture:
-
-
-reading a table:
+<img width="1568" height="901" alt="image" src="https://github.com/user-attachments/assets/1f8a6acb-e760-48c4-bd79-751e8af20a44" />
 
 
 web search switch:
 
+<img width="883" height="229" alt="image" src="https://github.com/user-attachments/assets/1f668330-2228-44de-901a-29215aee6353" />
+
 
 web search answer with sources:
 
+<img width="977" height="425" alt="image" src="https://github.com/user-attachments/assets/ba90584b-2814-489c-a2ad-c29998c31355" />
 
 more web sources opened:
 
+<img width="876" height="311" alt="image" src="https://github.com/user-attachments/assets/0cca5264-7007-4a74-a37c-13ac3ad76566" />
 
 citation popup:
+
+<img width="1040" height="504" alt="image" src="https://github.com/user-attachments/assets/91e319d5-7d7f-4542-a884-f3576f1e0da2" />
+
