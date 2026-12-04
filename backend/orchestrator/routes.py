@@ -14,7 +14,9 @@ from rate_limit import (
     too_many,
 )
 from models import User
+from passwords import is_common
 from auth import (
+    DUMMY_PASSWORD_HASH,
     SESSION_COOKIE_NAME,
     clear_session_cookie,
     create_session,
@@ -70,6 +72,12 @@ def signup(
 
     if not allowed:
         raise too_many(retry_after, "sign-ups from your network")
+
+    if is_common(data.password):
+        raise HTTPException(
+            status_code=400,
+            detail="That password is too common. Choose one that is harder to guess."
+        )
 
     email = str(data.email).lower()
 
@@ -134,10 +142,12 @@ def login(
         User.email == email
     ).first()
 
-    if not user or not verify_password(
+    correct = verify_password(
         data.password,
-        user.password_hash,
-    ):
+        user.password_hash if user else DUMMY_PASSWORD_HASH,
+    )
+
+    if not user or not correct:
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password."

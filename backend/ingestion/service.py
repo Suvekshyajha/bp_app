@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 import uuid
 
@@ -107,6 +108,15 @@ def _remove(path) -> None:
         os.remove(path)
     except FileNotFoundError:
         pass
+
+
+_upload_locks: dict[str, threading.Lock] = {}
+_upload_locks_guard = threading.Lock()
+
+
+def _upload_lock(user_id: str) -> threading.Lock:
+    with _upload_locks_guard:
+        return _upload_locks.setdefault(user_id, threading.Lock())
 
 
 def _call(method):
@@ -252,56 +262,59 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
             file_hash = digest.hexdigest()
             document_id = repository.make_document_id(user_id, file_hash)
 
-            # The same user and the same file again: nothing new, unless it had failed
-            existing = repository.get_document(user_id, document_id)
-            if existing is not None and existing["status"] == limits.FAILED:
-                logger.info(f"Re-upload: document {document_id} had failed before.")
+            # One upload of a user at a time from here, so two that arrive
+            # together cannot both pass a limit before either is counted
+            with _upload_lock(user_id):
+                # The same user and the same file again: nothing new, unless it had failed
+                existing = repository.get_document(user_id, document_id)
+                if existing is not None and existing["status"] == limits.FAILED:
+                    logger.info(f"Re-upload: document {document_id} had failed before.")
 
-            if existing is not None and existing["status"] != limits.FAILED:
-                logger.info(f"Duplicate upload: document {document_id} is already {existing['status']}.")
-                return ingest_pb2.UploadResponse(document=_public(existing), existing=True)
+                if existing is not None and existing["status"] != limits.FAILED:
+                    logger.info(f"Duplicate upload: document {document_id} is already {existing['status']}.")
+                    return ingest_pb2.UploadResponse(document=_public(existing), existing=True)
 
-            if existing is None and repository.count_user_documents(user_id) >= limits.MAX_DOCS_PER_USER:
-                logger.warning(f"Upload refused: document limit ({limits.MAX_DOCS_PER_USER}) reached.")
-                raise Refused(
-                    Code.FAILED_PRECONDITION,
-                    f"You can keep at most {limits.MAX_DOCS_PER_USER} documents. Delete one first.",
-                )
-
-            # A failed document being queued again is already counted
-            if existing is None and repository.user_total_bytes(user_id) + size > limits.MAX_TOTAL_BYTES:
-                logger.warning("Upload refused: the user's space is full.")
-                raise Refused(
-                    Code.OUT_OF_RANGE,
-                    f"Not enough space: you can keep at most {_megabytes(limits.MAX_TOTAL_BYTES)} MB. "
-                    "Delete a document first.",
-                )
-
-            # The file goes in place BEFORE the row exists, so the worker never
-            # picks up a job whose file is missing
-            os.replace(temporary, limits.UPLOAD_DIR / document_id)
-
-            # Also before the row exists: the job may run after a restart that
-            # wiped the local copy
-            if file_store.enabled():
-                try:
-                    file_store.put(user_id, document_id, limits.UPLOAD_DIR / document_id)
-                except Exception as error:
-                    logger.error("Could not store an original: %s", type(error).__name__)
-                    _remove(limits.UPLOAD_DIR / document_id)
+                if existing is None and repository.count_user_documents(user_id) >= limits.MAX_DOCS_PER_USER:
+                    logger.warning(f"Upload refused: document limit ({limits.MAX_DOCS_PER_USER}) reached.")
                     raise Refused(
-                        Code.UNAVAILABLE,
-                        "File storage is not reachable. Try again in a moment.",
-                    ) from None
+                        Code.FAILED_PRECONDITION,
+                        f"You can keep at most {limits.MAX_DOCS_PER_USER} documents. Delete one first.",
+                    )
 
-            document, created = repository.create_document(
-                user_id, file_hash, filename, source_type,
-                size_bytes=size, has_original=file_store.enabled(),
-            )
-            if not created and document["status"] not in (limits.PENDING, limits.PROCESSING):
-                logger.debug(f"Upload lost a race with a finished upload of document {document_id}.")
-                _remove(limits.UPLOAD_DIR / document_id)  # lost a race with a finished upload
-                return ingest_pb2.UploadResponse(document=_public(document), existing=True)
+                # A failed document being queued again is already counted
+                if existing is None and repository.user_total_bytes(user_id) + size > limits.MAX_TOTAL_BYTES:
+                    logger.warning("Upload refused: the user's space is full.")
+                    raise Refused(
+                        Code.OUT_OF_RANGE,
+                        f"Not enough space: you can keep at most {_megabytes(limits.MAX_TOTAL_BYTES)} MB. "
+                        "Delete a document first.",
+                    )
+
+                # The file goes in place BEFORE the row exists, so the worker never
+                # picks up a job whose file is missing
+                os.replace(temporary, limits.UPLOAD_DIR / document_id)
+
+                # Also before the row exists: the job may run after a restart that
+                # wiped the local copy
+                if file_store.enabled():
+                    try:
+                        file_store.put(user_id, document_id, limits.UPLOAD_DIR / document_id)
+                    except Exception as error:
+                        logger.error("Could not store an original: %s", type(error).__name__)
+                        _remove(limits.UPLOAD_DIR / document_id)
+                        raise Refused(
+                            Code.UNAVAILABLE,
+                            "File storage is not reachable. Try again in a moment.",
+                        ) from None
+
+                document, created = repository.create_document(
+                    user_id, file_hash, filename, source_type,
+                    size_bytes=size, has_original=file_store.enabled(),
+                )
+                if not created and document["status"] not in (limits.PENDING, limits.PROCESSING):
+                    logger.debug(f"Upload lost a race with a finished upload of document {document_id}.")
+                    _remove(limits.UPLOAD_DIR / document_id)  # lost a race with a finished upload
+                    return ingest_pb2.UploadResponse(document=_public(document), existing=True)
 
             logger.info(f"Document {document['id']} ({size} bytes) {'queued for processing' if created else 'already in progress'}.")
             return ingest_pb2.UploadResponse(document=_short(document), queued=created)

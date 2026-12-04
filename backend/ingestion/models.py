@@ -44,6 +44,9 @@ class Document(Base):
     size_bytes = Column(Integer, nullable=True, default=0)
     has_original = Column(Integer, nullable=True, default=0)
 
+    # How often a worker has taken this job. NULL (older rows) counts as 0.
+    attempts = Column(Integer, nullable=True, default=0)
+
     # Both describe the document, so both are encrypted at rest.
     # analysis: the validated analysis JSON (the cache, decision D9)
     # report: the chunking report JSON

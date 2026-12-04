@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 import math
+import os
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -13,6 +14,7 @@ import chat_client
 import documents
 import ingest_client
 import routes
+import security_headers
 import websocket
 from auth import ALLOWED_ORIGINS
 from body_limit import BodyLimitMiddleware
@@ -42,7 +44,16 @@ async def lifespan(app: FastAPI):
 setup_logging("orchestrator")
 
 
-app = FastAPI(title="Chat orchestrator", lifespan=lifespan)
+# The API description is for development: off unless API_DOCS=true
+API_DOCS = os.getenv("API_DOCS", "false").strip().lower() == "true"
+
+app = FastAPI(
+    title="Chat orchestrator",
+    lifespan=lifespan,
+    docs_url="/docs" if API_DOCS else None,
+    redoc_url="/redoc" if API_DOCS else None,
+    openapi_url="/openapi.json" if API_DOCS else None,
+)
 
 # [trace-middleware] one id per request, one result line per request
 @app.middleware("http")
@@ -121,6 +132,13 @@ async def log_http_error(request: Request, error: StarletteHTTPException):
         getattr(request.state, "user_id", "-"), error.detail,
     )
     return await http_exception_handler(request, error)
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    security_headers.add(response.headers, request.url.path in ("/docs", "/redoc"))
+    return response
 
 
 # Added before CORS, so a 413 still carries the CORS headers

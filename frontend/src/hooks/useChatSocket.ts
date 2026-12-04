@@ -13,7 +13,9 @@ interface PendingRequest {
 const REQUEST_TIMEOUT_MS = 70_000;
 const WS_AUTH_FAILED = 4401; // no valid session: log in again
 const WS_ORIGIN_BLOCKED = 4403; // this website is not allowed by the backend
-// Both must match backend/orchestrator/websocket.py
+const WS_TOO_MANY = 4429; // too many open connections or heartbeats
+const TOO_MANY_RETRY_MS = 30_000;
+// All must match backend/orchestrator/websocket.py
 
 // The server refused the message because this user sent too many too fast.
 // retryAfter is in seconds (backend sends it as "retry_after").
@@ -242,7 +244,10 @@ export function useChatSocket(
               return;
             }
 
-            const delay = Math.min(1000 * Math.pow(2, attempt), 10_000);
+            // Over a connection limit: trying again at once would only repeat it
+            const delay = event.code === WS_TOO_MANY
+              ? TOO_MANY_RETRY_MS
+              : Math.min(1000 * Math.pow(2, attempt), 10_000);
             attempt += 1;
 
             setStatus(attempt >= 5 ? "offline" : "reconnecting");

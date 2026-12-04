@@ -21,6 +21,9 @@ SESSION_COOKIE_NAME = "session_id"
 # How long a login lasts
 SESSION_MINUTES = int(os.getenv("SESSION_MINUTES", "12"))  # Default is 12 minutes
 
+# The longest a login can last, however active it is
+SESSION_MAX_HOURS = float(os.getenv("SESSION_MAX_HOURS", "24"))
+
 # Local (http):                   COOKIE_SECURE=false  COOKIE_SAMESITE=lax
 # Deployed, frontend and API on
 # different sites (Vercel+Render): COOKIE_SECURE=true   COOKIE_SAMESITE=none
@@ -59,6 +62,11 @@ def hash_password(password: str) -> str:
 
 def verify_password(password: str, hashed_password: str) -> bool:
     return password_hash.verify(password, hashed_password)
+
+
+# Checked when a login names no account, so that answer takes as long as a
+# wrong password and does not show which emails are registered
+DUMMY_PASSWORD_HASH = password_hash.hash(secrets.token_urlsafe(32))
 
 
 # ---------- Sessions ----------
@@ -106,7 +114,13 @@ def get_session_user_id(db: Session, token: str | None) -> str | None:
     if not session:
         return None
 
-    if session.expires_at < _now():
+    now = _now()
+    created = session.created_at
+    too_old = created is not None and (
+        created.replace(tzinfo=None) < now - timedelta(hours=SESSION_MAX_HOURS)
+    )
+
+    if session.expires_at < now or too_old:
         db.delete(session)
         db.commit()
         return None

@@ -38,6 +38,7 @@ NEW_COLUMNS: list[tuple[str, str, str]] = [
     # (table, column, SQL type)
     ("documents", "size_bytes", "INTEGER"),
     ("documents", "has_original", "INTEGER"),
+    ("documents", "attempts", "INTEGER"),
 ]
 
 

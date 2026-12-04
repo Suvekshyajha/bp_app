@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import math
+import os
 import re
 import uuid
 
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 
 import chat_client
 from chat_client import ChatServiceError
-from rate_limit import chat_daily_limiter, chat_limiter
+from rate_limit import chat_daily_limiter, chat_limiter, ping_limiter
 
 from database import SessionLocal
 from models import User
@@ -33,12 +34,17 @@ router = APIRouter()
 WS_AUTH_FAILED = 4401      # no valid session: log in again
 WS_ORIGIN_BLOCKED = 4403   # request came from a website we do not allow
 
+WS_TOO_MANY = 4429         # too many connections or heartbeats: wait, then retry
+
 # A conversation id sent by the frontend (a UUID like "3f2a...-...")
 CONVERSATION_ID_PATTERN = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 
 
-# Most answers one browser connection may have in progress at once
+# Most answers one user may have in progress at once, over all connections
 MAX_ACTIVE_TURNS = 3
+
+# Most connections one user may hold open (one per browser tab)
+MAX_SOCKETS_PER_USER = int(os.getenv("MAX_SOCKETS_PER_USER", "10"))
 
 
 class ChatTurn:
@@ -54,6 +60,30 @@ class ChatTurn:
     @property
     def running(self) -> bool:
         return self.task is not None and not self.task.done()
+
+
+# The open connections of each user, each with its answers (conversation id to
+# turn). Kept in this process's memory, like the rate limits, and only touched
+# from the event loop.
+_connections: dict[str, list[dict[str, ChatTurn]]] = {}
+
+
+def _answers_in_progress(user_id: str) -> int:
+    return sum(
+        1
+        for turns in _connections.get(user_id, [])
+        for turn in turns.values()
+        if turn.running and not turn.answered
+    )
+
+
+def _forget_connection(user_id: str, turns: dict) -> None:
+    remaining = [t for t in _connections.get(user_id, []) if t is not turns]
+
+    if remaining:
+        _connections[user_id] = remaining
+    else:
+        _connections.pop(user_id, None)
 
 
 # What the browser is told when the chat service reports a problem
@@ -292,9 +322,25 @@ async def chat(websocket: WebSocket):
 
     # One answer in progress per conversation, keyed by conversation id
     turns: dict[str, ChatTurn] = {}
+    user_id = None
+
+    # Database work runs in a worker thread: a slow database must not stop
+    # every other connection. This connection awaits each call, so its
+    # database session is never used by two threads at once.
+    def session_user() -> str | None:
+        try:
+            return get_session_user_id(db, session_token)
+        finally:
+            db.rollback()  # hold no connection or lock while waiting
+
+    def user_exists(wanted: str) -> bool:
+        try:
+            return db.query(User).filter(User.id == wanted).first() is not None
+        finally:
+            db.rollback()
 
     try:
-        user_id = get_session_user_id(db, session_token)
+        user_id = await asyncio.to_thread(session_user)
 
         if not user_id:
             logger.warning("WebSocket rejected: no valid session.")
@@ -303,18 +349,17 @@ async def chat(websocket: WebSocket):
 
         logger.info("WebSocket session verified for user: %s", user_id)
 
-        user = db.query(User).filter(
-            User.id == user_id
-        ).first()
-
-        if not user:
+        if not await asyncio.to_thread(user_exists, user_id):
             logger.warning("WebSocket rejected: user does not exist.")
             await websocket.close(code=WS_AUTH_FAILED, reason="User not found")
             return
 
-        # End the read transaction, so no connection (and no lock) is held
-        # while we sit waiting for the next message.
-        db.rollback()
+        if len(_connections.get(user_id, [])) >= MAX_SOCKETS_PER_USER:
+            logger.warning("WebSocket rejected: too many connections: user=%s", user_id)
+            await websocket.close(code=WS_TOO_MANY, reason="Too many connections")
+            return
+
+        _connections.setdefault(user_id, []).append(turns)
 
         # 4. Default conversation id (used only if the frontend sends none)
         default_conversation_id = str(uuid.uuid5(
@@ -343,14 +388,18 @@ async def chat(websocket: WebSocket):
             # It checks the session, so an expired login is closed, but it does
             # NOT extend the session. Only real chat messages count as activity.
             if data.get("type") == "ping":
-                if get_session_user_id(db, session_token) != user_id:
+                if not ping_limiter.allow(user_id)[0]:
+                    logger.warning("Too many heartbeats: user=%s", user_id)
+                    await websocket.close(code=WS_TOO_MANY, reason="Too many heartbeats")
+                    return
+
+                if await asyncio.to_thread(session_user) != user_id:
                     await websocket.close(
                         code=WS_AUTH_FAILED,
                         reason="Session ended",
                     )
                     return
 
-                db.rollback()
                 await send({"type": "pong"})
                 continue
 
@@ -414,7 +463,7 @@ async def chat(websocket: WebSocket):
                 continue
 
             # Logging out (or an expired session) ends the chat immediately
-            if get_session_user_id(db, session_token) != user_id:
+            if await asyncio.to_thread(session_user) != user_id:
                 await websocket.close(
                     code=WS_AUTH_FAILED,
                     reason="Session ended",
@@ -423,7 +472,7 @@ async def chat(websocket: WebSocket):
 
             # The user is active: restart their 12 minutes. This commits, so it
             # also closes the transaction the session check above opened.
-            extend_session(db, session_token)
+            await asyncio.to_thread(extend_session, db, session_token)
 
             query = data.get("query")
 
@@ -485,7 +534,7 @@ async def chat(websocket: WebSocket):
                 continue
 
             # ...but different conversations can answer at the same time
-            if len(turns) >= MAX_ACTIVE_TURNS:
+            if _answers_in_progress(user_id) >= MAX_ACTIVE_TURNS:
                 await send({
                     "error": "Too many chats are answering at once. Wait for one to finish.",
                     "conversation_id": conversation_id,
@@ -523,5 +572,8 @@ async def chat(websocket: WebSocket):
 
         if running:
             await asyncio.gather(*running, return_exceptions=True)
+
+        if user_id:
+            _forget_connection(user_id, turns)
 
         db.close()

@@ -198,7 +198,7 @@ Wait-ForPort 5173 "Frontend" 60
 # ---------- Done ----------
 Write-Step "Everything is running"
 Write-Host "    App:          http://localhost:5173"
-Write-Host "    API docs:     http://localhost:8000/docs"
+Write-Host "    API docs:     off (set API_DOCS=true in backend\orchestrator\.env)"
 Write-Host "    API health:   http://localhost:8000/api/health"
 Write-Host "    Ingestion:    localhost:8100 (gRPC)"
 Write-Host "    Qdrant:       http://localhost:6333/dashboard"

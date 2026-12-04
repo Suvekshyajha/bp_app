@@ -136,6 +136,13 @@ chat_limiter = SlidingWindowRateLimiter(
 )
 
 
+# Heartbeats: per user, across all connections. Each one reads the database.
+# A page sends one every 25 seconds, so this only stops floods.
+ping_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("PING_RATE_LIMIT", "120")), window_seconds=60
+)
+
+
 # Document uploads: this many per user in any window of this many seconds
 DOC_UPLOAD_RATE_LIMIT = int(os.getenv("DOC_UPLOAD_RATE_LIMIT", "5"))
 DOC_UPLOAD_RATE_LIMIT_WINDOW_SECONDS = float(

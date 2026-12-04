@@ -112,6 +112,21 @@ describe("connection status", () => {
     expect(connectMock).toHaveBeenCalledTimes(1);
   });
 
+  it("on 4429 (too many connections) waits before trying again", () => {
+    connected();
+
+    act(() => handlers.onClose(new CloseEvent("close", { code: 4429 })));
+    act(() => {
+      vi.advanceTimersByTime(29_000);
+    });
+    expect(connectMock).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(connectMock).toHaveBeenCalledTimes(2);
+  });
+
   it("closes the socket when the component unmounts", () => {
     const { unmount } = connected();
 

@@ -18,7 +18,15 @@ from sqlalchemy.orm import aliased
 
 from common.settings import DOC_NAMESPACE
 from database import SessionLocal
-from limits import DELETING, FAILED, PENDING, PROCESSING, READY
+from limits import (
+    DELETING,
+    ERR_UNSUPPORTED,
+    FAILED,
+    MAX_JOB_ATTEMPTS,
+    PENDING,
+    PROCESSING,
+    READY,
+)
 from models import Document
 
 
@@ -104,6 +112,7 @@ def create_document(
             row.stage = None
             row.error = None
             row.started_at = None
+            row.attempts = 0
             row.size_bytes = size_bytes
             row.has_original = int(has_original)
             row.updated_at = now
@@ -201,7 +210,10 @@ def claim_next_job() -> dict | None:
         claimed = db.execute(
             update(Document)
             .where(Document.id == oldest_pending, Document.status == PENDING)
-            .values(status=PROCESSING, started_at=now, updated_at=now)
+            .values(
+                status=PROCESSING, started_at=now, updated_at=now,
+                attempts=func.coalesce(Document.attempts, 0) + 1,
+            )
             .returning(Document.id)
         ).scalar_one_or_none()
         db.commit()
@@ -215,12 +227,23 @@ def claim_next_job() -> dict | None:
 def requeue_stale(max_age_seconds: int) -> int:
     """Put `processing` jobs that started too long ago back to `pending`.
 
-    This recovers jobs from a worker that crashed. Returns how many.
+    This recovers jobs from a worker that crashed. A job taken
+    MAX_JOB_ATTEMPTS times already is marked failed. Returns how many were
+    queued again.
     """
 
     cutoff = _now() - timedelta(seconds=max_age_seconds)
 
     with SessionLocal() as db:
+        db.execute(
+            update(Document)
+            .where(
+                Document.status == PROCESSING,
+                Document.started_at < cutoff,
+                Document.attempts >= MAX_JOB_ATTEMPTS,
+            )
+            .values(status=FAILED, stage=None, error=ERR_UNSUPPORTED, updated_at=_now())
+        )
         result = db.execute(
             update(Document)
             .where(Document.status == PROCESSING, Document.started_at < cutoff)

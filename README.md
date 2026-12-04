@@ -6,9 +6,9 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 ## Features
 
-- **Sign up and login:** create an account with a name, email and password. Passwords are stored hashed (argon2), never as plain text.
+- **Sign up and login:** create an account with a name, email and password. Passwords are stored hashed (argon2), never as plain text, and the most commonly guessed ones are refused at sign-up.
 
-- **Cookie-based sessions:** login uses an HttpOnly session cookie. A session lasts 12 minutes and restarts while you use the app, so only idle users are logged out.
+- **Cookie-based sessions:** login uses an HttpOnly session cookie. A session lasts 12 minutes and restarts while you use the app, so only idle users are logged out. No login lasts longer than 24 hours (`SESSION_MAX_HOURS`).
 
 - **Secure chat connection:** the chat WebSocket checks both the website that opened it (Origin) and your session cookie. A bad or expired session closes the connection and logs you out automatically.
 - **Protection from other websites (CSRF):** every API request that changes data (POST, PUT, PATCH, DELETE) must come from an address in `CORS_ORIGINS`, checked by its Origin header (or Referer). Other sites get 403, so they cannot, for example, upload a document into your account while you are logged in. When the cookie is `SameSite=none`, a request with neither header is also refused.
@@ -270,13 +270,14 @@ Messages are JSON.
 |---|---|---|---|
 | `4401` | server | No valid session (missing, expired, logged out) | Log the user out |
 | `4403` | server | Website is not in `CORS_ORIGINS` | Stop retrying |
+| `4429` | server | Too many connections or heartbeats | Reconnect after 30 seconds |
 | `4001` | browser | No pong within 10 seconds | Reconnect with backoff |
 
 **Rules**
 
 - **Documents:** `document_ids` is optional. Leave it out and all the user's ready documents are searched. A bad list gives `Invalid document id.`. A document that is still being processed gives `A selected document is still being processed. Try again in a moment.` and nothing is saved. A missing document, or one that belongs to someone else, gives `A selected document was not found.` In the `results` of an answer, a document part has `document_id`, `filename` and `chunk_index` (and sometimes `section_title` and `page`); an older chat message has `role` and `timestamp` instead.
 
-- One answer at a time **per chat**, and at most 3 chats answering at once. Extra messages are refused with an error. The server keeps reading while it answers, which is how `cancel` gets through. Cancelling closes the gRPC call, and the retriever saves the part of the answer written so far.
+- One answer at a time **per chat**, and at most 3 chats answering at once per user, over all connections. Extra messages are refused with an error. The server keeps reading while it answers, which is how `cancel` gets through. Cancelling closes the gRPC call, and the retriever saves the part of the answer written so far.
 
 - **Heartbeat:** a ping checks that the session is still valid (an expired login is closed with `4401`), but it does **not** extend the session and does **not** count toward the rate limit. Only real chat messages count as activity.
 
@@ -463,6 +464,8 @@ All limits are sliding windows kept in the orchestrator's memory. Over a limit t
 | Fact changes, forget / remember, per user | 30 per 60 s | `AI_WRITE_LIMIT` |
 | Chat messages, per user per day | 300 per 24 h | `CHAT_DAILY_LIMIT` |
 | Request body (not uploads) | 64 KB | `MAX_BODY_BYTES` |
+| Open chat connections, per user | 10 | `MAX_SOCKETS_PER_USER` |
+| Heartbeats, per user | 120 per 60 s | `PING_RATE_LIMIT` |
 | Sign-ups, per IP | 5 per hour | `SIGNUP_IP_LIMIT`, `SIGNUP_IP_WINDOW_SECONDS` |
 | Every `/api` request, per IP | 300 per 60 s | `API_IP_LIMIT`, `API_IP_WINDOW_SECONDS` |
 
@@ -551,6 +554,8 @@ On Render, TLS is on by default: `backend/render/start.sh` makes a new self-sign
 For **mutual TLS**, also set `CHAT_TLS_CLIENT_CA` in the retriever, and `CHAT_TLS_CLIENT_CERT` plus `CHAT_TLS_CLIENT_KEY` in the orchestrator. Setting only one of the client certificate and key stops the orchestrator on purpose, because half a pair would silently turn mutual TLS off. In a real deployment use a certificate from your own CA or your hosting provider.
 
 **Ingestion service (TLS optional).** Set `INGEST_TLS_CERT` and `INGEST_TLS_KEY` in the ingestion service and `INGEST_TLS_CA` in the orchestrator (the certificate that signed it). Without them keep port 8100 on an internal network.
+
+**API security headers.** Every API reply carries `nosniff`, a frame ban, a strict content security policy, `no-referrer` and `Cache-Control: no-store`, plus HSTS when `COOKIE_SECURE=true`. The API documentation (`/docs`, `/redoc`, `/openapi.json`) is off unless `API_DOCS=true`.
 
 **Website security headers.** `vercel.json` stops other sites from showing the app in a frame, blocks plugin content and limits what is shared with other sites.
 
@@ -1191,7 +1196,7 @@ Optional settings: `WEB_SEARCH_ENABLED` (`false` turns it off), `WEB_SEARCHES_PE
 
 - **Search quality is not measured yet.** The similarity cutoffs are not tuned for the current embedding model, and the keyword search (BM25) and the default reranker are English models, so Nepali or mixed-language questions find less. A fixed evaluation set of real questions is the next step.
 
-- **No password reset, email verification or account deletion yet.**
+- **No password reset, email verification or account deletion yet.** For the same reason sign-up still says when an email is already registered.
 
 - **Encryption covers text at rest only.** Ids, roles, timestamps and the search vectors are not encrypted, and neither are user names and emails in the orchestrator's database. Use a locked-down Qdrant (API key, internal network) and disk encryption for the rest. The encryption key sits in a `.env` file; in production use a secrets manager.
 

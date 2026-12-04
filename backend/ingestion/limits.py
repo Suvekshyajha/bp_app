@@ -118,6 +118,10 @@ STATUSES = (PENDING, PROCESSING, READY, FAILED, DELETING)
 
 STAGES = ("parsing", "analyzing", "chunking", "embedding", "storing")
 
+# A job found abandoned this many times is failed instead of queued again:
+# it is most likely what stops the worker
+MAX_JOB_ATTEMPTS = _int_env("MAX_JOB_ATTEMPTS", 3)
+
 # ---------- Safe error codes (never a stack trace) ----------
 
 ERR_UNSUPPORTED = "unsupported_or_corrupt"
