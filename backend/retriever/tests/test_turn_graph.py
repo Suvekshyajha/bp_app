@@ -27,7 +27,7 @@ NODES = {
     "split_question", "plan_search",
     "retrieve_chat", "retrieve_part", "merge_parts", "assess_care", "emit_context", "save_question", "generate",
     "review_search", "retry_search",
-    "propose_facts", "approve_facts", "save_facts", "search_web",
+    "propose_facts", "approve_facts", "save_facts", "search_web", "answer_journal",
 }
 
 
@@ -52,7 +52,9 @@ def test_the_graph_has_exactly_the_expected_edges():
         ("check_replay", "replay", True),
         ("check_replay", "cut_old", True),
         ("replay", "__end__", False),
-        ("cut_old", "load_history", False),
+        ("cut_old", "load_history", True),
+        ("cut_old", "answer_journal", True),
+        ("answer_journal", "__end__", False),
         ("load_history", "rewrite_question", False),
         ("rewrite_question", "split_question", False),
         ("split_question", "plan_search", False),

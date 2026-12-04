@@ -115,3 +115,110 @@ def resolve(words: str, today: date) -> date | None:
         return None
 
     return day
+
+
+# ---------- Questions about the journal ----------
+
+_SAVE = re.compile(
+    r"\b(?:save|add|put|log|record|write|note|enter|keep)\b[^.?!]*\b(?:to|in|into) (?:the |my )?(?:journal|diary)\b"
+    r"|\b(?:log this|log that|journal this|journal that)\b"
+)
+_ASKS = re.compile(
+    r"^(?:(?:please|hey|so|and|can you|could you) )*"
+    r"(?:what|when|which|did i|have i|show|list|summari[sz]e|tell me|give me|find|how many|how often)\b"
+)
+_NAMES_JOURNAL = re.compile(
+    r"\b(?:my (?:journal|diary|entries)|(?:the|in) journal|journal entries|entries (?:about|on|from)"
+    r"|did i log|have i logged|i logged)\b"
+)
+_ACTIVITY = re.compile(
+    r"\bwhat (?:all )?(?:did i (?:get done|do|accomplish|achieve|finish|complete)"
+    r"|have i (?:done|got done|accomplished|achieved|finished|completed))\b"
+)
+_PERIOD = re.compile(
+    r"\b(?:(?P<day>today|yesterday)|(?P<which>this|last) (?P<unit>week|month|year)"
+    r"|(?:in |over |during )?(?:the )?(?:last|past) (?P<count>\d{1,3}) days"
+    r"|(?:in|during) (?P<month>" + "|".join(sorted(_MONTHS, key=len, reverse=True)) + r")(?: (?P<year>\d{4}))?"
+    r"|(?:on|last) (?P<weekday>" + "|".join(_WEEKDAYS) + r"))\b"
+)
+
+
+def asks_to_save(message: str) -> bool:
+    text = (message or "").lower().strip()
+    # "what did I write in my journal" asks; it does not ask to save
+    return not _ASKS.match(text) and _SAVE.search(text) is not None
+
+
+def _period(found: re.Match, today: date) -> tuple[date, date] | None:
+    if day := found["day"]:
+        when = today if day == "today" else today - timedelta(days=1)
+        return when, when
+
+    if unit := found["unit"]:
+        back = found["which"] == "last"
+
+        if unit == "week":
+            start = today - timedelta(days=today.weekday() + (7 if back else 0))
+            return start, min(start + timedelta(days=6), today)
+
+        if unit == "month":
+            end = today.replace(day=1) - timedelta(days=1) if back else today
+            return end.replace(day=1), end
+
+        year = today.year - back
+        return date(year, 1, 1), min(date(year, 12, 31), today)
+
+    if count := found["count"]:
+        return today - timedelta(days=max(int(count), 1) - 1), today
+
+    if month := found["month"]:
+        number = _MONTHS[month]
+        year = int(found["year"] or (today.year if number <= today.month else today.year - 1))
+
+        if not 1900 <= year <= today.year:
+            return None
+
+        after = date(year + (number == 12), number % 12 + 1, 1)
+        return date(year, number, 1), min(after - timedelta(days=1), today)
+
+    back = (today.weekday() - _WEEKDAYS.index(found["weekday"])) % 7 or 7
+    when = today - timedelta(days=back)
+    return when, when
+
+
+def read_question(message: str, today: date) -> dict | None:
+    """{"from", "to", "topic"} when the message asks about the journal, else
+    None. Read by code, so an ordinary question costs nothing."""
+
+    text = " ".join(re.sub(r"[^\w\s'-]", " ", (message or "").lower()).split())
+
+    if len(text) > 200 or not _ASKS.match(text):
+        return None
+
+    found = _PERIOD.search(text)
+    days = _period(found, today) if found else None
+    rest = " ".join((text[: found.start()] + " " + text[found.end():]).split()) if found else text
+    named = _NAMES_JOURNAL.search(text) is not None
+
+    if not named:
+        activity = _ACTIVITY.search(rest)
+
+        # "what did I do this week", not "what did I do wrong in this code today"
+        if not activity or not days:
+            return None
+
+        after = rest[activity.end():].strip()
+
+        if after and not after.startswith(("about ", "on ", "for ")):
+            return None
+
+    rest = re.sub(r"\b(?:in|from) (?:my|the) (?:journal|diary|entries)\b", " ", rest)
+    topic = re.search(r"\b(?:about|regarding|on|for|mention|mentioned)\s+(.+)$", " ".join(rest.split()))
+    words = topic.group(1) if topic else ""
+    words = re.sub(r"\b(?:my|the|journal|diary|entries|entry)\b", " ", words)
+
+    return {
+        "from": days[0] if days else None,
+        "to": days[1] if days else None,
+        "topic": " ".join(words.split()),
+    }

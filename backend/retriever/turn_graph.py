@@ -36,6 +36,9 @@ else by then).
                                                                     |
                                                                save_facts -> END
 
+After cut_old, a question about the journal (read by code, journal_dates)
+goes to answer_journal and ends there: only journal entries are used.
+
 approve_facts pauses the graph (LangGraph interrupt) until the user approves
 the proposed facts; resolve_facts resumes it. The checkpointer that keeps a
 paused run is graph_store.saver.
@@ -84,6 +87,7 @@ def build(turn=None):
     g.add_node("check_replay", turn.node_check_replay)
     g.add_node("replay", turn.node_replay)
     g.add_node("cut_old", turn.node_cut_old)
+    g.add_node("answer_journal", turn.node_answer_journal)
     g.add_node("load_history", turn.node_load_history)
     g.add_node("rewrite_question", turn.node_rewrite_question)
     g.add_node("plan_search", turn.node_plan_search)
@@ -117,7 +121,15 @@ def build(turn=None):
     )
     g.add_edge("replay", END)
 
-    for first, second in zip(BEFORE_SEARCH, BEFORE_SEARCH[1:]):
+    # A question about the journal is answered from the journal alone
+    g.add_conditional_edges(
+        "cut_old",
+        turn.route_after_cut,
+        {"journal": "answer_journal", "chat": BEFORE_SEARCH[1]},
+    )
+    g.add_edge("answer_journal", END)
+
+    for first, second in zip(BEFORE_SEARCH[1:], BEFORE_SEARCH[2:]):
         g.add_edge(first, second)
 
     # Fan out: the parallel steps start as soon as plan_search is done...

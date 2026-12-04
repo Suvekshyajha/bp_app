@@ -8,7 +8,7 @@ from contextlib import aclosing
 import facts_repo
 import repository
 from repository import ConversationNotFound
-from turn import answer, approval, care, guard, memory, online, planning, replay, rewrite, search, shared
+from turn import answer, approval, care, guard, journal, memory, online, planning, replay, rewrite, search, shared
 from turn.jobs import _claim, _release
 from turn.shared import ProposalNotFound
 
@@ -60,7 +60,7 @@ async def resolve_proposal(user_id: str, thread_id: str, decisions: list[dict]) 
 
 
 # The modules that hold graph nodes (functions named node_*)
-_NODE_MODULES = (guard, replay, memory, rewrite, planning, search, care, online, answer, approval)
+_NODE_MODULES = (guard, replay, memory, rewrite, planning, search, care, online, answer, approval, journal)
 
 
 def _graph_nodes() -> types.SimpleNamespace:
@@ -79,6 +79,7 @@ def _graph_nodes() -> types.SimpleNamespace:
         TurnState=shared.TurnState,
         route_after_check=replay.route_after_check,
         route_after_input=guard.route_after_input,
+        route_after_cut=journal.route_after_cut,
         route_after_propose=approval.route_after_propose,
         route_after_search=search.route_after_search,
         route_parts=planning.route_parts,

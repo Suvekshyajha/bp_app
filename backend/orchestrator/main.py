@@ -100,6 +100,22 @@ async def limit_requests_per_address(request: Request, call_next):
     return await call_next(request)
 
 
+class _WithoutQuery(logging.Filter):
+    """Uvicorn's access line holds the whole address; what a user searched
+    for (?q=...) must not be logged."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple) and len(record.args) == 5:
+            args = list(record.args)
+            args[2] = str(args[2]).split("?", 1)[0]
+            record.args = tuple(args)
+
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_WithoutQuery())
+
+
 @app.middleware("http")
 async def check_origin(request: Request, call_next):
     """Refuse POST, PUT, PATCH and DELETE from other websites (CSRF; see

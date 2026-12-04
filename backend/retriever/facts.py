@@ -57,6 +57,10 @@ FACTS_ENABLED = os.getenv("FACTS_ENABLED", "true").lower() not in ("0", "false",
 FACTS_MODEL = os.getenv("FACTS_MODEL", "")
 FACTS_TIMEOUT_SECONDS = float(os.getenv("FACTS_TIMEOUT_SECONDS", "20"))
 
+# How long to wait for the existing facts to compare against. The card must
+# not hang on a slow embedding service.
+COMPARE_TIMEOUT_SECONDS = float(os.getenv("FACTS_COMPARE_TIMEOUT_SECONDS", "6"))
+
 # Retrieval: at most this many facts go into a prompt, each at least this similar
 FACTS_LIMIT = int(os.getenv("FACTS_LIMIT", "5"))
 FACTS_MIN_SIMILARITY = float(os.getenv("FACTS_MIN_SIMILARITY", "0.45"))
@@ -73,7 +77,7 @@ MIN_QUESTION_CHARS = 8
 # The user asks, in their own words, to keep something
 _EXPLICIT = re.compile(
     r"\b(remember|don'?t forget|do not forget|keep in mind|note that|make a note"
-    r"|(?:to|in) my (?:journal|diary)|journal (?:this|that|it)|log (?:this|that|it))\b",
+    r"|(?:to|in|into) (?:the |my )?(?:journal|diary)|journal (?:this|that|it)|log (?:this|that|it))\b",
     re.IGNORECASE,
 )
 
@@ -282,6 +286,33 @@ def parse_journal(reply: str, explicit: bool, today) -> list[dict]:
     return entries
 
 
+_SAVE_WORDS = re.compile(
+    r"(?:^|[\s,.;:-]+)(?:and |please |can you )*(?:"
+    r"(?:save|add|put|log|record|write|note|enter|keep)(?: (?:this|that|it))?"
+    r"(?: (?:to|in|into) (?:the |my )?(?:journal|diary))(?: (?:for )?(?:today|yesterday))?"
+    r"|(?:log|journal) (?:this|that)(?: (?:for )?(?:today|yesterday))?"
+    r")(?: please)?\b[\s,.;:!-]*",
+    re.IGNORECASE,
+)
+
+
+def requested_entry(message: str, today) -> list[dict]:
+    """When the user asks to save to the journal and the model gave nothing
+    (it failed or was over its limit): their own words, dated by code."""
+
+    if not journal_dates.asks_to_save(message):
+        return []
+
+    text = _plain(_SAVE_WORDS.sub(" ", message)).strip(" ,.;:-")
+
+    if len(text) < MIN_QUESTION_CHARS or text.endswith("?"):
+        return []
+
+    words = re.search(r"\b(today|yesterday|last night)\b", message, re.IGNORECASE)
+    reply = json.dumps({"journal": [{"text": text, "when": words.group(1) if words else ""}]})
+    return parse_journal(reply, True, today)
+
+
 async def _ask_extractor(question: str, previous_answer: str, existing: list[dict]) -> str:
     model = FACTS_MODEL or getattr(llm, "GROQ_MODEL", "openai/gpt-oss-120b")
     extra = {"reasoning_effort": "low"} if "gpt-oss" in model else {}
@@ -304,6 +335,11 @@ async def _similar_facts(user_id: str, dense: list[float]) -> list[dict]:
     return await asyncio.to_thread(
         facts_repo.facts_by_ids, user_id, [fact_id for fact_id, _ in ids]
     )
+
+
+async def _comparable_facts(user_id: str, question: str) -> list[dict]:
+    vectors = await asyncio.to_thread(embeddings.embed_query, question[:MAX_QUESTION_CHARS])
+    return await _similar_facts(user_id, vectors["dense"])
 
 
 async def remove_facts_of_messages(message_ids: list[str]) -> None:
@@ -344,8 +380,13 @@ async def propose_facts(
         return []
 
     try:
-        vectors = await asyncio.to_thread(embeddings.embed_query, question[:MAX_QUESTION_CHARS])
-        existing = await _similar_facts(user_id, vectors["dense"])
+        try:
+            existing = await asyncio.wait_for(
+                _comparable_facts(user_id, question), COMPARE_TIMEOUT_SECONDS
+            )
+        except Exception as error:
+            logger.warning("Existing facts not compared (%s)", type(error).__name__)
+            existing = []
 
         reply = await asyncio.wait_for(
             _ask_extractor(question, previous_answer, existing), FACTS_TIMEOUT_SECONDS
@@ -357,7 +398,8 @@ async def propose_facts(
             for change in parse_changes(reply, existing, explicit)
             if change["op"] != "confirm"
         ]
-        entries = parse_journal(reply, explicit, journal_dates.local_today(time_zone))
+        today = journal_dates.local_today(time_zone)
+        entries = parse_journal(reply, explicit, today) or requested_entry(question, today)
 
         # Counts, never the text
         logger.info("Facts proposed: %d, journal entries: %d", len(proposals), len(entries))
@@ -365,7 +407,7 @@ async def propose_facts(
 
     except Exception as error:
         logger.warning("Fact extraction failed (%s)", type(error).__name__)
-        return []
+        return requested_entry(question, journal_dates.local_today(time_zone))
 
 
 async def save_approved_facts(

@@ -21,6 +21,7 @@ The graph nodes live in the module for their part of the turn:
   online    search_web                   (when to search the web, and the search)
   answer    emit_context, save_question, generate
   approval  propose_facts, approve_facts, save_facts
+  journal   answer_journal                (questions answered from the journal)
   run       run_turn, resolve_facts      (runs the graph from turn_graph.py)
   shared    TurnState, events, errors, _logged, _writer
   jobs      background tasks, the one-turn-per-question lock

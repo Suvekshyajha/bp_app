@@ -1280,3 +1280,6 @@ citation popup:
 
 <img width="1040" height="504" alt="image" src="https://github.com/user-attachments/assets/91e319d5-7d7f-4542-a884-f3576f1e0da2" />
 
+## Journal
+
+**Asking your journal in chat.** Questions such as "What did I get done this month?" or "What is in my journal about work?" are answered only from journal entries, and the answer lists the entries and dates used. With no matching entry the app says so without asking the model. English only; with documents selected the question is treated as a document question.
