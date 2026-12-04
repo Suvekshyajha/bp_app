@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { Link } from "react-router-dom";
 import type { ChatMessage, RetrievedMessage } from "../types";
 import { Citation } from "./Citation";
 import { ContextPanel } from "./ContextPanel";
@@ -165,7 +166,7 @@ export function MessageBubble({
   canRegenerate: boolean;
   isLast?: boolean; // the newest message in the chat
   onForget?: (id: string, forgotten: boolean) => void;
-  onProposalResolved?: (id: string, remembered: string[]) => void;
+  onProposalResolved?: (id: string, remembered: string[], journaled: number) => void;
   onAuthError?: () => void;
 }) {
   const isUser = message.role === "user";
@@ -287,6 +288,12 @@ export function MessageBubble({
                 Remembered: {message.remembered.join(" · ")}
               </p>
             )}
+            {!isUser && !!message.journaled && (
+              <p className="remembered-note">
+                {message.journaled === 1 ? "Saved to your journal" : `${message.journaled} entries saved to your journal`}
+                {" · "}<Link to="/journal">Open journal</Link>
+              </p>
+            )}
             <div className="message-meta">
               <time dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>
               {isUser && message.status === "pending" && <span>Sending</span>}
@@ -352,7 +359,7 @@ export function MessageBubble({
         {!isUser && message.proposal && onProposalResolved && (
           <FactApproval
             proposal={message.proposal}
-            onResolved={(remembered) => onProposalResolved(message.id, remembered)}
+            onResolved={(remembered, journaled) => onProposalResolved(message.id, remembered, journaled)}
             onAuthError={onAuthError}
           />
         )}

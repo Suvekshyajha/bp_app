@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import type { FactProposal, Identity } from "../types";
 import {
   UnauthorizedError,
@@ -41,6 +42,16 @@ export function ChatPage({
   identity: Identity;
   onLogout: () => void;
 }) {
+  // "New chat" pressed on the Library or Journal page
+  const location = useLocation();
+  const navigate = useNavigate();
+  const askedForNew = (location.state as { newChat?: boolean } | null)?.newChat === true;
+
+  useEffect(() => {
+    // Used once: reloading the page must not start yet another chat
+    if (askedForNew) navigate(location.pathname, { replace: true, state: null });
+  }, [askedForNew, location.pathname, navigate]);
+
   const {
     conversations,
     selectedId,
@@ -55,7 +66,7 @@ export function ChatPage({
     markSynced,
     addContinuedConversation,
     deleteConversation,
-  } = useConversations(onLogout);
+  } = useConversations(onLogout, askedForNew);
 
   const selectedConversation = conversations.find(
     (conversation) => conversation.id === selectedId,
@@ -94,11 +105,12 @@ export function ChatPage({
 
   // The user decided: the card goes, and what was kept is noted on the answer
   const handleProposalResolved = useCallback(
-    (messageId: string, remembered: string[]) => {
+    (messageId: string, remembered: string[], journaled: number) => {
       updateMessage(selectedId, messageId, (message) => ({
         ...message,
         proposal: undefined,
         remembered: remembered.length > 0 ? remembered : undefined,
+        journaled: journaled > 0 ? journaled : undefined,
       }));
     },
     [selectedId, updateMessage],
@@ -310,6 +322,8 @@ export function ChatPage({
               ? { document_ids: [...documentIds] }
               : {}),
             ...webModeToSend(web),
+            // Journal entries offered from this message are dated in it
+            time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           },
           handleToken,
         );

@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import func, or_
 
+import journal_repo
 from database import SessionLocal
 from models import Fact, FactProposal, FactSource, GraphThread, Message
 
@@ -226,6 +227,9 @@ def drop_sources(db, message_ids: list[str]) -> list[str]:
     # A question that is deleted or forgotten must not be turned into facts
     # later: its waiting proposal and paused graph go too
     _drop_proposals(db, list(message_ids))
+
+    # Journal entries approved from these messages go the same way
+    journal_repo.drop_for_messages(db, list(message_ids))
 
     orphans = _orphans(db, list(message_ids))
 

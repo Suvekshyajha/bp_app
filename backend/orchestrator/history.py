@@ -5,6 +5,7 @@ The data lives in the chat service now. These endpoints check who is asking
 """
 
 import math
+from datetime import date as date_type
 import re
 
 import grpc
@@ -309,7 +310,10 @@ async def delete_all_facts(user: User = Depends(get_current_user)):
 class FactDecision(BaseModel):
     index: int = Field(ge=0, le=50)
     approve: bool
-    text: str | None = Field(default=None, max_length=MAX_FACT_CHARS)
+    # A fact is at most MAX_FACT_CHARS; a journal entry longer (checked per kind)
+    text: str | None = Field(default=None, max_length=2000)
+    title: str | None = Field(default=None, max_length=200)
+    date: date_type | None = None  # journal entries only
 
 
 class ResolveRequest(BaseModel):
@@ -329,8 +333,9 @@ async def resolve_fact_proposal(
         raise HTTPException(status_code=404, detail="Proposal not found.")
 
     try:
-        remembered = await chat_client.resolve_fact_proposal(
-            user.id, thread_id, [d.model_dump() for d in data.decisions]
+        result = await chat_client.resolve_fact_proposal(
+            user.id, thread_id,
+            [{**d.model_dump(), "date": d.date.isoformat() if d.date else None} for d in data.decisions],
         )
     except ChatServiceError as error:
         if error.code == grpc.StatusCode.NOT_FOUND:
@@ -338,4 +343,4 @@ async def resolve_fact_proposal(
 
         raise _fact_error(error)
 
-    return {"remembered": remembered}
+    return result

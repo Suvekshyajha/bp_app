@@ -8,6 +8,8 @@ import type {
   ServerConversation,
   ServerDocument,
   ServerMessage,
+  JournalEntry,
+  JournalList,
 } from "./types";
 
 export interface HealthResponse {
@@ -295,14 +297,14 @@ export async function getFacts(): Promise<{ items: Fact[]; proposals: FactPropos
 // Returns the facts that were saved.
 export async function resolveFactProposal(
   threadId: string,
-  decisions: { index: number; approve: boolean; text?: string }[],
-): Promise<string[]> {
-  const body = await sendJson<{ remembered: string[] }>(
+  decisions: { index: number; approve: boolean; text?: string; title?: string; date?: string }[],
+): Promise<{ remembered: string[]; journaled: number }> {
+  const body = await sendJson<{ remembered: string[]; journaled?: number }>(
     "POST",
     "/api/facts/proposals/" + encodeURIComponent(threadId),
     { decisions },
   );
-  return body?.remembered ?? [];
+  return { remembered: body?.remembered ?? [], journaled: body?.journaled ?? 0 };
 }
 
 export async function createFact(content: string): Promise<Fact> {
@@ -319,4 +321,64 @@ export async function deleteFact(id: string): Promise<void> {
 
 export async function deleteAllFacts(): Promise<void> {
   await sendJson("DELETE", "/api/facts");
+}
+
+// ---------- Journal ----------
+
+interface ServerEntry {
+  id: string;
+  title: string;
+  content: string;
+  entry_date: string;
+}
+
+function toEntry(item: ServerEntry): JournalEntry {
+  return { id: item.id, title: item.title, content: item.content, entryDate: item.entry_date };
+}
+
+const journalPath = (id: string) => "/api/journal/" + encodeURIComponent(id);
+
+export async function getJournal(
+  options: { query?: string; mode?: "keyword" | "topic"; from?: string; to?: string; limit?: number },
+): Promise<JournalList> {
+  const params = new URLSearchParams();
+  if (options.query) params.set("q", options.query);
+  if (options.from) params.set("from", options.from);
+  if (options.to) params.set("to", options.to);
+  if (options.limit) params.set("limit", String(options.limit));
+  if (options.mode === "topic") params.set("mode", "topic");
+
+  const body = await getJson<{
+    items: { id: string; title: string; entry_date: string; preview: string; content?: string }[];
+    total: number;
+    matched: number;
+  }>("/api/journal?" + params.toString());
+
+  return {
+    total: body.total,
+    matched: body.matched,
+    items: body.items.map((item) => ({
+      id: item.id, title: item.title, entryDate: item.entry_date, preview: item.preview,
+      content: item.content,
+    })),
+  };
+}
+
+export async function getJournalEntry(id: string): Promise<JournalEntry> {
+  return toEntry(await getJson<ServerEntry>(journalPath(id)));
+}
+
+// Creates the entry, or changes it if it exists: saving twice never adds two
+export async function saveJournalEntry(
+  id: string,
+  entry: { title: string; content: string; entryDate: string },
+): Promise<JournalEntry> {
+  const saved = await sendJson<ServerEntry>("PUT", journalPath(id), {
+    title: entry.title, content: entry.content, entry_date: entry.entryDate,
+  });
+  return toEntry(saved as ServerEntry);
+}
+
+export async function deleteJournalEntry(id: string): Promise<void> {
+  await sendJson("DELETE", journalPath(id));
 }

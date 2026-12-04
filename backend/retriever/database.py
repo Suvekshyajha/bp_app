@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from sqlalchemy import inspect
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-from common.database import make_engine
+from common.database import create_schema, make_engine
 
 
 load_dotenv()
@@ -46,6 +46,10 @@ NEW_COLUMNS = [
     ("conversations", "continued_to", "VARCHAR"),
     ("conversations", "carried_summary", "TEXT"),
     ("conversations", "carried_version", "INTEGER"),
+    ("journal_entries", "message_id", "VARCHAR"),
+    ("journal_entries", "conversation_id", "VARCHAR"),
+    ("journal_entries", "user_edited", "BOOLEAN"),
+    ("journal_entries", "vector", "TEXT"),
 ]
 
 
@@ -63,3 +67,16 @@ def migrate_schema() -> None:
                 connection.exec_driver_sql(
                     f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}"
                 )
+
+
+def prepare_schema() -> None:
+    """Bring the database up to date at start.
+
+    Columns first: create_schema also builds the indexes, and an index on a
+    new column cannot be built on an old table that does not have it yet.
+    On an empty database migrate_schema does nothing.
+    """
+
+    migrate_schema()
+    create_schema(engine, Base.metadata)
+

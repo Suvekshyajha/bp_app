@@ -30,6 +30,11 @@ service HistoryService {
     rpc DeleteFacts (DeleteFactsRequest) returns (DeleteFactsResponse);
     // Approve, edit or reject the facts proposed from one question
     rpc ResolveFactProposal (ResolveFactProposalRequest) returns (ResolveFactProposalResponse);
+    // The user's journal: entries they write themselves
+    rpc ListJournal (ListJournalRequest) returns (ListJournalResponse);
+    rpc GetJournal (JournalEntryRequest) returns (JournalEntry);
+    rpc SaveJournal (JournalEntry) returns (JournalEntry);
+    rpc DeleteJournal (JournalEntryRequest) returns (DeleteJournalResponse);
 }
 
 enum Role {
@@ -59,6 +64,10 @@ message ChatRequest {
 
     // Web search for this question: "" or "off", "auto", "always"
     string web_mode = 7;
+
+    // The browser's time zone name (for example "Asia/Kathmandu"): journal
+    // entries offered from this message are dated in it. Empty = UTC.
+    string time_zone = 8;
 }
 
 message ChatEvent {
@@ -117,6 +126,10 @@ message ProposedFact {
     string op = 2;              // "add", "update" or "replace"
     string text = 3;            // the proposed fact
     string previous = 4;        // update/replace: the fact it would change
+    string kind = 5;            // "fact" (empty = fact) or "journal"
+    string title = 6;           // journal only
+    string date = 7;            // journal only: YYYY-MM-DD, worked out by code
+    bool date_unsure = 8;       // journal only: the message gave no clear day
 }
 
 message FactProposal {
@@ -265,6 +278,8 @@ message FactDecision {
     int32 index = 1;
     bool approve = 2;
     string text = 3;            // the user's wording (empty = as proposed)
+    string title = 4;           // journal only (empty = as proposed)
+    string date = 5;            // journal only: YYYY-MM-DD (empty = as proposed)
 }
 
 message ResolveFactProposalRequest {
@@ -275,6 +290,7 @@ message ResolveFactProposalRequest {
 
 message ResolveFactProposalResponse {
     repeated string remembered = 1;        // the facts that were saved
+    int32 journaled = 2;                   // journal entries that were saved
 }
 
 message CreateFactRequest {
@@ -301,3 +317,36 @@ message DeleteFactsRequest {
 message DeleteFactsResponse {
     repeated string fact_ids = 1;
 }
+
+// ---------- Journal ----------
+
+message JournalEntry {
+    string user_id = 1;      // set in requests only
+    string id = 2;
+    string title = 3;
+    string content = 4;      // empty in lists
+    string entry_date = 5;   // YYYY-MM-DD
+    string preview = 6;      // set in lists only
+}
+
+message ListJournalRequest {
+    string user_id = 1;
+    string query = 2;
+    string date_from = 3;    // YYYY-MM-DD, empty = no limit
+    string date_to = 4;
+    int32 limit = 5;
+    bool topic = 6;          // true = find the query by meaning, not by its words
+}
+
+message ListJournalResponse {
+    repeated JournalEntry entries = 1;
+    int32 total = 2;         // all of the user's entries
+    int32 matched = 3;       // how many fit the search and dates
+}
+
+message JournalEntryRequest {
+    string user_id = 1;
+    string id = 2;
+}
+
+message DeleteJournalResponse {}

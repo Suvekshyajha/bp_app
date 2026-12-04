@@ -31,7 +31,7 @@ def proposed(session_factory, monkeypatch):
     async def nothing(*args, **kwargs):
         return []
 
-    async def propose(user_id, question, previous_answer="", care_level="normal"):
+    async def propose(user_id, question, previous_answer="", care_level="normal", **_):
         return [dict(p) for p in proposals]
 
     monkeypatch.setattr(turn.answer, "stream_response", stream)

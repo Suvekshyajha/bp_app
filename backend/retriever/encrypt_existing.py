@@ -17,7 +17,7 @@ import sqlite3
 import sys
 
 from crypto import check_configured, encrypt, is_encrypted, rekey
-from database import DATABASE_PATH, Base, engine, migrate_schema
+from database import DATABASE_PATH, engine, prepare_schema
 import models  # noqa: F401  (registers the tables)
 
 # (table, column) pairs that hold chat text
@@ -107,8 +107,7 @@ if __name__ == "__main__":
     check_configured()
 
     # Old databases may lack the messages.context column
-    Base.metadata.create_all(bind=engine)
-    migrate_schema()
+    prepare_schema()
 
     rotate = "--rekey" in sys.argv
 

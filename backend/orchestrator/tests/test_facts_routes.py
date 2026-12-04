@@ -21,7 +21,7 @@ def calls(monkeypatch):
         seen.append(("resolve", user_id, thread_id, decisions))
         if thread_id != FACT_ID:
             raise ChatServiceError(grpc.StatusCode.NOT_FOUND, "x")
-        return ["Likes tea"]
+        return {"remembered": ["Likes tea"], "journaled": 0}
 
     async def create_fact(user_id, content):
         seen.append(("create", user_id, content))
@@ -81,10 +81,24 @@ def test_resolve_passes_the_decisions_on(logged_in, user, calls):
 
     response = logged_in.post(f"/api/facts/proposals/{FACT_ID}", json=body)
 
-    assert response.json() == {"remembered": ["Likes tea"]}
+    assert response.json() == {"remembered": ["Likes tea"], "journaled": 0}
     assert calls[-1] == (
-        "resolve", user.id, FACT_ID, [{"index": 0, "approve": True, "text": "Likes green tea"}]
+        "resolve", user.id, FACT_ID,
+        [{"index": 0, "approve": True, "text": "Likes green tea", "title": None, "date": None}],
     )
+
+
+def test_resolve_passes_a_journal_title_and_date_on(logged_in, user, calls):
+    body = {"decisions": [{"index": 1, "approve": True, "title": "Big day", "date": "2026-12-03"}]}
+
+    assert logged_in.post(f"/api/facts/proposals/{FACT_ID}", json=body).status_code == 200
+    assert calls[-1][3] == [{"index": 1, "approve": True, "text": None, "title": "Big day", "date": "2026-12-03"}]
+
+
+def test_resolve_refuses_a_date_that_is_not_a_date(logged_in, calls):
+    body = {"decisions": [{"index": 0, "approve": True, "date": "yesterday"}]}
+
+    assert logged_in.post(f"/api/facts/proposals/{FACT_ID}", json=body).status_code == 422
 
 
 def test_resolve_unknown_or_bad_id_is_404(logged_in, calls):

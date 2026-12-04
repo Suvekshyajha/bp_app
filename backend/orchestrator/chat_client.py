@@ -183,6 +183,7 @@ async def chat(
     regenerate: bool = False,
     document_ids=(),
     web_mode: str = "",
+    time_zone: str = "",
 ) -> AsyncIterator[tuple[str, object]]:
     """Ask one question and yield what comes back, as (kind, value) pairs:
 
@@ -212,6 +213,7 @@ async def chat(
             regenerate=regenerate,
             document_ids=list(document_ids),
             web_mode=web_mode,
+            time_zone=time_zone,
         ),
         timeout=CHAT_TIMEOUT_SECONDS,
         metadata=_metadata(),
@@ -464,6 +466,15 @@ async def _history_call(method: str, request):
         raise ChatServiceError(error.code(), error.details() or "") from error
 
 
+def _proposed_item(f) -> dict:
+    item = {"index": f.index, "kind": f.kind or "fact", "op": f.op, "text": f.text, "previous": f.previous}
+
+    if item["kind"] == "journal":
+        item.update(title=f.title, date=f.date, date_unsure=f.date_unsure)
+
+    return item
+
+
 def _proposal(item) -> dict:
     """Facts proposed from one question, waiting for the user's approval."""
 
@@ -474,7 +485,7 @@ def _proposal(item) -> dict:
         "assistant_message_id": item.assistant_message_id,
         "created_at": _iso(item.created_at),
         "items": [
-            {"index": f.index, "op": f.op, "text": f.text, "previous": f.previous}
+            _proposed_item(f)
             for f in item.items
         ],
     }
@@ -490,9 +501,9 @@ async def list_facts(user_id: str) -> dict:
     }
 
 
-async def resolve_fact_proposal(user_id: str, thread_id: str, decisions: list[dict]) -> list[str]:
-    """Approve (optionally reworded) or reject each proposed fact. Returns
-    the facts that were saved."""
+async def resolve_fact_proposal(user_id: str, thread_id: str, decisions: list[dict]) -> dict:
+    """Approve (optionally reworded) or reject each proposed fact or journal
+    entry. Returns {"remembered": saved facts, "journaled": entries saved}."""
 
     response = await _history_call(
         "ResolveFactProposal",
@@ -501,13 +512,14 @@ async def resolve_fact_proposal(user_id: str, thread_id: str, decisions: list[di
             thread_id=thread_id,
             decisions=[
                 chat_pb2.FactDecision(
-                    index=d["index"], approve=d["approve"], text=d.get("text") or ""
+                    index=d["index"], approve=d["approve"], text=d.get("text") or "",
+                    title=d.get("title") or "", date=d.get("date") or "",
                 )
                 for d in decisions
             ],
         ),
     )
-    return list(response.remembered)
+    return {"remembered": list(response.remembered), "journaled": response.journaled}
 
 
 async def create_fact(user_id: str, content: str) -> dict:
@@ -556,3 +568,52 @@ async def close() -> None:
         await _channel.close()
 
     _channel = _chat_stub = _history_stub = None
+
+
+# ---------- Journal ----------
+
+JOURNAL_FULL_TEXT_LIMIT = 20
+
+def _journal_entry(item) -> dict:
+    return {
+        "id": item.id,
+        "title": item.title,
+        "content": item.content,
+        "entry_date": item.entry_date,
+    }
+
+
+async def list_journal(
+    user_id: str, query: str, date_from: str, date_to: str, limit: int, topic: bool = False
+) -> dict:
+    response = await _history_call("ListJournal", chat_pb2.ListJournalRequest(
+        user_id=user_id, query=query, date_from=date_from, date_to=date_to, limit=limit, topic=topic,
+    ))
+    return {
+        "items": [
+            {
+                "id": e.id, "title": e.title, "entry_date": e.entry_date, "preview": e.preview,
+                # Short lists carry the full text (the same limit as the chat service)
+                **({"content": e.content} if limit <= JOURNAL_FULL_TEXT_LIMIT else {}),
+            }
+            for e in response.entries
+        ],
+        "total": response.total,
+        "matched": response.matched,
+    }
+
+
+async def get_journal(user_id: str, entry_id: str) -> dict:
+    request = chat_pb2.JournalEntryRequest(user_id=user_id, id=entry_id)
+    return _journal_entry(await _history_call("GetJournal", request))
+
+
+async def save_journal(user_id: str, entry_id: str, title: str, content: str, entry_date: str) -> dict:
+    request = chat_pb2.JournalEntry(
+        user_id=user_id, id=entry_id, title=title, content=content, entry_date=entry_date,
+    )
+    return _journal_entry(await _history_call("SaveJournal", request))
+
+
+async def delete_journal(user_id: str, entry_id: str) -> None:
+    await _history_call("DeleteJournal", chat_pb2.JournalEntryRequest(user_id=user_id, id=entry_id))

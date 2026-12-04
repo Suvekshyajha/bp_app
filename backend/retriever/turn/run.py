@@ -13,6 +13,12 @@ from turn.jobs import _claim, _release
 from turn.shared import ProposalNotFound
 
 async def resolve_facts(user_id: str, thread_id: str, decisions: list[dict]) -> list[str]:
+    """resolve_proposal, giving only the texts of the saved facts."""
+
+    return (await resolve_proposal(user_id, thread_id, decisions))["remembered"]
+
+
+async def resolve_proposal(user_id: str, thread_id: str, decisions: list[dict]) -> dict:
     """Resume a turn paused at approve_facts with the user's decision.
     Returns the texts of the facts that were saved.
 
@@ -47,7 +53,10 @@ async def resolve_facts(user_id: str, thread_id: str, decisions: list[dict]) -> 
 
     await asyncio.to_thread(saver.forget, thread_id)
 
-    return list((result or {}).get("remembered") or [])
+    return {
+        "remembered": list((result or {}).get("remembered") or []),
+        "journaled": int((result or {}).get("journaled") or 0),
+    }
 
 
 # The modules that hold graph nodes (functions named node_*)
@@ -85,6 +94,7 @@ async def run_turn(
     regenerate: bool = False,
     document_ids=(),
     web_mode: str = "",
+    time_zone: str = "",
 ):
     """Yield Context, then Token (many), then Done. Raise on failure.
 
@@ -146,6 +156,7 @@ async def run_turn(
             "regenerate": regenerate,
             "document_ids": document_ids,
             "web_mode": web_mode,
+            "time_zone": time_zone,
             "thread_id": thread_id,
         }
 

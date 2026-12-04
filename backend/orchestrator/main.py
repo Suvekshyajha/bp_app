@@ -13,6 +13,7 @@ import models  # noqa: F401  (registers the tables)
 import chat_client
 import documents
 import ingest_client
+import journal
 import routes
 import security_headers
 import websocket
@@ -160,6 +161,9 @@ app.include_router(history_router, prefix="/api")
 
 # Documents: /api/documents ...
 app.include_router(documents.router, prefix="/api")
+
+# Journal: /api/journal ...
+app.include_router(journal.router, prefix="/api")
 
 # WebSocket: /ws/chat
 app.include_router(websocket.router)

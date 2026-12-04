@@ -4,7 +4,7 @@ import logging
 import os
 import uuid
 from contextlib import aclosing
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import grpc
 import groq
@@ -15,12 +15,13 @@ import chat_pb2_grpc
 
 import facts
 import facts_repo
+import journal_repo
+import journal_search
 import repository
 import rerank
 import summary
 from crypto import check_configured
-from database import Base, engine, migrate_schema
-from common.database import create_schema
+from database import prepare_schema
 from embeddings import warm_up
 from facts_store import create_facts_collection, delete_fact_points
 import doc_summary
@@ -41,7 +42,7 @@ from turn import (
     Token,
     TurnInProgress,
     answer_id_for,
-    resolve_facts,
+    resolve_proposal,
     run_turn,
     search_memories,
     set_message_forgotten,
@@ -369,6 +370,9 @@ class ChatServicer(chat_pb2_grpc.ChatServiceServicer):
 
         if request.web_mode in ("auto", "always"):
             extra["web_mode"] = request.web_mode
+
+        if request.time_zone:
+            extra["time_zone"] = request.time_zone[:64]
 
         try:
             async with aclosing(
@@ -755,20 +759,94 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
                 grpc.StatusCode.INVALID_ARGUMENT, "user_id and thread_id are required"
             )
 
+        # Lengths are checked per kind when saving (facts and entries differ)
         decisions = [
-            {"index": d.index, "approve": d.approve, "text": _fact_text(d.text)}
+            {
+                "index": d.index,
+                "approve": d.approve,
+                "text": strip_hidden_characters(d.text or "")[: journal_repo.MAX_CHAT_ENTRY_CHARS + 1],
+                "title": strip_hidden_characters(d.title or "")[: journal_repo.MAX_TITLE_CHARS],
+                "date": d.date[:10],
+            }
             for d in request.decisions[:20]
         ]
 
         try:
-            remembered = await resolve_facts(request.user_id, request.thread_id, decisions)
+            result = await resolve_proposal(request.user_id, request.thread_id, decisions)
         except ProposalNotFound:
             await context.abort(grpc.StatusCode.NOT_FOUND, "Proposal not found.")
         except Exception:
             logger.exception("Could not save the approved facts")
             await context.abort(grpc.StatusCode.UNAVAILABLE, "Could not save the facts.")
 
-        return chat_pb2.ResolveFactProposalResponse(remembered=remembered)
+        return chat_pb2.ResolveFactProposalResponse(
+            remembered=result["remembered"], journaled=result["journaled"]
+        )
+
+    async def ListJournal(self, request, context):
+        try:
+            date_from = date.fromisoformat(request.date_from) if request.date_from else None
+            date_to = date.fromisoformat(request.date_to) if request.date_to else None
+        except ValueError:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid date.")
+
+        if not request.user_id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required")
+
+        limit = max(1, min(request.limit or 5, journal_repo.MAX_ENTRIES_PER_USER))
+
+        if request.topic:
+            try:
+                found = await journal_search.search(
+                    request.user_id, request.query, date_from, date_to, limit
+                )
+            except journal_search.SearchUnavailable:
+                await context.abort(grpc.StatusCode.UNAVAILABLE, "Topic search is unavailable.")
+        else:
+            found = await asyncio.to_thread(
+                journal_repo.list_entries, request.user_id, request.query, date_from, date_to, limit
+            )
+        return chat_pb2.ListJournalResponse(
+            entries=[to_journal_entry(item) for item in found["items"]],
+            total=found["total"],
+            matched=found["matched"],
+        )
+
+    async def GetJournal(self, request, context):
+        try:
+            item = await asyncio.to_thread(journal_repo.get_entry, request.user_id, request.id)
+        except journal_repo.EntryNotFound:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Entry not found.")
+
+        return to_journal_entry(item)
+
+    async def SaveJournal(self, request, context):
+        if not request.user_id or not request.id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id and id are required")
+
+        try:
+            item = await asyncio.to_thread(
+                journal_repo.save_entry, request.user_id, request.id, request.title,
+                request.content, date.fromisoformat(request.entry_date),
+            )
+        except journal_repo.EntryNotFound:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Entry not found.")
+        except journal_repo.TooManyEntries:
+            await context.abort(
+                grpc.StatusCode.RESOURCE_EXHAUSTED,
+                f"You can keep at most {journal_repo.MAX_ENTRIES_PER_USER} journal entries.",
+            )
+        except ValueError:  # also InvalidEntry
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The entry or its date is not valid.")
+
+        journal_search.index_later(request.user_id)
+        return to_journal_entry(item)
+
+    async def DeleteJournal(self, request, context):
+        if not await asyncio.to_thread(journal_repo.delete_entry, request.user_id, request.id):
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Entry not found.")
+
+        return chat_pb2.DeleteJournalResponse()
 
     async def CreateFact(self, request, context):
         content = _fact_text(request.content)
@@ -848,10 +926,24 @@ def to_proposal(item: dict):
                 op=str(entry.get("op", "")),
                 text=str(entry.get("text", "")),
                 previous=str(entry.get("previous", "")),
+                kind=str(entry.get("kind") or "fact"),
+                title=str(entry.get("title", "")),
+                date=str(entry.get("date", "")),
+                date_unsure=bool(entry.get("date_unsure")),
             )
             for entry in item["items"]
         ],
         created_at=to_timestamp(item["created_at"]),
+    )
+
+
+def to_journal_entry(item: dict):
+    return chat_pb2.JournalEntry(
+        id=item["id"],
+        title=item["title"],
+        content=item.get("content", ""),
+        preview=item.get("preview", ""),
+        entry_date=item["entry_date"].isoformat(),
     )
 
 
@@ -878,8 +970,7 @@ async def serve():
 
     # Create the database tables and the Qdrant collection if they are missing,
     # and add columns that older databases do not have yet
-    create_schema(engine, Base.metadata)
-    migrate_schema()
+    prepare_schema()
     await asyncio.to_thread(create_collection)
     await asyncio.to_thread(create_facts_collection)
 

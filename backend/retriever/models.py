@@ -1,6 +1,15 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Date,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import relationship
 
 from common.database import UTCDateTime
@@ -180,3 +189,24 @@ class GraphThread(Base):
     thread_id = Column(String, primary_key=True)
     data = Column(EncryptedText, nullable=False)
     created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class JournalEntry(Base):
+    """An entry the user wrote in their journal (see journal_repo.py)."""
+
+    __tablename__ = "journal_entries"
+
+    id = Column(String, primary_key=True)  # chosen by the browser (a UUID)
+    user_id = Column(String, nullable=False)
+    entry_date = Column(Date, nullable=False)  # a calendar day, never shifted
+    title = Column(EncryptedText, nullable=False, default="")
+    content = Column(EncryptedText, nullable=False, default="")
+    # Offered in a chat and approved there (empty = written on the page)
+    message_id = Column(String, nullable=True, index=True)
+    conversation_id = Column(String, nullable=True)
+    user_edited = Column(Boolean, nullable=True, default=False)
+    vector = Column(EncryptedText, nullable=True)  # for topic search (journal_search)
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (Index("ix_journal_user_date", "user_id", "entry_date"),)

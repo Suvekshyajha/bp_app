@@ -38,6 +38,7 @@ export interface ChatMessage {
   error?: string;
   forgotten?: boolean; // the AI no longer uses it; still shown here
   remembered?: string[]; // facts about the user saved after approval
+  journaled?: number; // journal entries saved after approval
   attachments?: Attachment[]; // documents sent with a question
   proposal?: FactProposal; // answers only: facts waiting for the user's approval
 }
@@ -48,6 +49,10 @@ export interface ProposedFact {
   op: "add" | "update" | "replace" | string;
   text: string;
   previous: string; // update/replace: the fact it would change
+  kind?: "fact" | "journal" | string; // missing = fact
+  title?: string; // journal only
+  date?: string; // journal only: YYYY-MM-DD, worked out by the server
+  date_unsure?: boolean; // journal only: the message gave no clear day
 }
 
 // The facts proposed from one question; thread_id resumes the paused turn
@@ -115,6 +120,7 @@ export interface ChatRequest {
   regenerate?: boolean; // true = a new answer to the same question
   document_ids?: string[]; // uploaded documents to search (max 5)
   web_mode?: WebMode; // left out = no web search
+  time_zone?: string; // the browser's zone name: dates journal entries offered from it
 }
 
 export interface ChatResponse {
@@ -191,4 +197,25 @@ export interface Memory {
   answer: string; // empty = never answered
   created_at: string;
   forgotten: boolean;
+}
+
+export interface JournalEntry {
+  id: string;
+  title: string;
+  content: string;
+  entryDate: string; // YYYY-MM-DD, the user's calendar day
+}
+
+export interface JournalSummary {
+  id: string;
+  title: string;
+  entryDate: string;
+  preview: string;
+  content?: string; // short lists carry the full text
+}
+
+export interface JournalList {
+  items: JournalSummary[];
+  total: number; // all of the user's entries
+  matched: number; // how many fit the search and dates
 }

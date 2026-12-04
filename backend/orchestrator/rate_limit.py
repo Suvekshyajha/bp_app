@@ -268,3 +268,8 @@ api_ip_limiter = SlidingWindowRateLimiter(
 
 # Never limited: health checks (Render's own probe) and CORS preflights
 API_LIMIT_EXEMPT_PATHS = {"/api/health"}
+
+# Journal reads and writes, per user. A search decrypts the user's entries.
+journal_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("JOURNAL_RATE_LIMIT", "120")), window_seconds=60
+)

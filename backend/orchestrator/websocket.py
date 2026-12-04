@@ -68,6 +68,14 @@ class ChatTurn:
 _connections: dict[str, list[dict[str, ChatTurn]]] = {}
 
 
+# An IANA zone name such as "Asia/Kathmandu"; anything else is ignored (UTC)
+TIME_ZONE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_+\-]*(?:/[A-Za-z0-9_+\-]+){0,2}$")
+
+
+def _time_zone(value) -> str:
+    return value if isinstance(value, str) and len(value) <= 64 and TIME_ZONE_PATTERN.match(value) else ""
+
+
 def _answers_in_progress(user_id: str) -> int:
     return sum(
         1
@@ -163,6 +171,7 @@ async def answer_question(
     regenerate: bool = False,
     document_ids: list[str] = (),
     web_mode: str = "",
+    time_zone: str = "",
 ) -> None:
     """Ask the chat service and pass what it says on to the browser.
 
@@ -195,6 +204,10 @@ async def answer_question(
     # Only passed when the user switched web search on
     if web_mode:
         extra["web_mode"] = web_mode
+
+    # Dates journal entries offered from this question
+    if time_zone:
+        extra["time_zone"] = time_zone
 
     events = chat_client.chat(user_id, conversation_id, query, **extra)
 
@@ -554,6 +567,7 @@ async def chat(websocket: WebSocket):
                     regenerate,
                     document_ids,
                     "" if web_mode == "off" else web_mode,
+                    _time_zone(data.get("time_zone")),
                 )
             )
 

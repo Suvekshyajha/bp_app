@@ -33,7 +33,7 @@ instead of silently doing nothing.
 
 from turn.memory import search_memories, set_message_forgotten
 from turn.replay import answer_id_for
-from turn.run import resolve_facts, run_turn
+from turn.run import resolve_facts, resolve_proposal, run_turn
 from turn.shared import (
     DOC_FIELDS,
     WEB_FIELDS,
@@ -51,6 +51,6 @@ from turn.shared import (
 __all__ = [
     "DOC_FIELDS", "Context", "DocumentNotFound", "DocumentNotReady", "Done",
     "FactsProposed", "MessageNotFound", "ProposalNotFound", "Token",
-    "TurnInProgress", "WEB_FIELDS", "answer_id_for", "resolve_facts", "run_turn",
+    "TurnInProgress", "WEB_FIELDS", "answer_id_for", "resolve_facts", "resolve_proposal", "run_turn",
     "search_memories", "set_message_forgotten",
 ]

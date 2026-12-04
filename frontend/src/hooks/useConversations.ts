@@ -54,7 +54,9 @@ function withoutBlanks(list: Conversation[], openId: string): Conversation[] {
   return kept.length === list.length ? list : kept;
 }
 
-export function useConversations(onAuthError?: () => void) {
+// startFresh: stay on the new blank chat instead of reopening the last one
+export function useConversations(onAuthError?: () => void, startFresh = false) {
+  const [fresh] = useState(startFresh);
   // Start on a blank local chat. The server list is merged in when it arrives.
   const [initial] = useState(() => newRecord(crypto.randomUUID()));
   const [conversations, setConversations] = useState<Conversation[]>([initial]);
@@ -95,7 +97,7 @@ export function useConversations(onAuthError?: () => void) {
         // Reopen the chat that was open last time (only if still on the blank
         // one). The blank start-up chat then leaves the list.
         const saved = safeGetJson<string>(selectedKey());
-        if (saved && server.some((c) => c.id === saved) && selectedRef.current === initial.id) {
+        if (!fresh && saved && server.some((c) => c.id === saved) && selectedRef.current === initial.id) {
           setSelectedId(saved);
           setConversations((current) => withoutBlanks(current, saved));
         }
@@ -106,7 +108,7 @@ export function useConversations(onAuthError?: () => void) {
         if (error instanceof UnauthorizedError) onAuthErrorRef.current?.();
         setStatus("error");
       });
-  }, [hidden, initial.id]);
+  }, [fresh, hidden, initial.id]);
 
   useEffect(() => {
     loadFirstPage();

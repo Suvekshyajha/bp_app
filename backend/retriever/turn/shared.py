@@ -107,6 +107,7 @@ class TurnState(TypedDict, total=False):
     regenerate: bool
     document_ids: list[str]
     web_mode: str  # "" (off), "auto" or "always"
+    time_zone: str  # the browser's zone name, for journal dates ("" = UTC)
     # working data
     saved: dict | None  # what repository.get_turn_state found (for the replay check)
     history: list[dict]
@@ -129,6 +130,7 @@ class TurnState(TypedDict, total=False):
     fact_changes: list[dict]  # facts proposed from the question, not saved yet
     fact_decisions: list[dict]  # the user's answer to the proposal
     remembered: list[str]  # the facts saved after approval
+    journaled: int  # journal entries saved after approval
     injection_found: bool  # set by check_input
     care_level: str  # set by assess_care, one of CARE_LEVELS
     # outputs

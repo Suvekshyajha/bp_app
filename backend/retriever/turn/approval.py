@@ -1,9 +1,12 @@
 """Facts about the user, saved only after the user approves them."""
 
 import asyncio
+import uuid
+from datetime import date, datetime, timedelta, timezone
 
 import facts
 import facts_repo
+import journal_repo
 from turn import shared
 from turn.shared import FactsProposed, TurnState, _logged
 
@@ -47,25 +50,21 @@ async def node_propose_facts(state: TurnState) -> dict:
         history[-1]["content"] if history and history[-1]["role"] == "assistant" else ""
     )
 
+    # Passed only when known: test fakes take the four arguments
+    zone = {"time_zone": state["time_zone"]} if state.get("time_zone") else {}
+
     changes = await facts.propose_facts(
         state["user_id"],
         state["query"],
         previous_answer,
         state.get("care_level") or "normal",
+        **zone,
     )
 
     if not changes:
         return {"fact_changes": []}
 
-    items = [
-        {
-            "index": index,
-            "op": change["op"],
-            "text": change.get("text", ""),
-            "previous": change.get("previous", ""),
-        }
-        for index, change in enumerate(changes)
-    ]
+    items = [_card_item(index, change) for index, change in enumerate(changes)]
 
     await asyncio.to_thread(
         facts_repo.save_proposal,
@@ -88,6 +87,56 @@ async def node_propose_facts(state: TurnState) -> dict:
     return {**_CLEARED_BEFORE_PAUSE, "fact_changes": changes}
 
 
+def _card_item(index: int, change: dict) -> dict:
+    """What the approval card shows for one proposed fact or entry."""
+
+    item = {
+        "index": index,
+        "kind": change.get("kind") or "fact",  # proposals saved before journals had none
+        "op": change["op"],
+        "text": change.get("text", ""),
+        "previous": change.get("previous", ""),
+    }
+
+    if item["kind"] == "journal":
+        item.update(title=change.get("title", ""), date=change.get("date", ""),
+                    date_unsure=bool(change.get("date_unsure")))
+
+    return item
+
+
+def _edited_day(value, proposed: str) -> date:
+    """The day the user picked, if it is a real day and not in the future;
+    otherwise the proposed one."""
+
+    try:
+        day = date.fromisoformat(str(value or ""))
+    except ValueError:
+        return date.fromisoformat(proposed)
+
+    latest = datetime.now(timezone.utc).date() + timedelta(days=1)  # east of UTC
+
+    return day if journal_repo.EARLIEST_DATE <= day <= latest else date.fromisoformat(proposed)
+
+
+async def _save_journal(state: TurnState, approved: list[dict]) -> int:
+    """Save the approved journal entries. Returns how many were saved."""
+
+    saved = 0
+
+    for entry in approved:
+        # One id per message and item: approving again cannot add a second
+        entry_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"journal:{state['user_message_id']}:{entry['index']}"))
+
+        if await asyncio.to_thread(
+            journal_repo.save_from_chat, state["user_id"], entry_id, entry["title"],
+            entry["text"], entry["day"], state["user_message_id"], state["conversation_id"],
+        ):
+            saved += 1
+
+    return saved
+
+
 def route_after_propose(state: TurnState) -> str:
     return "approve" if state.get("fact_changes") else "end"
 
@@ -106,10 +155,12 @@ async def node_approve_facts(state: TurnState) -> dict:
 
 @_logged("save_facts")
 async def node_save_facts(state: TurnState) -> dict:
-    """Save only what the user approved, with their wording."""
+    """Save only what the user approved, with their wording: facts to the
+    facts list, journal entries to the journal. Never one as the other."""
 
     changes = state.get("fact_changes") or []
-    approved = []
+    approved_facts = []
+    approved_entries = []
 
     for decision in state.get("fact_decisions") or []:
         index = decision.get("index")
@@ -123,16 +174,29 @@ async def node_save_facts(state: TurnState) -> dict:
         change = dict(changes[index])
         text = " ".join(str(decision.get("text") or "").split())
 
+        if (change.get("kind") or "fact") == "journal":
+            title = " ".join(str(decision.get("title") or "").split())
+            approved_entries.append({
+                "index": index,
+                "title": title[: journal_repo.MAX_TITLE_CHARS] or change.get("title", ""),
+                "text": text if 0 < len(text) <= journal_repo.MAX_CHAT_ENTRY_CHARS else change["text"],
+                "day": _edited_day(decision.get("date"), change["date"]),
+            })
+            continue
+
+        change.pop("kind", None)
+
         if text and change["op"] != "confirm":
             change["text"] = text[: facts_repo.MAX_FACT_CHARS]
 
-        approved.append(change)
+        approved_facts.append(change)
 
     remembered = await facts.save_approved_facts(
         state["user_id"],
         state["conversation_id"],
         state["user_message_id"],
-        approved,
+        approved_facts,
     )
+    journaled = await _save_journal(state, approved_entries) if approved_entries else 0
 
-    return {"remembered": remembered, "fact_changes": [], "fact_decisions": []}
+    return {"remembered": remembered, "journaled": journaled, "fact_changes": [], "fact_decisions": []}

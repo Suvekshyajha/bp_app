@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { UnauthorizedError, fetchOriginal } from "../api";
 import type { DocumentInfo } from "../types";
 import { useDocuments } from "../hooks/useDocuments";
@@ -7,7 +6,7 @@ import { LIBRARY_TABS, filterDocuments, type LibraryTab } from "../components/li
 import { STATUS_LABELS, describeDocumentError } from "../components/documentStatus";
 import { ACCEPTED_EXTENSIONS, IMAGE_EXTENSIONS, MAX_TOTAL_MB } from "../services/documentLimits";
 import { FileIcon, SearchIcon, TrashIcon, UploadIcon } from "../components/Icons";
-import { ThemeToggle } from "../components/ThemeToggle";
+import { WorkspaceShell } from "../components/WorkspaceShell";
 
 // How long a downloaded file stays readable for the tab or the download
 const KEEP_URL_MS = 60_000;
@@ -24,7 +23,7 @@ function sizeText(bytes: number): string {
   return (bytes / 1024 / 1024).toFixed(1) + " MB";
 }
 
-export function LibraryPage({ onLogout }: { onLogout: () => void }) {
+export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => void; displayName?: string }) {
   const { documents, status, uploading, error, upload, remove, refresh, dismissError } =
     useDocuments(onLogout);
   const [tab, setTab] = useState<LibraryTab>("recent");
@@ -82,243 +81,239 @@ export function LibraryPage({ onLogout }: { onLogout: () => void }) {
         : "No documents here yet.";
 
   return (
-    <main className="library-page">
-      <div className="lib-inner">
-        <nav className="lib-nav">
-          <Link to="/chat" className="lib-back">
-            <span aria-hidden="true">←</span> Back to chat
-          </Link>
-          <ThemeToggle />
-        </nav>
+    <WorkspaceShell current="library" title="Library" displayName={displayName} onLogout={onLogout}>
+      <main className="library-page">
+        <div className="lib-inner">
 
-        <header className="lib-head">
-          <div>
-            <h1>Library</h1>
-            <p>Everything you have uploaded, in one place.</p>
-          </div>
-          {status === "ready" && (
-            <p className="lib-summary">
-              <span>Your library</span>
-              <strong>{documents.length === 1 ? "1 document" : documents.length + " documents"}</strong>
-            </p>
-          )}
-        </header>
-
-        <div className="lib-toolbar">
-          <div className="lib-search-wrap">
-            <SearchIcon />
-            <input name="library-search"
-              type="search"
-              className="lib-search"
-              aria-label="Search your documents by name"
-              placeholder="Search by file name"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </div>
-          <input name="library-upload"
-            ref={pickerRef}
-            className="sr-only"
-            type="file"
-            aria-label="Upload a file"
-            accept={ACCEPTED_EXTENSIONS.join(",")}
-            tabIndex={-1}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) void upload(file);
-            }}
-          />
-          <button
-            type="button"
-            className="lib-upload"
-            disabled={uploading}
-            onClick={() => pickerRef.current?.click()}
-          >
-            <UploadIcon />
-            {uploading ? "Uploading…" : "Upload"}
-          </button>
-        </div>
-
-        {problem && (
-          <p className="doc-error" role="alert">
-            <span>{problem}</span>
-            <button
-              type="button"
-              className="doc-link"
-              onClick={() => {
-                dismissError();
-                setOpenError(null);
-              }}
-            >
-              Dismiss
-            </button>
-          </p>
-        )}
-
-        <div className="lib-body">
-          <section className="lib-rail" aria-labelledby="lib-browse">
-            <h2 id="lib-browse">Browse library</h2>
-            <div className="lib-tabs" role="tablist" aria-label="Kinds of documents">
-              {LIBRARY_TABS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-label={item.label}
-                  aria-selected={tab === item.id}
-                  className={"lib-tab" + (tab === item.id ? " is-active" : "")}
-                  onClick={() => setTab(item.id)}
-                >
-                  {item.label}
-                  <span className="lib-count" data-testid="count">
-                    {filterDocuments(documents, item.id, "").length}
-                  </span>
-                </button>
-              ))}
+          <header className="lib-head">
+            <div>
+              <h1>Library</h1>
+              <p>Everything you have uploaded, in one place.</p>
             </div>
-          </section>
-
-          <section className="lib-panel" aria-labelledby="lib-recent">
-            <div className="lib-section">
-              <h2 id="lib-recent">Recent files</h2>
-              {status === "ready" && <span>{shown.length === 1 ? "1 file" : shown.length + " files"}</span>}
-            </div>
-
-            {status === "loading" && <p className="lib-loading">Loading…</p>}
-
-            {status === "error" && (
-              <p className="doc-error" role="alert">
-                <span>Could not load your documents.</span>
-                <button type="button" className="doc-link" onClick={() => void refresh()}>Try again</button>
+            {status === "ready" && (
+              <p className="lib-summary">
+                <span>Your library</span>
+                <strong>{documents.length === 1 ? "1 document" : documents.length + " documents"}</strong>
               </p>
             )}
+          </header>
 
-            {status === "ready" && shown.length === 0 && (
-              <div className="lib-empty">
-                <span className="lib-empty-icon" aria-hidden="true"><FileIcon /></span>
-                <p>{emptyText}</p>
-                {documents.length === 0 && tab !== "image" && (
+          <div className="lib-toolbar">
+            <div className="lib-search-wrap">
+              <SearchIcon />
+              <input name="library-search"
+                type="search"
+                className="lib-search"
+                aria-label="Search your documents by name"
+                placeholder="Search by file name"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </div>
+            <input name="library-upload"
+              ref={pickerRef}
+              className="sr-only"
+              type="file"
+              aria-label="Upload a file"
+              accept={ACCEPTED_EXTENSIONS.join(",")}
+              tabIndex={-1}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void upload(file);
+              }}
+            />
+            <button
+              type="button"
+              className="lib-upload"
+              disabled={uploading}
+              onClick={() => pickerRef.current?.click()}
+            >
+              <UploadIcon />
+              {uploading ? "Uploading…" : "Upload"}
+            </button>
+          </div>
+
+          {problem && (
+            <p className="doc-error" role="alert">
+              <span>{problem}</span>
+              <button
+                type="button"
+                className="doc-link"
+                onClick={() => {
+                  dismissError();
+                  setOpenError(null);
+                }}
+              >
+                Dismiss
+              </button>
+            </p>
+          )}
+
+          <div className="lib-body">
+            <section className="lib-rail" aria-labelledby="lib-browse">
+              <h2 id="lib-browse">Browse library</h2>
+              <div className="lib-tabs" role="tablist" aria-label="Kinds of documents">
+                {LIBRARY_TABS.map((item) => (
                   <button
+                    key={item.id}
                     type="button"
-                    className="lib-upload"
-                    disabled={uploading}
-                    onClick={() => pickerRef.current?.click()}
+                    role="tab"
+                    aria-label={item.label}
+                    aria-selected={tab === item.id}
+                    className={"lib-tab" + (tab === item.id ? " is-active" : "")}
+                    onClick={() => setTab(item.id)}
                   >
-                    <UploadIcon /> Upload your first document
+                    {item.label}
+                    <span className="lib-count" data-testid="count">
+                      {filterDocuments(documents, item.id, "").length}
+                    </span>
                   </button>
-                )}
-                <span className="doc-hint">Pictures, PDF, DOCX, TXT and Markdown files</span>
+                ))}
               </div>
-            )}
+            </section>
 
-            {shown.length > 0 && (
-              <ul className="lib-grid">
-                {shown.map((item) => {
-                  const kind = fileKind(item.filename);
-                  const isPdf = kind === "pdf";
+            <section className="lib-panel" aria-labelledby="lib-recent">
+              <div className="lib-section">
+                <h2 id="lib-recent">Recent files</h2>
+                {status === "ready" && <span>{shown.length === 1 ? "1 file" : shown.length + " files"}</span>}
+              </div>
 
-                  return (
-                    <li className="lib-card" key={item.id}>
-                      <div className="lib-card-top">
-                        <span className={"lib-tile is-" + kind}>
-                          {kind.toUpperCase()}
-                        </span>
-                        <div className="lib-card-text">
-                          <span className="lib-name" title={item.filename}>{item.filename}</span>
-                          <span className="lib-meta">
-                            <span>
-                              {new Date(item.createdAt).toLocaleDateString(undefined, {
-                                day: "numeric", month: "short", year: "numeric",
-                              })}
-                            </span>
-                            <span className="lib-size">{item.sizeBytes ? sizeText(item.sizeBytes) : "—"}</span>
+              {status === "loading" && <p className="lib-loading">Loading…</p>}
+
+              {status === "error" && (
+                <p className="doc-error" role="alert">
+                  <span>Could not load your documents.</span>
+                  <button type="button" className="doc-link" onClick={() => void refresh()}>Try again</button>
+                </p>
+              )}
+
+              {status === "ready" && shown.length === 0 && (
+                <div className="lib-empty">
+                  <span className="lib-empty-icon" aria-hidden="true"><FileIcon /></span>
+                  <p>{emptyText}</p>
+                  {documents.length === 0 && tab !== "image" && (
+                    <button
+                      type="button"
+                      className="lib-upload"
+                      disabled={uploading}
+                      onClick={() => pickerRef.current?.click()}
+                    >
+                      <UploadIcon /> Upload your first document
+                    </button>
+                  )}
+                  <span className="doc-hint">Pictures, PDF, DOCX, TXT and Markdown files</span>
+                </div>
+              )}
+
+              {shown.length > 0 && (
+                <ul className="lib-grid">
+                  {shown.map((item) => {
+                    const kind = fileKind(item.filename);
+                    const isPdf = kind === "pdf";
+
+                    return (
+                      <li className="lib-card" key={item.id}>
+                        <div className="lib-card-top">
+                          <span className={"lib-tile is-" + kind}>
+                            {kind.toUpperCase()}
                           </span>
-                          {(item.status !== "ready" || item.scanned) && (
-                            <div className="lib-badges">
-                              {item.status !== "ready" && (
-                                <span className={"doc-badge is-" + item.status}>{STATUS_LABELS[item.status]}</span>
-                              )}
-                              {item.scanned && <span className="doc-badge">Scanned</span>}
-                            </div>
-                          )}
-                          {item.status === "failed" && (
-                            <span className="doc-failure">{describeDocumentError(item.error)}</span>
-                          )}
-                          {item.status === "ready" && !!item.skippedPages && (
-                            <span className="doc-hint">
-                              {item.skippedPages === 1
-                                ? "1 scanned page was not read"
-                                : item.skippedPages + " scanned pages were not read"}
+                          <div className="lib-card-text">
+                            <span className="lib-name" title={item.filename}>{item.filename}</span>
+                            <span className="lib-meta">
+                              <span>
+                                {new Date(item.createdAt).toLocaleDateString(undefined, {
+                                  day: "numeric", month: "short", year: "numeric",
+                                })}
+                              </span>
+                              <span className="lib-size">{item.sizeBytes ? sizeText(item.sizeBytes) : "—"}</span>
                             </span>
-                          )}
+                            {(item.status !== "ready" || item.scanned) && (
+                              <div className="lib-badges">
+                                {item.status !== "ready" && (
+                                  <span className={"doc-badge is-" + item.status}>{STATUS_LABELS[item.status]}</span>
+                                )}
+                                {item.scanned && <span className="doc-badge">Scanned</span>}
+                              </div>
+                            )}
+                            {item.status === "failed" && (
+                              <span className="doc-failure">{describeDocumentError(item.error)}</span>
+                            )}
+                            {item.status === "ready" && !!item.skippedPages && (
+                              <span className="doc-hint">
+                                {item.skippedPages === 1
+                                  ? "1 scanned page was not read"
+                                  : item.skippedPages + " scanned pages were not read"}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      </div>
 
-                      <div className="lib-card-foot">
-                        {item.hasOriginal && (
+                        <div className="lib-card-foot">
+                          {item.hasOriginal && (
+                            <button
+                              type="button"
+                              className="lib-open"
+                              aria-label={"Open " + item.filename}
+                              onClick={() => void openOriginal(item)}
+                            >
+                              {isPdf ? "Open" : "Download"}
+                            </button>
+                          )}
                           <button
                             type="button"
-                            className="lib-open"
-                            aria-label={"Open " + item.filename}
-                            onClick={() => void openOriginal(item)}
+                            className="doc-delete"
+                            aria-label={"Delete " + item.filename}
+                            title="Delete document"
+                            disabled={item.status === "deleting"}
+                            onClick={() => {
+                              if (window.confirm(`Delete "${item.filename}"? This cannot be undone.`)) {
+                                void remove(item.id);
+                              }
+                            }}
                           >
-                            {isPdf ? "Open" : "Download"}
+                            <TrashIcon />
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          className="doc-delete"
-                          aria-label={"Delete " + item.filename}
-                          title="Delete document"
-                          disabled={item.status === "deleting"}
-                          onClick={() => {
-                            if (window.confirm(`Delete "${item.filename}"? This cannot be undone.`)) {
-                              void remove(item.id);
-                            }
-                          }}
-                        >
-                          <TrashIcon />
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-
-          <aside className="lib-side">
-            <section className="lib-side-card lib-storage">
-              <div className="lib-storage-text">
-                <h2>Storage</h2>
-                <span><strong>{usedText}</strong> {"of " + MAX_TOTAL_MB + " MB used"}</span>
-              </div>
-              <div
-                className="lib-meter"
-                role="progressbar"
-                aria-label="Space used"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={usedPercent}
-                aria-valuetext={usedText + " of " + MAX_TOTAL_MB + " MB used"}
-              >
-                <span className={usedPercent >= 90 ? "is-full" : ""} style={{ width: barPercent + "%" }} />
-              </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </section>
 
-            <section className="lib-side-card lib-guide">
-              <h2>Use a document in chat</h2>
-              <p>Files in your library can give your conversations context.</p>
-              <ol>
-                <li>Upload a document to your library.</li>
-                <li>Select it from Documents in chat.</li>
-                <li>Ask a question about its contents.</li>
-              </ol>
-            </section>
-          </aside>
+            <aside className="lib-side">
+              <section className="lib-side-card lib-storage">
+                <div className="lib-storage-text">
+                  <h2>Storage</h2>
+                  <span><strong>{usedText}</strong> {"of " + MAX_TOTAL_MB + " MB used"}</span>
+                </div>
+                <div
+                  className="lib-meter"
+                  role="progressbar"
+                  aria-label="Space used"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={usedPercent}
+                  aria-valuetext={usedText + " of " + MAX_TOTAL_MB + " MB used"}
+                >
+                  <span className={usedPercent >= 90 ? "is-full" : ""} style={{ width: barPercent + "%" }} />
+                </div>
+              </section>
+
+              <section className="lib-side-card lib-guide">
+                <h2>Use a document in chat</h2>
+                <p>Files in your library can give your conversations context.</p>
+                <ol>
+                  <li>Upload a document to your library.</li>
+                  <li>Select it from Documents in chat.</li>
+                  <li>Ask a question about its contents.</li>
+                </ol>
+              </section>
+            </aside>
+          </div>
         </div>
-      </div>
-    </main>
+      </main>
+    </WorkspaceShell>
   );
 }

@@ -234,6 +234,12 @@ Each assistant message in the messages route also has `results`: the sources (do
 
 - If the retriever is down or too slow, history routes return `503` or `504`.
 
+**Journal** (needs a login; the user is always the session's):
+
+- `GET /api/journal?q=&mode=&from=&to=&limit=` lists entries, newest date first. `mode=keyword` (default) needs every word of `q`; `mode=topic` finds entries by meaning, best match first, and answers 503 when the embedding service is down. Each entry's search vector is stored encrypted in its row (`journal_search.py`; `JOURNAL_MIN_SIMILARITY` 0.64, `JOURNAL_NEAR_BEST` 0.03). Lists of up to 20 carry the full text.
+- `GET /api/journal/{id}` opens one; `PUT /api/journal/{id}` creates or changes it (`title`, `content`, `entry_date` as `YYYY-MM-DD`); `DELETE /api/journal/{id}` removes it.
+- Title and text are encrypted at rest. At most 1000 entries per user and `JOURNAL_RATE_LIMIT` (120) requests a minute. Entries are written on the Journal page, or offered from a chat: when a message tells about something that happened ("Finished the client proposal yesterday"), the same approval card that offers facts shows a separate "Save to your journal?" group with an editable title, text and date. The model only copies the date words; `journal_dates.py` works out the day in the browser's time zone, and a vague day is shown for the user to check. Nothing is saved until approved. Forgetting or deleting the message removes its entry unless the entry was edited on the Journal page. The chat does not answer questions from the journal yet.
+
 ### How login works
 
 - `POST /api/signup` and `POST /api/login` create a session and set it in an **HttpOnly cookie** named `session_id`. No token is returned in the response body. Passwords are stored hashed (argon2).
