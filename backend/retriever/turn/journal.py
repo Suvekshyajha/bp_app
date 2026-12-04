@@ -35,7 +35,8 @@ UNAVAILABLE_TEXT = (
     "anything matches. Please try again, or ask by date."
 )
 
-_LABEL = re.compile(r"[ \t]*\[\s*(J\d+(?:\s*[,;]\s*J\d+)*)\s*\]")
+# Some models write 【J1】 instead of [J1]
+_LABEL = re.compile(r"[ \t]*[\[【]\s*(J\d+(?:\s*[,;]\s*J\d+)*)\s*(?:†[^\]】]*)?[\]】]")
 
 
 def _read(state: TurnState) -> dict | None:

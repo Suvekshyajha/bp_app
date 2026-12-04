@@ -135,10 +135,18 @@ _ACTIVITY = re.compile(
     r"\bwhat (?:all )?(?:did i (?:get done|do|accomplish|achieve|finish|complete)"
     r"|have i (?:done|got done|accomplished|achieved|finished|completed))\b"
 )
+_MONTH_NAMES = "|".join(sorted(_MONTHS, key=len, reverse=True))
 _PERIOD = re.compile(
-    r"\b(?:(?P<day>today|yesterday)|(?P<which>this|last) (?P<unit>week|month|year)"
+    # one named day: read by the same rules as a new entry's date words
+    r"\b(?:(?:on )?(?P<exact>day before yesterday|the day before yesterday|last night"
+    r"|(?:\d{1,3}|" + "|".join(_NUMBERS) + r") days? ago"
+    r"|\d{4}-\d{2}-\d{2}"
+    r"|\d{1,2}(?:st|nd|rd|th)? (?:of )?(?:" + _MONTH_NAMES + r")"
+    r"|(?:" + _MONTH_NAMES + r") \d{1,2}(?:st|nd|rd|th)?)"
+    r"|(?P<day>today|yesterday)"
+    r"|(?:(?:in|during|over|for|so far) )*(?:the )?(?P<which>this|last) (?P<unit>week|month|year)"
     r"|(?:in |over |during )?(?:the )?(?:last|past) (?P<count>\d{1,3}) days"
-    r"|(?:in|during) (?P<month>" + "|".join(sorted(_MONTHS, key=len, reverse=True)) + r")(?: (?P<year>\d{4}))?"
+    r"|(?:in|during) (?P<month>" + _MONTH_NAMES + r")(?: (?P<year>\d{4}))?"
     r"|(?:on|last) (?P<weekday>" + "|".join(_WEEKDAYS) + r"))\b"
 )
 
@@ -150,6 +158,10 @@ def asks_to_save(message: str) -> bool:
 
 
 def _period(found: re.Match, today: date) -> tuple[date, date] | None:
+    if words := found["exact"]:
+        when = resolve(words, today)
+        return (when, when) if when else None
+
     if day := found["day"]:
         when = today if day == "today" else today - timedelta(days=1)
         return when, when
@@ -197,6 +209,11 @@ def read_question(message: str, today: date) -> dict | None:
 
     found = _PERIOD.search(text)
     days = _period(found, today) if found else None
+
+    # A date that cannot be read must not turn into a search of everything
+    if found and not days:
+        return None
+
     rest = " ".join((text[: found.start()] + " " + text[found.end():]).split()) if found else text
     named = _NAMES_JOURNAL.search(text) is not None
 

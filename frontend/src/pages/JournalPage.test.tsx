@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
@@ -385,5 +385,21 @@ describe("JournalPage: the saved entry shows in the list at once", () => {
 
     expect(written()).toBe("a big day");
     expect(body().querySelector("b")?.textContent).toBe("big");
+  });
+});
+
+describe("JournalPage: a slow opening never replaces a later choice", () => {
+  it("keeps the new entry the user started while an old one was loading", async () => {
+    vi.mocked(api.getJournal).mockResolvedValue({ ...one, items: [{ ...row, content: undefined }] });
+    let arrive!: (entry: Awaited<ReturnType<typeof api.getJournalEntry>>) => void;
+    vi.mocked(api.getJournalEntry).mockReturnValue(new Promise((resolve) => (arrive = resolve)));
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: /Proposal/ }));
+
+    fireEvent.click(screen.getByRole("button", { name: /New entry/ }));
+    await act(async () => arrive({ id: "e1", title: "Proposal", content: "Old text", entryDate: "2026-11-20" }));
+
+    expect(title().value).toBe("");
+    expect(screen.getByText("New journal entry")).toBeTruthy();
   });
 });

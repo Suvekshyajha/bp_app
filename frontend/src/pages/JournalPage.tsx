@@ -97,6 +97,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
 
   const titleRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const wanted = useRef(0); // the latest thing the user chose to see
   const logoutRef = useRef(onLogout);
 
   useEffect(() => {
@@ -168,6 +169,8 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   };
 
   const show = (next: Draft) => {
+    wanted.current += 1; // an entry still loading must not replace this
+    setOpening(false);
     setDraft(next);
     setDirty(false);
     setSaved(false);
@@ -204,15 +207,18 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
       return;
     }
 
+    const turn = ++wanted.current;
     setOpening(true);
     setProblem(null);
 
     try {
-      show({ ...(await getJournalEntry(item.id)), stored: true });
+      const entry = await getJournalEntry(item.id);
+      if (turn === wanted.current) show({ ...entry, stored: true });
     } catch (failure) {
-      if (!signedOut(failure)) setProblem("Could not open that entry. Please try again.");
-    } finally {
-      setOpening(false);
+      if (!signedOut(failure) && turn === wanted.current) {
+        setOpening(false);
+        setProblem("Could not open that entry. Please try again.");
+      }
     }
   };
 

@@ -77,7 +77,7 @@ MIN_QUESTION_CHARS = 8
 # The user asks, in their own words, to keep something
 _EXPLICIT = re.compile(
     r"\b(remember|don'?t forget|do not forget|keep in mind|note that|make a note"
-    r"|(?:to|in|into) (?:the |my )?(?:journal|diary)|journal (?:this|that|it)|log (?:this|that|it))\b",
+    r"|(?:to|in) my (?:journal|diary)|journal (?:this|that|it)|log (?:this|that|it))\b",
     re.IGNORECASE,
 )
 
@@ -148,7 +148,7 @@ def _clean(text: str) -> str:
 
 
 def explicitly_asked(question: str) -> bool:
-    return _EXPLICIT.search(question or "") is not None
+    return _EXPLICIT.search(question or "") is not None or journal_dates.asks_to_save(question)
 
 
 def extract_messages(question: str, previous_answer: str, existing: list[dict]) -> list[dict]:
@@ -380,13 +380,15 @@ async def propose_facts(
         return []
 
     try:
+        compared = True
+
         try:
             existing = await asyncio.wait_for(
                 _comparable_facts(user_id, question), COMPARE_TIMEOUT_SECONDS
             )
         except Exception as error:
             logger.warning("Existing facts not compared (%s)", type(error).__name__)
-            existing = []
+            existing, compared = [], False
 
         reply = await asyncio.wait_for(
             _ask_extractor(question, previous_answer, existing), FACTS_TIMEOUT_SECONDS
@@ -398,6 +400,11 @@ async def propose_facts(
             for change in parse_changes(reply, existing, explicit)
             if change["op"] != "confirm"
         ]
+        # Not compared with what is known, a "new" fact may be a repeat:
+        # offered only when the user asked for it
+        if not compared and not explicit:
+            proposals = []
+
         today = journal_dates.local_today(time_zone)
         entries = parse_journal(reply, explicit, today) or requested_entry(question, today)
 

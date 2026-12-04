@@ -191,12 +191,14 @@ async def node_save_facts(state: TurnState) -> dict:
 
         approved_facts.append(change)
 
+    # The journal first: it needs no outside service, and a proposal can be
+    # decided only once, so a failure saving facts must not lose the entries
+    journaled = await _save_journal(state, approved_entries) if approved_entries else 0
     remembered = await facts.save_approved_facts(
         state["user_id"],
         state["conversation_id"],
         state["user_message_id"],
         approved_facts,
     )
-    journaled = await _save_journal(state, approved_entries) if approved_entries else 0
 
     return {"remembered": remembered, "journaled": journaled, "fact_changes": [], "fact_decisions": []}
