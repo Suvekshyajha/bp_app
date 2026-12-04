@@ -12,7 +12,7 @@ cryptography==50.0.2
 distro==1.9.0
 dnspython==2.9.2
 email-validator==2.4.0
-fastapi==0.163.2
+fastapi==0.165.0
 fastembed==0.9.1
 filelock==4.2.12
 flatbuffers==25.12.19
