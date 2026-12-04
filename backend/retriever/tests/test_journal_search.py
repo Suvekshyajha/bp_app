@@ -29,6 +29,7 @@ def fresh_database():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     migrate_schema()
+    journal_search.clear_caches()
 
 
 @pytest.fixture
@@ -158,3 +159,52 @@ def test_filler_around_a_topic_is_ignored(model, asked):
     topic(asked)
 
     assert model["query"] == ["work"]
+
+
+def test_keyword_search_and_lists_never_read_the_vectors():
+    save("Tomatoes", "garden")
+    seen = []
+    listener = lambda conn, cursor, statement, *a: seen.append(statement)
+    event.listen(engine, "before_cursor_execute", listener)
+
+    try:
+        journal.list_entries(USER, query="garden")
+        journal.list_entries(USER)
+    finally:
+        event.remove(engine, "before_cursor_execute", listener)
+
+    assert seen and not any("journal_entries.vector" in s for s in seen)
+
+
+def test_the_same_topic_is_asked_of_the_model_once(model):
+    save("Tomatoes", "garden")
+
+    topic("garden")
+    topic("Garden")
+
+    assert model["query"] == ["garden"]
+
+
+def test_stored_vectors_are_read_once_until_an_entry_changes(model, monkeypatch):
+    entry = save("Tomatoes", "garden")
+    topic("garden")
+    reads = []
+    real = journal.read_vectors
+    monkeypatch.setattr(journal, "read_vectors", lambda user, ids: reads.append(list(ids)) or real(user, ids))
+
+    topic("garden")
+    assert reads == []
+
+    save("Proposal", "client", entry_id=entry["id"])
+
+    assert titles(topic("work")) == ["Proposal"]
+    assert reads == [[entry["id"]]]
+
+
+def test_a_deleted_entry_is_not_found_from_memory(model):
+    entry = save("Tomatoes", "garden")
+    topic("garden")
+
+    journal.delete_entry(USER, entry["id"])
+
+    assert topic("garden")["items"] == []

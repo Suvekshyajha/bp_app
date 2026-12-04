@@ -2,13 +2,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { UnauthorizedError, deleteJournalEntry, getJournal, getJournalEntry, saveJournalEntry } from "../api";
 import type { JournalList, JournalSummary } from "../types";
 import { PlusIcon, SearchIcon } from "../components/Icons";
+import { RichEditor } from "../components/RichEditor";
 import { WorkspaceShell } from "../components/WorkspaceShell";
-import { applyFormat, countWords, dateRange, localDate, readableDate, type DateFilter, type Format } from "../services/journalText";
+import { plainText } from "../services/richText";
+import { countWords, dateRange, localDate, readableDate, type DateFilter } from "../services/journalText";
 
 const RECENT = 5;
+const MAX_CONTENT = 10000;
 const ALL = 1000; // the most entries a user can keep
-const SEARCH_DELAY_MS = 300;
-const TOPIC_DELAY_MS = 700; // a topic search asks the AI service: wait for the whole word
+const SEARCH_DELAY_MS = 150;
+const TOPIC_DELAY_MS = 500; // a topic search asks the AI service: wait for the whole word
 
 const MODES: { id: "keyword" | "topic"; label: string }[] = [
   { id: "keyword", label: "Keyword" },
@@ -21,11 +24,24 @@ const FILTERS: { id: DateFilter; label: string }[] = [
   { id: "month", label: "This month" },
 ];
 
-const TOOLS: { id: Format; label: string; face: string }[] = [
-  { id: "bold", label: "Bold", face: "B" },
-  { id: "italic", label: "Italic", face: "I" },
-  { id: "list", label: "Bulleted list", face: "•" },
-];
+// While the server answers a keyword search: the matching ones already on screen
+function narrowedHere(list: JournalList, query: string): JournalList {
+  const words = query.toLowerCase().split(/\s+/);
+  const items = list.items.filter((item) => {
+    const text = (item.title + " " + (item.content ?? item.preview)).toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  return { ...list, items, matched: items.length };
+}
+
+// The list with this entry in its place, newest date first
+function withEntry(list: JournalList, entry: JournalSummary, isNew: boolean, most: number): JournalList {
+  const items = [entry, ...list.items.filter((item) => item.id !== entry.id)]
+    .sort((a, b) => b.entryDate.localeCompare(a.entryDate))
+    .slice(0, most);
+  const added = isNew ? 1 : 0;
+  return { items, total: list.total + added, matched: list.matched + added };
+}
 
 interface Draft {
   id: string;
@@ -47,6 +63,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   const [draft, setDraft] = useState(freshDraft);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [sending, setSending] = useState<{ item: JournalSummary; isNew: boolean } | null>(null);
   const [saved, setSaved] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -56,12 +73,30 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   const [opening, setOpening] = useState(false);
   const [filter, setFilter] = useState<DateFilter>("all");
   const [showAll, setShowAll] = useState(false);
-  const [list, setList] = useState<JournalList | null>(null);
-  const [listError, setListError] = useState(false);
+  const [latest, setLatest] = useState<JournalList | null>(null);
+  // Answers already received, so going back to a search shows it at once
+  const [results, setResults] = useState<Record<string, JournalList>>({});
+  const [failedKey, setFailedKey] = useState<string | null>(null);
   const [version, setVersion] = useState(0); // raised to load the list again
 
+  const keyFor = (words: string) => JSON.stringify([words, words ? mode : "", filter, showAll]);
+  const typed = query.trim();
+  const wantedKey = keyFor(typed);
+  const known = results[wantedKey];
+  const listError = failedKey === wantedKey;
+  const waiting = !known && !listError;
+  const fetched = known ?? (waiting && latest && typed && mode === "keyword" ? narrowedHere(latest, typed) : latest);
+  const most = showAll ? ALL : RECENT;
+  // An entry being saved is listed at once, where the view would include it
+  const range = dateRange(filter, new Date());
+  const fits =
+    sending && !typed &&
+    (!range.from || sending.item.entryDate >= range.from) &&
+    (!range.to || sending.item.entryDate <= range.to);
+  const list = fetched && fits ? withEntry(fetched, sending.item, sending.isNew, most) : fetched;
+
   const titleRef = useRef<HTMLInputElement>(null);
-  const textRef = useRef<HTMLTextAreaElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const logoutRef = useRef(onLogout);
 
   useEffect(() => {
@@ -82,6 +117,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
 
   useEffect(() => {
     let current = true; // a slower, older answer must not replace a newer one
+    const key = JSON.stringify([search, search ? mode : "", filter, showAll]);
 
     getJournal({
       query: search,
@@ -91,17 +127,25 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     })
       .then((found) => {
         if (!current) return;
-        setList(found);
-        setListError(false);
+        setLatest(found);
+        setResults((before) => ({ ...before, [key]: found }));
+        setFailedKey(null);
       })
       .catch((failure: unknown) => {
-        if (current && !signedOut(failure)) setListError(true);
+        if (current && !signedOut(failure)) setFailedKey(key);
       });
 
     return () => {
       current = false;
     };
   }, [search, mode, filter, showAll, version, signedOut]);
+
+  // After a change to the journal every earlier answer is out of date
+  const reload = () => {
+    setResults({});
+    setFailedKey(null);
+    setVersion((value) => value + 1);
+  };
 
   // Closing or reloading the tab would lose unsaved writing
   useEffect(() => {
@@ -112,7 +156,8 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   }, [dirty]);
 
   const hasText = Boolean(draft.title.trim() || draft.content.trim());
-  const words = countWords(draft.content);
+  const words = countWords(plainText(draft.content));
+  const tooLong = draft.content.length > MAX_CONTENT;
   const mayDiscard = () => !dirty || !hasText || window.confirm("Discard the writing you have not saved?");
 
   const change = (part: Partial<Draft>) => {
@@ -131,16 +176,31 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     titleRef.current?.scrollIntoView?.({ block: "center" });
   };
 
+  // Pressing the chosen kind again clears the search
+  const chooseMode = (next: "keyword" | "topic") => {
+    if (next !== mode) {
+      setMode(next);
+      return;
+    }
+
+    setQuery("");
+    setSearch("");
+    setShowAll(false);
+    searchRef.current?.focus();
+  };
+
   const startNew = () => {
     if (mayDiscard()) show(freshDraft());
   };
 
   const openEntry = async (item: JournalSummary) => {
-    if (item.id === draft.id || !mayDiscard()) return;
+    if (saving || item.id === draft.id || !mayDiscard()) return;
 
-    // A recent entry came with its text: open it at once
-    if (item.content !== undefined) {
-      show({ id: item.id, title: item.title, content: item.content, entryDate: item.entryDate, stored: true });
+    // A recent entry came with its text: open it at once. Empty text beside a
+    // preview means the text was not sent: opening that, then saving, would
+    // wipe the entry, so it is fetched instead
+    if (item.content || (item.content === "" && !item.preview)) {
+      show({ id: item.id, title: item.title, content: item.content ?? "", entryDate: item.entryDate, stored: true });
       return;
     }
 
@@ -157,11 +217,16 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   };
 
   const save = async () => {
-    if (!hasText || saving) return;
+    if (!hasText || saving || tooLong) return;
 
     const sent = draft;
     setSaving(true);
     setProblem(null);
+    const item = {
+      id: sent.id, title: sent.title.trim(), entryDate: sent.entryDate,
+      preview: plainText(sent.content), content: sent.content,
+    };
+    setSending({ item, isNew: !sent.stored });
 
     try {
       await saveJournalEntry(sent.id, { title: sent.title, content: sent.content, entryDate: sent.entryDate });
@@ -170,11 +235,15 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
       setDirty(false);
       setSaved(true);
       titleRef.current?.focus();
-      setVersion((value) => value + 1);
+      // Kept in the list while it is fetched again
+      const inView = (!range.from || item.entryDate >= range.from) && (!range.to || item.entryDate <= range.to);
+      if (latest && !typed && inView) setLatest(withEntry(latest, item, !sent.stored, most));
+      reload();
     } catch (failure) {
       // The draft stays exactly as it was
       if (!signedOut(failure)) setProblem(message(failure, "The entry was not saved. Please try again."));
     } finally {
+      setSending(null);
       setSaving(false);
     }
   };
@@ -185,24 +254,13 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     try {
       await deleteJournalEntry(draft.id);
       show(freshDraft());
-      setVersion((value) => value + 1);
+      reload();
     } catch (failure) {
       if (!signedOut(failure)) setProblem("The entry was not deleted. Please try again.");
     }
   };
 
-  const format = (kind: Format) => {
-    const area = textRef.current;
-    if (!area) return;
-    const next = applyFormat(draft.content, area.selectionStart, area.selectionEnd, kind);
-    change({ content: next.text });
-    window.requestAnimationFrame(() => {
-      area.focus();
-      area.setSelectionRange(next.start, next.end);
-    });
-  };
-
-  const narrowed = Boolean(search) || filter !== "all";
+  const narrowed = Boolean(typed) || filter !== "all";
 
   return (
     <WorkspaceShell current="journal" title="Journal" displayName={displayName} onLogout={onLogout} canLeave={mayDiscard}>
@@ -243,42 +301,22 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                 disabled={saving || opening}
                 onChange={(event) => change({ title: event.target.value })}
               />
-              <textarea
-                ref={textRef}
-                name="journal-text"
-                className="journal-text"
-                aria-label="Entry text"
-                placeholder="What would you like to remember? Start wherever you are…"
-                maxLength={10000}
+              <RichEditor
+                key={draft.id}
                 value={draft.content}
                 disabled={saving || opening}
-                onChange={(event) => change({ content: event.target.value })}
+                label="Entry text"
+                placeholder="What would you like to remember? Start wherever you are…"
+                onChange={(content) => change({ content })}
+                footer={<span>{tooLong ? "Too long to save: please shorten it" : words === 1 ? "1 word" : words + " words"}</span>}
               />
-              <div className="journal-tools">
-                <div role="group" aria-label="Formatting">
-                  {TOOLS.map((tool) => (
-                    <button
-                      key={tool.id}
-                      type="button"
-                      className={"journal-tool is-" + tool.id}
-                      aria-label={tool.label}
-                      title={tool.label}
-                      disabled={saving}
-                      onClick={() => format(tool.id)}
-                    >
-                      {tool.face}
-                    </button>
-                  ))}
-                </div>
-                <span>{words === 1 ? "1 word" : words + " words"}</span>
-              </div>
               {problem && <p className="doc-error" role="alert"><span>{problem}</span></p>}
               <div className="journal-foot">
                 <span role="status">{opening ? "Opening…" : saved ? "Saved" : "This entry belongs in your Journal."}</span>
                 {draft.stored && (
                   <button type="button" className="doc-link" onClick={() => void remove()} disabled={saving}>Delete</button>
                 )}
-                <button type="submit" className="lib-upload" disabled={!hasText || saving || opening}>
+                <button type="submit" className="lib-upload" disabled={!hasText || saving || opening || tooLong}>
                   {saving ? "Saving…" : "Save entry"}
                 </button>
               </div>
@@ -292,6 +330,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
               <div className="lib-search-wrap">
                 <SearchIcon />
                 <input
+                  ref={searchRef}
                   type="search"
                   name="journal-search"
                   className="lib-search"
@@ -300,12 +339,15 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                   maxLength={100}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") setSearch(query.trim());
+                  }}
                 />
               </div>
               <div className="journal-filters" role="group" aria-label="Search by">
                 <span aria-hidden="true">Search by</span>
                 {MODES.map((item) => (
-                  <button key={item.id} type="button" aria-pressed={mode === item.id} onClick={() => setMode(item.id)}>
+                  <button key={item.id} type="button" aria-pressed={mode === item.id} onClick={() => chooseMode(item.id)}>
                     {item.label}
                   </button>
                 ))}
@@ -326,11 +368,12 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                       ? "Topic search is not available right now. Try Keyword."
                       : "Could not load your entries."}
                   </span>
-                  <button type="button" className="doc-link" onClick={() => setVersion((value) => value + 1)}>Try again</button>
+                  <button type="button" className="doc-link" onClick={reload}>Try again</button>
                 </p>
               )}
-              {!list && !listError && <p className="lib-loading">Loading…</p>}
-              {!listError && list && list.items.length === 0 && (
+              {!list && !listError && !typed && <p className="lib-loading">Loading…</p>}
+              {waiting && typed && <p className="lib-loading" role="status">Searching…</p>}
+              {!listError && !(waiting && typed) && list && list.items.length === 0 && (
                 <p className="journal-empty">
                   {narrowed ? "No entries match." : "No entries yet. Write your first entry."}
                 </p>
@@ -342,13 +385,13 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                       <button type="button" aria-current={item.id === draft.id ? "true" : undefined} onClick={() => void openEntry(item)}>
                         <strong>{item.title || "Untitled"}</strong>
                         <time dateTime={item.entryDate}>{readableDate(item.entryDate)}</time>
-                        <span>{item.preview}</span>
+                        <span>{sending?.item.id === item.id ? "Saving…" : item.preview}</span>
                       </button>
                     </li>
                   ))}
                 </ul>
               )}
-              {list && !showAll && list.matched > list.items.length && (
+              {!waiting && list && !showAll && list.matched > list.items.length && (
                 <button type="button" className="doc-link" onClick={() => setShowAll(true)}>View all entries</button>
               )}
             </section>

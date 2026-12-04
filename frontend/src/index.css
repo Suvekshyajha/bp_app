@@ -1075,8 +1075,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .journal-card-head time, .journal-card-head span { color: var(--text-muted); font-size: 12.5px; }
 .journal-title, .journal-text { width: 100%; border: 0; border-radius: 8px; background: transparent; color: var(--text); }
 .journal-title { min-height: 44px; padding: 6px 4px; border-bottom: 1px solid var(--border-soft); border-radius: 0; font-size: 19px; font-weight: 650; }
-.journal-text { min-height: 320px; padding: 6px 4px; font-size: 16px; line-height: 1.7; resize: vertical; }
-.journal-title::placeholder, .journal-text::placeholder { color: var(--text-muted); }
+.journal-text { position: relative; min-height: 320px; max-height: 60vh; overflow-y: auto; padding: 6px 4px; font-size: 16px; line-height: 1.7; overflow-wrap: anywhere; white-space: pre-wrap; cursor: text; }
+.journal-title::placeholder { color: var(--text-muted); }
+.journal-text[data-empty="true"]::before { content: attr(data-placeholder); position: absolute; pointer-events: none; color: var(--text-muted); }
+.journal-text:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.journal-text div { margin: 0; }
+.journal-text ul { margin: 0; padding-left: 22px; }
+.journal-text b, .journal-text strong { font-weight: 800; }
 .journal-tools, .journal-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1px solid var(--border-soft); color: var(--text-muted); font-size: 12.5px; }
 .journal-tools [role="group"] { display: flex; gap: 6px; }
 .journal-tool { width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); cursor: pointer; }
@@ -1112,3 +1117,4 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .remembered-note a { color: var(--primary); }
 .journal-filters { align-items: center; }
 .journal-filters > span { min-width: 62px; color: var(--text-muted); font-size: 12px; }
+.journal-tool[aria-pressed="true"] { border-color: var(--primary); background: var(--lavender); color: var(--primary); }

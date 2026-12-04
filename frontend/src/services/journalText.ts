@@ -1,9 +1,7 @@
 // Small rules of the journal: dates in the user's own calendar, word count,
-// the date filters and the three formatting marks.
+// and the date filters.
 
 export type DateFilter = "all" | "week" | "month";
-
-export type Format = "bold" | "italic" | "list";
 
 const two = (value: number) => String(value).padStart(2, "0");
 
@@ -38,25 +36,4 @@ export function dateRange(filter: DateFilter, today: Date): { from?: string; to?
 
 export function countWords(text: string): number {
   return text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
-}
-
-export function applyFormat(
-  text: string, start: number, end: number, format: Format,
-): { text: string; start: number; end: number } {
-  if (format === "list") {
-    const from = text.slice(0, start).lastIndexOf("\n") + 1;
-    const listed = text.slice(from, end).split("\n").map((line) => "- " + line).join("\n");
-    return {
-      text: text.slice(0, from) + listed + text.slice(end),
-      start: from,
-      end: from + listed.length,
-    };
-  }
-
-  const mark = format === "bold" ? "**" : "*";
-  return {
-    text: text.slice(0, start) + mark + text.slice(start, end) + mark + text.slice(end),
-    start: start + mark.length,
-    end: end + mark.length,
-  };
 }

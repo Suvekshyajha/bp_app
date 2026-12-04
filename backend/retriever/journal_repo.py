@@ -241,9 +241,11 @@ def set_vector(user_id: str, entry_id: str, vector: str, updated_at) -> bool:
         return True
 
 
-def vectors(user_id: str, date_from: date | None, date_to: date | None) -> list[tuple[str, str]]:
+def vector_versions(user_id: str, date_from: date | None, date_to: date | None) -> list[tuple]:
+    """(id, updated_at) of this user's embedded entries in the date range."""
+
     with SessionLocal() as db:
-        mine = db.query(JournalEntry.id, JournalEntry.vector).filter(
+        mine = db.query(JournalEntry.id, JournalEntry.updated_at).filter(
             JournalEntry.user_id == user_id, JournalEntry.vector.isnot(None)
         )
 
@@ -252,7 +254,20 @@ def vectors(user_id: str, date_from: date | None, date_to: date | None) -> list[
         if date_to:
             mine = mine.filter(JournalEntry.entry_date <= date_to)
 
-        return [(row.id, row.vector) for row in mine.all()]
+        return [(row.id, row.updated_at) for row in mine.all()]
+
+
+def read_vectors(user_id: str, entry_ids: list[str]) -> list[tuple[str, str]]:
+    with SessionLocal() as db:
+        rows = db.query(JournalEntry.id, JournalEntry.vector).filter(
+            JournalEntry.user_id == user_id, JournalEntry.id.in_(entry_ids)
+        )
+        return [(row.id, row.vector) for row in rows.all() if row.vector]
+
+
+def _count(query) -> int:
+    # Counts ids only; an aggregate takes no ordering (Postgres refuses it)
+    return query.order_by(None).with_entities(func.count(JournalEntry.id)).scalar()
 
 
 def list_entries(
@@ -266,7 +281,7 @@ def list_entries(
 
     with SessionLocal() as db:
         mine = db.query(JournalEntry).filter(JournalEntry.user_id == user_id)
-        total = mine.count()
+        total = _count(mine)
 
         if date_from:
             mine = mine.filter(JournalEntry.entry_date >= date_from)
@@ -287,7 +302,7 @@ def list_entries(
             matched = len(rows)
             rows = rows[:limit]
         else:
-            matched = mine.count()
+            matched = _count(mine)
             rows = mine.limit(limit).all()
 
         items = [_list_item(row, limit) for row in rows]

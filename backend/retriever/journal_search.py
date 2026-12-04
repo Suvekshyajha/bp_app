@@ -13,6 +13,8 @@ import logging
 import math
 import os
 import re
+import threading
+from collections import OrderedDict
 
 import embeddings  # looked up at call time (tests replace the module)
 import journal_repo
@@ -33,6 +35,65 @@ EMBED_BATCH = 100
 TIMEOUT_SECONDS = float(os.getenv("JOURNAL_SEARCH_TIMEOUT_SECONDS", "20"))
 
 _tasks: set = set()
+
+# Kept in memory only, never on disk: asking the model again for the same
+# words, and decrypting every vector on every search, is what makes search slow
+MAX_CACHED_QUERIES = 200
+MAX_CACHED_VECTORS = 5000
+_queries: OrderedDict = OrderedDict()  # words -> vector
+_vectors: OrderedDict = OrderedDict()  # (user, entry) -> (updated_at, vector)
+_lock = threading.Lock()
+
+
+def clear_caches() -> None:
+    with _lock:
+        _queries.clear()
+        _vectors.clear()
+
+
+def _remember(cache: OrderedDict, key, value, most: int) -> None:
+    with _lock:
+        cache[key] = value
+        cache.move_to_end(key)
+
+        while len(cache) > most:
+            cache.popitem(last=False)
+
+
+def _query_vector(query: str) -> list[float]:
+    key = query.casefold()
+    found = _queries.get(key)
+
+    if found is None:
+        found = embeddings.embed_query(query)["dense"]
+        _remember(_queries, key, found, MAX_CACHED_QUERIES)
+
+    return found
+
+
+def _entry_vectors(user_id: str, date_from, date_to) -> list[tuple[str, list[float]]]:
+    """This user's vectors. Which entries exist is always asked of the
+    database; only unchanged ones come from memory."""
+
+    versions = journal_repo.vector_versions(user_id, date_from, date_to)
+    known = {}
+
+    for entry_id, updated_at in versions:
+        cached = _vectors.get((user_id, entry_id))
+
+        if cached and cached[0] == updated_at:
+            known[entry_id] = cached[1]
+
+    missing = [entry_id for entry_id, _ in versions if entry_id not in known]
+
+    if missing:
+        when = dict(versions)
+
+        for entry_id, stored in journal_repo.read_vectors(user_id, missing):
+            known[entry_id] = json.loads(stored)
+            _remember(_vectors, (user_id, entry_id), (when[entry_id], known[entry_id]), MAX_CACHED_VECTORS)
+
+    return list(known.items())
 
 
 class SearchUnavailable(Exception):
@@ -77,12 +138,12 @@ def _similarity(a: list[float], b: list[float]) -> float:
 
 def _ranked(user_id: str, query: str, date_from, date_to) -> list[str]:
     index_missing(user_id)
-    wanted = embeddings.embed_query(query)["dense"]
+    wanted = _query_vector(query)
 
     scored = sorted(
         (
-            (_similarity(wanted, json.loads(stored)), entry_id)
-            for entry_id, stored in journal_repo.vectors(user_id, date_from, date_to)
+            (_similarity(wanted, vector), entry_id)
+            for entry_id, vector in _entry_vectors(user_id, date_from, date_to)
         ),
         reverse=True,
     )

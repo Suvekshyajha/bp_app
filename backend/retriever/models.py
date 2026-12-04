@@ -10,7 +10,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import deferred, relationship
 
 from common.database import UTCDateTime
 from crypto import EncryptedText
@@ -205,7 +205,8 @@ class JournalEntry(Base):
     message_id = Column(String, nullable=True, index=True)
     conversation_id = Column(String, nullable=True)
     user_edited = Column(Boolean, nullable=True, default=False)
-    vector = Column(EncryptedText, nullable=True)  # for topic search (journal_search)
+    # For topic search (journal_search). Large, so read only when asked for
+    vector = deferred(Column(EncryptedText, nullable=True))
     created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
 
