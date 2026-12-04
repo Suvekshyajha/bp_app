@@ -19,7 +19,7 @@ flatbuffers==25.12.19
 fsspec==2026.9.0
 groq==1.7.0
 grpcio==1.85.3
-grpcio-tools==1.85.3
+grpcio-tools==1.85.4
 h11==0.16.0
 h2==4.4.1
 hf-xet==1.8.0
