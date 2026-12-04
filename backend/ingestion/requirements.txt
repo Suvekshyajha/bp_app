@@ -5,7 +5,7 @@ cryptography==50.0.2
 SQLAlchemy==2.1.9
 psycopg[binary]==3.3.9
 grpcio==1.85.3
-grpcio-tools==1.85.3
+grpcio-tools==1.85.4
 protobuf==7.36.2
 httpx==0.28.1
 # Original files in an S3-compatible bucket (file_store.py), if configured
