@@ -29,6 +29,8 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Facts about you, with your approval:** after an answer, the app looks for short, lasting facts you stated about yourself (for example "Prefers Python" or "Lives in Pokhara") and shows them in a card under the answer: **Remember this about you?** Untick, edit or reject each one; **nothing is saved until you say yes**. A new fact that contradicts an old one replaces it. Sensitive facts (health, money, religion and similar) are only proposed when you ask the app to remember them, and nothing is taken from grief or crisis messages. Saved facts are used in every chat when they are relevant.
 
+- **Number trackers (Expense Tracker):** log things with a number, such as "Spent 450 on lunch" or "Ran 5 km in 28 min", as records with an amount, unit, category and date. In chat the app shows exactly what it will save and saves nothing until you approve; on the **Expense Tracker** page you add, change and delete records by hand. Totals ("how much did I spend on food this week?") are added up from the saved records, never worked out by the AI. See [Number trackers](#number-trackers).
+
 - **Facts tab:** **What the AI remembers → Facts** lists every fact. Add, edit or delete any of them, or delete them all. Facts waiting for your approval are listed there too. A fact goes away when the messages it came from are forgotten or deleted, unless you edited it yourself.
 
 - **Light and dark mode:** the sun or moon button at the top switches between them. The choice is remembered in the browser; until you choose, the device setting is used.
@@ -240,6 +242,11 @@ Each assistant message in the messages route also has `results`: the sources (do
 - `GET /api/journal/{id}` opens one; `PUT /api/journal/{id}` creates or changes it (`title`, `content`, `entry_date` as `YYYY-MM-DD`); `DELETE /api/journal/{id}` removes it.
 - Title and text are encrypted at rest. At most 1000 entries per user and `JOURNAL_RATE_LIMIT` (120) requests a minute. Entries are written on the Journal page, or offered from a chat: when a message tells about something that happened ("Finished the client proposal yesterday"), the same approval card that offers facts shows a separate "Save to your journal?" group with an editable title, text and date. The model only copies the date words; `journal_dates.py` works out the day in the browser's time zone, and a vague day is shown for the user to check. Nothing is saved until approved. Forgetting or deleting the message removes its entry unless the entry was edited on the Journal page. The chat does not answer questions from the journal yet.
 
+**Expense Tracker records** (needs a login; the user is always the session's):
+
+- `GET /api/records?from=&to=&category=&limit=` lists records, newest first. `GET /api/records/totals?from=&to=&category=` returns the totals per category and unit, added up by the server from the saved records (both dates are required). `GET /api/records/units` lists the units you have used, for suggestions.
+- `PUT /api/records/{id}` creates or changes a record (`amount` as text with up to 2 decimals, `unit`, `category`, `entry_date`); the browser makes the `id` (a UUID), so saving twice never adds a second one. `DELETE /api/records/{id}` removes it. Amount, unit and category are encrypted at rest. At most 5000 records per user and `RECORDS_RATE_LIMIT` (120) requests a minute. A reversed date range is `400`; another user's id is `404`.
+
 ### How login works
 
 - `POST /api/signup` and `POST /api/login` create a session and set it in an **HttpOnly cookie** named `session_id`. No token is returned in the response body. Passwords are stored hashed (argon2).
@@ -381,6 +388,7 @@ The nodes are grouped by part of the turn. This replaced the single 1,700-line `
 |---|---|---|
 | `guard.py` | `check_input`, `refuse` | refusal and safety texts |
 | `replay.py` | `check_replay`, `replay` | answer ids for idempotency |
+| `tracker.py` | `read_tracker`, `answer_tracker` | reading records, totals and corrections (with `tracker_parse.py`) |
 | `memory.py` | `cut_old`, `load_history` | indexing messages, memory search, forget / remember |
 | `rewrite.py` | `rewrite_question` | |
 | `planning.py` | `split_question`, `retrieve_part`, `merge_parts` | sub-questions, `route_parts` (one `Send` per part) |
@@ -404,7 +412,13 @@ flowchart TD
     check_replay -->|fresh| cut_old
     replay --> END2([END])
 
-    cut_old --> load_history --> rewrite_question --> split_question --> plan_search
+    cut_old --> read_tracker
+    read_tracker -->|a record, a correction or a total| answer_tracker
+    read_tracker -->|anything else| load_history
+    answer_tracker -->|a card to approve| approve_facts
+    answer_tracker -->|nothing to approve| END5([END])
+
+    load_history --> rewrite_question --> split_question --> plan_search
 
     plan_search --> retrieve_chat
     plan_search -->|one Send per part| retrieve_part --> merge_parts
@@ -435,6 +449,8 @@ flowchart TD
 | `check_input` | Looks for prompt-injection phrases in the question. If it finds one, the turn goes to `refuse`, which sends a fixed reply. |
 | `check_replay` | Uses the browser's message id as the idempotency key. If this question was already answered, `replay` sends the saved answer instead of asking the model again. |
 | `cut_old` | Edit, regenerate and retry: deletes the old question and everything after it. |
+| `read_tracker` | Decides, by code, whether the message is for the number trackers: a record to log ("Spent 450 on lunch"), a correction ("Sorry, it was 350") or a total question. Most messages are not, and cost nothing. Only a short message with a number makes one low-cost model call that copies the amount, unit, category and day words out of it. |
+| `answer_tracker` | Writes a fixed-text reply (never model text): a total added up from the saved records, one short question for a missing detail, or "here is what I will save". For a record or a correction it proposes an approval card; nothing is saved until the user approves. |
 | `load_history` | Loads this chat's summary of older turns and its recent messages. |
 | `rewrite_question` | Rewrites a follow-up into a standalone search query (LLM call 1). |
 | `plan_search` | Lists the user's documents if none were chosen, and embeds the query once. |
@@ -468,6 +484,7 @@ All limits are sliding windows kept in the orchestrator's memory. Over a limit t
 | Failed logins, per email and address | 5 per 15 min | `LOGIN_FAILURE_LIMIT`, `LOGIN_FAILURE_WINDOW_SECONDS` |
 | Failed logins, per email from all addresses | 50 per 15 min | `LOGIN_ACCOUNT_LIMIT` |
 | Fact changes, forget / remember, per user | 30 per 60 s | `AI_WRITE_LIMIT` |
+| Expense Tracker requests, per user | 120 per 60 s | `RECORDS_RATE_LIMIT` |
 | Chat messages, per user per day | 300 per 24 h | `CHAT_DAILY_LIMIT` |
 | Request body (not uploads) | 64 KB | `MAX_BODY_BYTES` |
 | Open chat connections, per user | 10 | `MAX_SOCKETS_PER_USER` |
@@ -893,6 +910,8 @@ The ingestion worker will not start without `GEMINI_API_KEY`, the ingestion serv
 | `INGEST_SERVICE_ADDRESS`, `INGEST_TLS_CA` (orchestrator) | Where and how the orchestrator reaches the ingestion API. |
 | `HISTORY_TIMEOUT_SECONDS` (orchestrator) | How long loading a chat may take. Default 25. |
 | `JOURNAL_SUMMARY_RATE_LIMIT`, `JOURNAL_SUMMARY_TIMEOUT_SECONDS` (orchestrator) | Journal summaries ask the model: per user per minute (default 6), and how long one may take (default 60 s). |
+| `RECORDS_RATE_LIMIT` (orchestrator) | Expense Tracker requests per user per 60 seconds. Default 120. |
+| `TRACKER_MODEL`, `TRACKER_TIMEOUT_SECONDS` (retriever) | The model that reads a number record out of a message (empty = the chat model) and how long to wait for it (default 5 s). If it fails, the message is answered as an ordinary chat message. |
 | `DOC_UPLOAD_RATE_LIMIT` (orchestrator) | Uploads per user per 60 seconds. Default 5. |
 
 Ports: Qdrant 6333, retriever 50051, orchestrator 8000, frontend 5173, **ingestion 8100**.
@@ -1284,3 +1303,22 @@ citation popup:
 ## Journal
 
 **Asking your journal in chat.** Questions such as "What did I get done this month?" or "What is in my journal about work?" are answered only from journal entries, and the answer lists the entries and dates used. With no matching entry the app says so without asking the model. English only; with documents selected the question is treated as a document question.
+
+## Number trackers
+
+Log things with a number, in chat or on the **Expense Tracker** page (`/expenses`). A record has an **amount**, a **unit** (optional, free text), a **category** and a **date**.
+
+**In chat.**
+
+- "Spent 450 on lunch" or "Ran 5 km in 28 min" makes an approval card that shows exactly what will be saved. Nothing is saved until you press **Save**, and you can change the amount, unit, category and day first. A day you did not say is shown as "Today (you didn't say a day)".
+- "Ran 5 km and spent 300 on coffee" gives two separate records on one card (at most 5 per message).
+- "Spent 450" with no category gets one short question ("What was the 450 for?"). The app never fills in a value you did not say: the amount, unit and category must be words that are in your own message.
+- "Sorry, it was 350" changes the latest record of the chat (the card shows the old values), instead of adding a second one.
+- Sending the same message twice saves nothing new: a replayed message is answered with the saved reply, and the same amount, unit, category and day logged within 10 minutes in the same chat is reported as "already saved". Approving the same card twice saves one record.
+- "How much did I spend on food this week?" is answered with totals added up by code from your saved records (with the same period words as the Journal, such as "this month" or "last week"). The reply is fixed text; the AI does not do the sums.
+
+**On the page.** A form (amount, unit with suggestions from the units you used before, category, date starting on today and never in the future), the totals for the chosen range, filters (All, This week, This month, your own dates, a category) and a list where each record can be changed or deleted. The totals are the server's numbers; the browser only formats them.
+
+**Limits.** At most 5000 records per user; an amount is above 0, has up to 2 decimals and is at most 1,000,000,000; a category is at most 40 characters and a unit at most 20. Records stay when the chat they came from is deleted.
+
+**Settings.** `TRACKER_MODEL` and `TRACKER_TIMEOUT_SECONDS` (retriever), `RECORDS_RATE_LIMIT` (orchestrator).
