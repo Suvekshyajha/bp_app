@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
 import { JOURNAL_DRAFT_KEY } from "../services/journalDraft";
@@ -11,6 +11,7 @@ vi.mock("../api", async (original) => ({
   getJournalEntry: vi.fn(),
   saveJournalEntry: vi.fn(),
   deleteJournalEntry: vi.fn(),
+  summarizeJournal: vi.fn(),
 }));
 
 const row = { id: "e1", title: "Proposal", entryDate: "2026-11-20", preview: "Finished it." };
@@ -18,18 +19,10 @@ const full = { id: "e1", title: "Proposal", content: "Finished **it**.", entryDa
 const none = { items: [], total: 0, matched: 0 };
 const one = { items: [row], total: 1, matched: 1 };
 
-function ChatProbe() {
-  const state = useLocation().state as { newChat?: boolean; ask?: string } | null;
-  return <p data-testid="chat">{state?.newChat ? "new chat: " : ""}{state?.ask}</p>;
-}
-
 function open() {
   render(
     <MemoryRouter initialEntries={["/journal"]}>
-      <Routes>
-        <Route path="/journal" element={<JournalPage displayName="Asha" onLogout={vi.fn()} />} />
-        <Route path="/chat" element={<ChatProbe />} />
-      </Routes>
+      <JournalPage displayName="Asha" onLogout={vi.fn()} />
     </MemoryRouter>,
   );
 }
@@ -130,32 +123,91 @@ describe("JournalPage: unsaved writing is kept on this device", () => {
   });
 });
 
-describe("JournalPage: ask the AI", () => {
-  it("opens a new chat with a question about the open entry", async () => {
+describe("JournalPage: summaries stay on this page", () => {
+  const summary = {
+    text: "You finished the **proposal** [J1].",
+    used: [{ id: "e1", title: "Proposal", entryDate: "2026-11-20" }],
+    matched: 1,
+  };
+
+  it("summarizes the open entry in a panel, without leaving the page", async () => {
     vi.mocked(api.getJournal).mockResolvedValue(one);
     vi.mocked(api.getJournalEntry).mockResolvedValue(full);
+    vi.mocked(api.summarizeJournal).mockResolvedValue(summary);
     open();
 
     fireEvent.click(await screen.findByRole("button", { name: /Proposal/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Ask AI about this entry" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Summarize this entry" }));
 
-    expect((await screen.findByTestId("chat")).textContent).toBe(
-      "new chat: Summarize my journal entry from 2026-11-20",
-    );
+    expect(await screen.findByText(/Writing the summary/)).toBeTruthy();
+    const panel = await screen.findByRole("region", { name: /Summary: “Proposal”/ });
+    await waitFor(() => expect(panel.textContent).toContain("You finished the proposal [J1]."));
+    expect(vi.mocked(api.summarizeJournal)).toHaveBeenCalledWith({ entryId: "e1" });
+    expect(panel.textContent).toContain("J1 · ");
   });
 
-  it("asks for a summary of the month", async () => {
+  it("summarizes this week by its dates", async () => {
     vi.mocked(api.getJournal).mockResolvedValue(one);
+    vi.mocked(api.summarizeJournal).mockResolvedValue(summary);
+    open();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Summarize this week" }));
+
+    await screen.findByRole("region", { name: /Summary: This week/ });
+    expect(vi.mocked(api.summarizeJournal).mock.calls[0][0]).toMatchObject({
+      from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    });
+  });
+
+  it("summarizes a search by its topic", async () => {
+    vi.mocked(api.getJournal).mockResolvedValue(one);
+    vi.mocked(api.summarizeJournal).mockResolvedValue(summary);
+    open();
+
+    fireEvent.change(await screen.findByLabelText("Search entries by keyword"), { target: { value: "trip" } });
+    fireEvent.click(await screen.findByRole("button", { name: "About “trip”" }));
+
+    await screen.findByRole("region", { name: /Summary: About “trip”/ });
+    expect(vi.mocked(api.summarizeJournal)).toHaveBeenCalledWith({ topic: "trip" });
+  });
+
+  it("says so when there was nothing to summarize", async () => {
+    vi.mocked(api.getJournal).mockResolvedValue(one);
+    vi.mocked(api.summarizeJournal).mockResolvedValue({ text: "", used: [], matched: 0 });
     open();
 
     fireEvent.click(await screen.findByRole("button", { name: "Summarize this month" }));
 
-    expect((await screen.findByTestId("chat")).textContent).toBe(
-      "new chat: Summarize my journal entries this month",
-    );
+    expect(await screen.findByText("No entries to summarize.")).toBeTruthy();
   });
 
-  it("offers nothing to ask about an empty journal", async () => {
+  it("shows the server's reason when the summary fails, and can be closed", async () => {
+    vi.mocked(api.getJournal).mockResolvedValue(one);
+    vi.mocked(api.summarizeJournal).mockRejectedValue(new Error("Too many journal summaries. Try again in 20 seconds."));
+    open();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Summarize this month" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Too many journal summaries");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("region", { name: /Summary/ })).toBeNull();
+  });
+
+  it("opens an entry the summary was read from", async () => {
+    vi.mocked(api.getJournal).mockResolvedValue(one);
+    vi.mocked(api.getJournalEntry).mockResolvedValue(full);
+    vi.mocked(api.summarizeJournal).mockResolvedValue(summary);
+    open();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Summarize this month" }));
+    const list = await screen.findByRole("list", { name: "Entries read" });
+    fireEvent.click(list.querySelector("button") as HTMLElement);
+
+    await waitFor(() => expect((screen.getByLabelText("Entry title") as HTMLInputElement).value).toBe("Proposal"));
+  });
+
+  it("offers nothing to summarize in an empty journal", async () => {
     open();
     await screen.findByText(/write your first entry/i);
 

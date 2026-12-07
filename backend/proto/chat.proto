@@ -35,6 +35,8 @@ service HistoryService {
     rpc GetJournal (JournalEntryRequest) returns (JournalEntry);
     rpc SaveJournal (JournalEntry) returns (JournalEntry);
     rpc DeleteJournal (JournalEntryRequest) returns (DeleteJournalResponse);
+    // A short summary of some entries, written by the model from those entries only
+    rpc SummarizeJournal (SummarizeJournalRequest) returns (SummarizeJournalResponse);
 }
 
 enum Role {
@@ -350,3 +352,23 @@ message JournalEntryRequest {
 }
 
 message DeleteJournalResponse {}
+
+message SummarizeJournalRequest {
+    string user_id = 1;
+    string entry_id = 2;     // one entry; empty = by dates and topic
+    string date_from = 3;    // YYYY-MM-DD, empty = no limit
+    string date_to = 4;
+    string topic = 5;        // empty = every entry in the dates
+}
+
+message SummaryEntry {
+    string id = 1;
+    string title = 2;
+    string entry_date = 3;   // YYYY-MM-DD
+}
+
+message SummarizeJournalResponse {
+    string text = 1;                 // empty when no entry matched (the model was not asked)
+    repeated SummaryEntry used = 2;  // the entries the model read, in label order: J1, J2 ...
+    int32 matched = 3;               // how many entries matched (more than `used` when capped)
+}

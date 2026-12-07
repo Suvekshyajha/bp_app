@@ -155,6 +155,11 @@ doc_upload_limiter = SlidingWindowRateLimiter(
 )
 
 
+# Journal summaries (each one asks the model): per user, per minute
+journal_summary_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("JOURNAL_SUMMARY_RATE_LIMIT", "6")), window_seconds=60
+)
+
 # Memory searches (each one calls the embedding API): per user, per minute
 memory_search_limiter = SlidingWindowRateLimiter(max_events=15, window_seconds=60)
 

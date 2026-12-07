@@ -32,6 +32,7 @@ none of those names on purpose, so a patch aimed at the wrong place fails
 instead of silently doing nothing.
 """
 
+from turn.journal import summarize as summarize_journal
 from turn.memory import search_memories, set_message_forgotten
 from turn.replay import answer_id_for
 from turn.run import resolve_facts, resolve_proposal, run_turn
@@ -53,5 +54,5 @@ __all__ = [
     "DOC_FIELDS", "Context", "DocumentNotFound", "DocumentNotReady", "Done",
     "FactsProposed", "MessageNotFound", "ProposalNotFound", "Token",
     "TurnInProgress", "WEB_FIELDS", "answer_id_for", "resolve_facts", "resolve_proposal", "run_turn",
-    "search_memories", "set_message_forgotten",
+    "search_memories", "set_message_forgotten", "summarize_journal",
 ]

@@ -1133,3 +1133,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .journal-restore span { margin-right: auto; font-weight: 600; }
 .journal-export { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding-top: 10px; border-top: 1px solid var(--border-soft); color: var(--text-muted); font-size: 12.5px; }
 .journal-export [role="status"] { margin-right: auto; }
+
+/* Journal: the summary panel */
+.journal-summary { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--lavender-soft); animation: rise-in 0.2s var(--ease); }
+.journal-summary-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--text); font-size: 13px; }
+.journal-summary-text { color: var(--text); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.journal-summary-text p { margin: 0 0 8px; }
+.journal-summary-used { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--border-soft); list-style: none; color: var(--text-muted); font-size: 12.5px; }

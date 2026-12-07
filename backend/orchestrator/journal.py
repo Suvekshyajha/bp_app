@@ -14,7 +14,7 @@ import chat_client
 from auth import get_current_user
 from chat_client import ChatServiceError
 from models import User
-from rate_limit import journal_limiter, memory_search_limiter, too_many
+from rate_limit import journal_limiter, journal_summary_limiter, memory_search_limiter, too_many
 
 router = APIRouter(prefix="/journal", tags=["journal"])
 
@@ -23,6 +23,15 @@ class Entry(BaseModel):
     title: str = Field("", max_length=200)
     content: str = Field("", max_length=10_000)
     entry_date: date
+
+
+class SummaryRequest(BaseModel):
+    """What to summarize: one entry, or the entries in some dates and on a topic."""
+
+    entry_id: str = ""
+    date_from: date | None = None
+    date_to: date | None = None
+    topic: str = Field("", max_length=100)
 
 
 def journal_user(user: User = Depends(get_current_user)) -> User:
@@ -78,6 +87,33 @@ async def list_entries(
             date_to.isoformat() if date_to else "",
             limit,
             **({"topic": True} if topic else {}),
+        )
+    except ChatServiceError as error:
+        raise _error(error) from None
+
+
+@router.post("/summary")
+async def summarize(request: SummaryRequest, user: User = Depends(journal_user)):
+    """A short summary written from the chosen entries only. It asks the model,
+    so it has its own, tighter limit."""
+
+    entry_id = _checked_id(request.entry_id) if request.entry_id else ""
+    topic = " ".join(request.topic.split())
+
+    if not (entry_id or request.date_from or request.date_to or topic):
+        raise HTTPException(status_code=400, detail="Choose an entry, dates or a topic to summarize.")
+
+    allowed, retry_after = journal_summary_limiter.allow(user.id)
+
+    if not allowed:
+        raise too_many(retry_after, "journal summaries")
+
+    try:
+        return await chat_client.summarize_journal(
+            user.id, entry_id,
+            request.date_from.isoformat() if request.date_from else "",
+            request.date_to.isoformat() if request.date_to else "",
+            topic,
         )
     except ChatServiceError as error:
         raise _error(error) from None

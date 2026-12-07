@@ -10,6 +10,7 @@ import type {
   ServerMessage,
   JournalEntry,
   JournalList,
+  JournalSummaryResult,
 } from "./types";
 
 export interface HealthResponse {
@@ -409,6 +410,28 @@ export async function saveJournalEntry(
     title: entry.title, content: entry.content, entry_date: entry.entryDate,
   });
   return toEntry(saved as ServerEntry);
+}
+
+// Asks for a summary of one entry, or of the entries in some dates and on a topic
+export async function summarizeJournal(
+  scope: { entryId?: string; from?: string; to?: string; topic?: string },
+): Promise<JournalSummaryResult> {
+  const body = await sendJson<{
+    text: string;
+    used: { id: string; title: string; entry_date: string }[];
+    matched: number;
+  }>("POST", "/api/journal/summary", {
+    entry_id: scope.entryId ?? "",
+    date_from: scope.from || null,
+    date_to: scope.to || null,
+    topic: scope.topic ?? "",
+  });
+
+  return {
+    text: body?.text ?? "",
+    used: (body?.used ?? []).map((e) => ({ id: e.id, title: e.title, entryDate: e.entry_date })),
+    matched: body?.matched ?? 0,
+  };
 }
 
 export async function deleteJournalEntry(id: string): Promise<void> {

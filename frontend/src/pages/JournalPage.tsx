@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { UnauthorizedError, deleteJournalEntry, getJournal, getJournalEntry, saveJournalEntry } from "../api";
-import type { JournalList, JournalSummary } from "../types";
+import { UnauthorizedError, deleteJournalEntry, getJournal, getJournalEntry, saveJournalEntry, summarizeJournal } from "../api";
+import type { JournalList, JournalSummary, JournalSummaryResult } from "../types";
 import { PlusIcon, SearchIcon } from "../components/Icons";
 import { RichEditor } from "../components/RichEditor";
+import { SummaryText } from "../components/SummaryText";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { plainText } from "../services/richText";
 import { countWords, dateRange, localDate, readableDate, type DateFilter } from "../services/journalText";
 import { clearJournalDraft, loadJournalDraft, saveJournalDraft, type SavedDraft } from "../services/journalDraft";
-import { askAboutEntry, askAboutTopic, askSummary } from "../services/journalAsk";
 import { downloadText, fetchAllEntries, printHtml, toMarkdown, toPrintHtml } from "../services/journalExport";
 
 const RECENT = 5;
@@ -76,7 +75,12 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   const [draftKept, setDraftKept] = useState(false);
   const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
   const [exportProblem, setExportProblem] = useState<string | null>(null);
-  const navigate = useNavigate();
+  // The summary shown in its own panel: it is never put in a chat
+  const [summary, setSummary] = useState<
+    { label: string; state: "loading" | "done" | "error"; result?: JournalSummaryResult; problem?: string } | null
+  >(null);
+  const summaryTurn = useRef(0); // the latest summary asked for
+  const summaryRef = useRef<HTMLElement>(null);
 
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
@@ -271,9 +275,25 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     setPending(null);
   };
 
-  // Hands a question about the journal to a new chat, typed ready to send
-  const askChat = (question: string) => {
-    if (mayDiscard()) navigate("/chat", { state: { newChat: true, ask: question } });
+  const summarize = async (label: string, scope: Parameters<typeof summarizeJournal>[0]) => {
+    const turn = ++summaryTurn.current;
+    setSummary({ label, state: "loading" });
+
+    try {
+      const result = await summarizeJournal(scope);
+      if (turn === summaryTurn.current) setSummary({ label, state: "done", result });
+    } catch (failure) {
+      if (turn !== summaryTurn.current || signedOut(failure)) return;
+      setSummary({ label, state: "error", problem: message(failure, "The summary could not be written. Please try again.") });
+    }
+  };
+
+  const summarizePeriod = (period: "week" | "month") =>
+    void summarize(period === "week" ? "This week" : "This month", dateRange(period, new Date()));
+
+  const closeSummary = () => {
+    summaryTurn.current += 1; // an answer still on its way is no longer wanted
+    setSummary(null);
   };
 
   const exportAll = async (kind: "markdown" | "pdf") => {
@@ -441,8 +461,13 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                   {opening ? "Opening…" : saved ? "Saved" : dirty && hasText ? (draftKept ? "Not saved yet · draft kept on this device" : "Not saved yet") : "This entry belongs in your Journal."}
                 </span>
                 {draft.stored && !dirty && (
-                  <button type="button" className="doc-link" onClick={() => askChat(askAboutEntry(draft.entryDate))} disabled={saving || opening}>
-                    Ask AI about this entry
+                  <button
+                    type="button"
+                    className="doc-link"
+                    onClick={() => void summarize("“" + (draft.title.trim() || "Untitled") + "”", { entryId: draft.id })}
+                    disabled={saving || opening}
+                  >
+                    Summarize this entry
                   </button>
                 )}
                 {draft.stored && (
@@ -493,14 +518,56 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                 ))}
               </div>
 
-              <div className="journal-filters" role="group" aria-label="Ask the AI">
-                <span aria-hidden="true">Ask AI</span>
-                <button type="button" disabled={!list || list.total === 0} onClick={() => askChat(askSummary("week"))}>Summarize this week</button>
-                <button type="button" disabled={!list || list.total === 0} onClick={() => askChat(askSummary("month"))}>Summarize this month</button>
+              <div className="journal-filters" role="group" aria-label="Summarize">
+                <span aria-hidden="true">AI summary</span>
+                <button type="button" disabled={!list || list.total === 0 || summary?.state === "loading"} onClick={() => summarizePeriod("week")}>Summarize this week</button>
+                <button type="button" disabled={!list || list.total === 0 || summary?.state === "loading"} onClick={() => summarizePeriod("month")}>Summarize this month</button>
                 {typed && (
-                  <button type="button" onClick={() => askChat(askAboutTopic(typed))}>About “{typed}”</button>
+                  <button type="button" disabled={summary?.state === "loading"} onClick={() => void summarize("About “" + typed + "”", { topic: typed })}>
+                    About “{typed}”
+                  </button>
                 )}
               </div>
+
+              {summary && (
+                <section className="journal-summary" ref={summaryRef} aria-label={"Summary: " + summary.label}>
+                  <div className="journal-summary-head">
+                    <strong>Summary · {summary.label}</strong>
+                    <button type="button" className="doc-link" onClick={closeSummary}>Close</button>
+                  </div>
+                  {summary.state === "loading" && (
+                    <p className="lib-loading" role="status"><span className="doc-spinner" aria-hidden="true" /> Writing the summary…</p>
+                  )}
+                  {summary.state === "error" && <p className="doc-error" role="alert"><span>{summary.problem}</span></p>}
+                  {summary.state === "done" && summary.result && !summary.result.text && (
+                    <p className="journal-empty">No entries to summarize.</p>
+                  )}
+                  {summary.state === "done" && summary.result?.text && (
+                    <>
+                      <SummaryText text={summary.result.text} />
+                      <ul className="journal-summary-used" aria-label="Entries read">
+                        {summary.result.used.map((entry, index) => (
+                          <li key={entry.id}>
+                            <span>J{index + 1} · {readableDate(entry.entryDate)} · </span>
+                            <button
+                              type="button"
+                              className="doc-link"
+                              onClick={() => void openEntry({ id: entry.id, title: entry.title, entryDate: entry.entryDate, preview: "" })}
+                            >
+                              {entry.title || "Untitled"}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                      {summary.result.matched > summary.result.used.length && (
+                        <p className="doc-hint">
+                          Only the newest {summary.result.used.length} of {summary.result.matched} matching entries were read.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </section>
+              )}
 
               {listError && (
                 <p className="doc-error" role="alert">

@@ -120,3 +120,69 @@ def test_topic_mode_is_passed_on_and_has_its_own_limit(logged_in, calls, user, m
 
 def test_an_unknown_search_mode_is_refused(logged_in, calls):
     assert logged_in.get("/api/journal?q=work&mode=magic").status_code == 422
+
+
+# ---------- Summaries ----------
+
+@pytest.fixture
+def summaries(calls, monkeypatch):
+    monkeypatch.setattr(journal, "journal_summary_limiter", SlidingWindowRateLimiter(1000, 60))
+    asked = []
+
+    async def summarize_journal(user_id, entry_id="", date_from="", date_to="", topic=""):
+        asked.append((user_id, entry_id, date_from, date_to, topic))
+        if entry_id and entry_id != ENTRY_ID:
+            raise ChatServiceError(grpc.StatusCode.NOT_FOUND, "x")
+        return {"text": "You finished it [J1].", "used": [
+            {"id": ENTRY_ID, "title": "Proposal", "entry_date": "2026-11-20"}], "matched": 1}
+
+    monkeypatch.setattr(chat_client, "summarize_journal", summarize_journal, raising=False)
+    return asked
+
+
+def test_a_summary_requires_a_login(client, summaries):
+    assert client.post("/api/journal/summary", json={"date_from": "2026-11-01"}).status_code == 401
+    assert summaries == []
+
+
+def test_a_summary_passes_the_session_user_and_what_to_summarize(logged_in, summaries, user):
+    reply = logged_in.post("/api/journal/summary", json={
+        "date_from": "2026-11-01", "date_to": "2026-11-30", "topic": "  work   trip "})
+
+    assert reply.status_code == 200
+    assert reply.json()["text"] == "You finished it [J1]."
+    assert reply.json()["used"][0]["title"] == "Proposal"
+    assert summaries == [(user.id, "", "2026-11-01", "2026-11-30", "work trip")]
+
+
+def test_one_entry_can_be_summarized_and_its_id_is_checked(logged_in, summaries, user):
+    assert logged_in.post("/api/journal/summary", json={"entry_id": ENTRY_ID}).status_code == 200
+    assert summaries[-1] == (user.id, ENTRY_ID, "", "", "")
+    assert logged_in.post("/api/journal/summary", json={"entry_id": "not-an-id"}).status_code == 404
+    assert logged_in.post("/api/journal/summary", json={"entry_id": OTHER_ID}).status_code == 404
+
+
+def test_nothing_to_summarize_is_refused_before_the_service(logged_in, summaries):
+    assert logged_in.post("/api/journal/summary", json={}).status_code == 400
+    assert logged_in.post("/api/journal/summary", json={"topic": "   "}).status_code == 400
+    assert logged_in.post("/api/journal/summary", json={"date_from": "soon"}).status_code == 422
+    assert logged_in.post("/api/journal/summary", json={"topic": "t" * 101}).status_code == 422
+    assert summaries == []
+
+
+def test_summaries_have_their_own_tight_limit(logged_in, summaries, monkeypatch):
+    monkeypatch.setattr(journal, "journal_summary_limiter", SlidingWindowRateLimiter(1, 60))
+    body = {"date_from": "2026-11-01"}
+
+    assert logged_in.post("/api/journal/summary", json=body).status_code == 200
+    assert logged_in.post("/api/journal/summary", json=body).status_code == 429
+    assert len(summaries) == 1
+
+
+def test_a_summary_that_cannot_be_written_is_a_503(logged_in, summaries, monkeypatch):
+    async def down(*args, **kwargs):
+        raise ChatServiceError(grpc.StatusCode.UNAVAILABLE, "x")
+
+    monkeypatch.setattr(chat_client, "summarize_journal", down, raising=False)
+
+    assert logged_in.post("/api/journal/summary", json={"date_from": "2026-11-01"}).status_code == 503

@@ -110,8 +110,9 @@ def _block(entries: list[dict]) -> tuple[str, list[dict]]:
     return "<journal_entries>\n" + "\n".join(lines) + "\n</journal_entries>", used
 
 
-def _finish(answer: str, asked: dict, used: list[dict], matched: int) -> str:
-    """Labels with no entry behind them go; then which entries were used."""
+def _labelled(answer: str, used: list[dict]) -> tuple[str, list[int]]:
+    """The answer without labels that point at no entry, and the numbers of
+    the entries it really cites."""
 
     cited: list[int] = []
 
@@ -121,7 +122,13 @@ def _finish(answer: str, asked: dict, used: list[dict], matched: int) -> str:
         cited.extend(real)
         return " [" + ", ".join(f"J{n}" for n in real) + "]" if real else ""
 
-    answer = _LABEL.sub(keep, answer).strip()
+    return _LABEL.sub(keep, answer).strip(), cited
+
+
+def _finish(answer: str, asked: dict, used: list[dict], matched: int) -> str:
+    """Labels with no entry behind them go; then which entries were used."""
+
+    answer, cited = _labelled(answer, used)
     numbers = sorted(set(cited)) or range(1, len(used) + 1)
     listed = "\n".join(
         f"- J{n} · {_day(used[n - 1]['entry_date'])} {used[n - 1]['entry_date'].year} · "
@@ -193,3 +200,34 @@ async def node_answer_journal(state: TurnState) -> dict:
     write(Done(user_message_id=question_id, assistant_message_id=message_id, answer=text))
 
     return {"user_message_id": question_id, "assistant_message_id": message_id, "answer": text}
+
+
+async def summarize(
+    user_id: str, *, entry_id: str = "", date_from=None, date_to=None, topic: str = "",
+) -> dict:
+    """A short summary of one entry, or of the entries in some dates and on a
+    topic, for the Journal page. Nothing is saved in any chat. It is written
+    from those entries only, like an answer in chat. With no matching entry
+    the text is empty and the model is not asked.
+
+    {"text", "used": the entries the model read (label order), "matched"}"""
+
+    asked = {"from": date_from, "to": date_to, "topic": " ".join(topic.replace('"', " ").split())}
+
+    if entry_id:
+        entries = [await asyncio.to_thread(journal_repo.get_entry, user_id, entry_id)]
+        matched = 1
+        question = "Summarize this journal entry."
+    else:
+        entries, matched = await _entries(user_id, asked)
+        question = f"Summarize these journal entries (searched: {_scope(asked)}). Group them by theme or date."
+
+    if not entries:
+        return {"text": "", "used": [], "matched": 0}
+
+    block, used = _block(entries)
+    parts = [token async for token in llm.stream_journal(question, block)]
+    text, _ = _labelled("".join(parts), used)
+
+    logger.info("Journal summary written from %d entries", len(used))
+    return {"text": text, "used": used, "matched": matched}

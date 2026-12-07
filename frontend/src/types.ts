@@ -214,6 +214,13 @@ export interface JournalSummary {
   content?: string; // short lists carry the full text
 }
 
+// A short summary of some entries, written from those entries only
+export interface JournalSummaryResult {
+  text: string; // empty when no entry matched
+  used: { id: string; title: string; entryDate: string }[]; // J1, J2 ... in this order
+  matched: number; // more than `used` when only the newest were read
+}
+
 export interface JournalList {
   items: JournalSummary[];
   total: number; // all of the user's entries

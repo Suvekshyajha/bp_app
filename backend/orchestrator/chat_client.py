@@ -44,6 +44,8 @@ CHAT_TLS_CLIENT_KEY = os.getenv("CHAT_TLS_CLIENT_KEY")
 CHAT_TIMEOUT_SECONDS = 120
 # A distant database needs seconds for even a few queries
 HISTORY_TIMEOUT_SECONDS = int(os.getenv("HISTORY_TIMEOUT_SECONDS", "25"))
+# A summary asks the model, so it may take longer than a lookup
+SUMMARY_TIMEOUT_SECONDS = int(os.getenv("JOURNAL_SUMMARY_TIMEOUT_SECONDS", "60"))
 # Continuing a chat makes a summary with the model, which takes longer
 CONTINUE_TIMEOUT_SECONDS = 90
 
@@ -455,12 +457,12 @@ def _fact(item) -> dict:
     }
 
 
-async def _history_call(method: str, request):
+async def _history_call(method: str, request, timeout: float | None = None):
     _, history_stub = _stubs()
 
     try:
         return await getattr(history_stub, method)(
-            request, timeout=HISTORY_TIMEOUT_SECONDS, metadata=_metadata()
+            request, timeout=timeout or HISTORY_TIMEOUT_SECONDS, metadata=_metadata()
         )
     except grpc.aio.AioRpcError as error:
         raise ChatServiceError(error.code(), error.details() or "") from error
@@ -617,3 +619,20 @@ async def save_journal(user_id: str, entry_id: str, title: str, content: str, en
 
 async def delete_journal(user_id: str, entry_id: str) -> None:
     await _history_call("DeleteJournal", chat_pb2.JournalEntryRequest(user_id=user_id, id=entry_id))
+
+
+async def summarize_journal(
+    user_id: str, entry_id: str = "", date_from: str = "", date_to: str = "", topic: str = "",
+) -> dict:
+    response = await _history_call(
+        "SummarizeJournal",
+        chat_pb2.SummarizeJournalRequest(
+            user_id=user_id, entry_id=entry_id, date_from=date_from, date_to=date_to, topic=topic,
+        ),
+        timeout=SUMMARY_TIMEOUT_SECONDS,
+    )
+    return {
+        "text": response.text,
+        "used": [{"id": e.id, "title": e.title, "entry_date": e.entry_date} for e in response.used],
+        "matched": response.matched,
+    }

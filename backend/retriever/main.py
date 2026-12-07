@@ -46,6 +46,7 @@ from turn import (
     run_turn,
     search_memories,
     set_message_forgotten,
+    summarize_journal,
 )
 from common.log import set_request_id, setup_logging
 
@@ -847,6 +848,39 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             await context.abort(grpc.StatusCode.NOT_FOUND, "Entry not found.")
 
         return chat_pb2.DeleteJournalResponse()
+
+    async def SummarizeJournal(self, request, context):
+        if not request.user_id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required")
+
+        try:
+            date_from = date.fromisoformat(request.date_from) if request.date_from else None
+            date_to = date.fromisoformat(request.date_to) if request.date_to else None
+        except ValueError:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid date.")
+
+        try:
+            done = await summarize_journal(
+                request.user_id, entry_id=request.entry_id, date_from=date_from,
+                date_to=date_to, topic=strip_hidden_characters(request.topic or "")[:100],
+            )
+        except journal_repo.EntryNotFound:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Entry not found.")
+        except journal_search.SearchUnavailable:
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "Topic search is unavailable.")
+        except Exception as error:
+            # Only the type: a message can hold journal text
+            logger.error("Journal summary failed: %s", type(error).__name__)
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "The summary could not be written just now.")
+
+        return chat_pb2.SummarizeJournalResponse(
+            text=done["text"],
+            used=[
+                chat_pb2.SummaryEntry(id=e["id"], title=e["title"], entry_date=e["entry_date"].isoformat())
+                for e in done["used"]
+            ],
+            matched=done["matched"],
+        )
 
     async def CreateFact(self, request, context):
         content = _fact_text(request.content)
