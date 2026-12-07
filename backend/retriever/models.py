@@ -214,3 +214,26 @@ class JournalEntry(Base):
     updated_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
 
     __table_args__ = (Index("ix_journal_user_date", "user_id", "entry_date"),)
+
+
+class TrackerRecord(Base):
+    """One number the user logged: an amount, a unit, a category and a day
+    (see tracker_repo.py). Amount, unit, category and note are encrypted, so
+    totals are added up in code after reading the user's own rows."""
+
+    __tablename__ = "tracker_records"
+
+    id = Column(String, primary_key=True)  # chosen by the browser, or worked out from a chat message
+    user_id = Column(String, nullable=False)
+    entry_date = Column(Date, nullable=False)  # a calendar day, never shifted
+    amount = Column(EncryptedText, nullable=False)  # a decimal number as text
+    unit = Column(EncryptedText, nullable=False, default="")
+    category = Column(EncryptedText, nullable=False)
+    note = Column(EncryptedText, nullable=True)
+    # Where it was approved in a chat (empty = written on the Expense Tracker page)
+    message_id = Column(String, nullable=True, index=True)
+    conversation_id = Column(String, nullable=True)
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (Index("ix_tracker_user_date", "user_id", "entry_date"),)
