@@ -474,6 +474,9 @@ def _proposed_item(f) -> dict:
     if item["kind"] == "journal":
         item.update(title=f.title, date=f.date, date_unsure=f.date_unsure)
 
+    if item["kind"] == "record":
+        item.update(amount=f.amount, unit=f.unit, category=f.category, date=f.date, date_assumed=f.date_assumed)
+
     return item
 
 
@@ -505,7 +508,8 @@ async def list_facts(user_id: str) -> dict:
 
 async def resolve_fact_proposal(user_id: str, thread_id: str, decisions: list[dict]) -> dict:
     """Approve (optionally reworded) or reject each proposed fact or journal
-    entry. Returns {"remembered": saved facts, "journaled": entries saved}."""
+    entry or number record. Returns {"remembered": saved facts, "journaled":
+    entries saved, "recorded": number records saved}."""
 
     response = await _history_call(
         "ResolveFactProposal",
@@ -516,12 +520,15 @@ async def resolve_fact_proposal(user_id: str, thread_id: str, decisions: list[di
                 chat_pb2.FactDecision(
                     index=d["index"], approve=d["approve"], text=d.get("text") or "",
                     title=d.get("title") or "", date=d.get("date") or "",
+                    amount=d.get("amount") or "", unit=d.get("unit") or "", category=d.get("category") or "",
                 )
                 for d in decisions
             ],
         ),
     )
-    return {"remembered": list(response.remembered), "journaled": response.journaled}
+    return {
+        "remembered": list(response.remembered), "journaled": response.journaled, "recorded": response.recorded,
+    }
 
 
 async def create_fact(user_id: str, content: str) -> dict:

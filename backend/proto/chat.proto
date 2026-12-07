@@ -130,10 +130,14 @@ message ProposedFact {
     string op = 2;              // "add", "update" or "replace"
     string text = 3;            // the proposed fact
     string previous = 4;        // update/replace: the fact it would change
-    string kind = 5;            // "fact" (empty = fact) or "journal"
+    string kind = 5;            // "fact" (empty = fact), "journal" or "record"
     string title = 6;           // journal only
     string date = 7;            // journal only: YYYY-MM-DD, worked out by code
     bool date_unsure = 8;       // journal only: the message gave no clear day
+    string amount = 9;          // record only: a decimal number as text
+    string unit = 10;           // record only ("" = no unit)
+    string category = 11;       // record only
+    bool date_assumed = 12;     // record only: the message gave no day, so today is in date
 }
 
 message FactProposal {
@@ -283,7 +287,10 @@ message FactDecision {
     bool approve = 2;
     string text = 3;            // the user's wording (empty = as proposed)
     string title = 4;           // journal only (empty = as proposed)
-    string date = 5;            // journal only: YYYY-MM-DD (empty = as proposed)
+    string date = 5;            // journal and record: YYYY-MM-DD (empty = as proposed)
+    string amount = 6;          // record only (empty = as proposed)
+    string unit = 7;            // record only (empty = as proposed)
+    string category = 8;        // record only (empty = as proposed)
 }
 
 message ResolveFactProposalRequest {
@@ -295,6 +302,7 @@ message ResolveFactProposalRequest {
 message ResolveFactProposalResponse {
     repeated string remembered = 1;        // the facts that were saved
     int32 journaled = 2;                   // journal entries that were saved
+    int32 recorded = 3;                    // number records that were saved
 }
 
 message CreateFactRequest {

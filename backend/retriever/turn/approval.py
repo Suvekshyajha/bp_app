@@ -7,6 +7,8 @@ from datetime import date, datetime, timedelta, timezone
 import facts
 import facts_repo
 import journal_repo
+import tracker_parse
+import tracker_repo
 from turn import shared
 from turn.shared import FactsProposed, TurnState, _logged
 
@@ -142,6 +144,44 @@ async def _save_journal(state: TurnState, approved: list[dict]) -> int:
     return saved
 
 
+async def _save_records(state: TurnState, approved: list[dict]) -> int:
+    """Save the approved number records, with the values the user saw (and
+    edited) on the card. An edit that is not valid keeps the proposed value.
+    Returns how many were saved or changed."""
+
+    saved = 0
+
+    for entry in approved:
+        change, decision = entry["change"], entry["decision"]
+        amount = tracker_parse.check_amount(decision.get("amount")) or tracker_parse.check_amount(change["amount"])
+
+        if amount is None:
+            continue
+
+        category = tracker_parse.clean_category(decision.get("category")) or change["category"]
+        unit = tracker_parse.clean_unit(decision.get("unit")) or change.get("unit", "")
+        day = _edited_day(decision.get("date"), change["date"])
+
+        if change["op"] == "update":
+            done = await asyncio.to_thread(
+                tracker_repo.update_record, state["user_id"], change["record_id"],
+                amount=amount, unit=unit, category=category, day=day,
+            )
+            saved += 1 if done else 0
+            continue
+
+        # One id per message and item: approving again cannot add a second
+        record_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"record:{state['user_message_id']}:{entry['index']}"))
+
+        if await asyncio.to_thread(
+            tracker_repo.save_record, state["user_id"], record_id, amount, unit, category, day,
+            state["user_message_id"], state["conversation_id"],
+        ):
+            saved += 1
+
+    return saved
+
+
 def route_after_propose(state: TurnState) -> str:
     return "approve" if state.get("fact_changes") else "end"
 
@@ -166,6 +206,7 @@ async def node_save_facts(state: TurnState) -> dict:
     changes = state.get("fact_changes") or []
     approved_facts = []
     approved_entries = []
+    approved_records = []
 
     for decision in state.get("fact_decisions") or []:
         index = decision.get("index")
@@ -178,6 +219,10 @@ async def node_save_facts(state: TurnState) -> dict:
 
         change = dict(changes[index])
         text = " ".join(str(decision.get("text") or "").split())
+
+        if change.get("kind") == "record":
+            approved_records.append({"index": index, "change": change, "decision": decision})
+            continue
 
         if (change.get("kind") or "fact") == "journal":
             title = " ".join(str(decision.get("title") or "").split())
@@ -198,6 +243,7 @@ async def node_save_facts(state: TurnState) -> dict:
 
     # The journal first: it needs no outside service, and a proposal can be
     # decided only once, so a failure saving facts must not lose the entries
+    recorded = await _save_records(state, approved_records) if approved_records else 0
     journaled = await _save_journal(state, approved_entries) if approved_entries else 0
     remembered = await facts.save_approved_facts(
         state["user_id"],
@@ -206,4 +252,7 @@ async def node_save_facts(state: TurnState) -> dict:
         approved_facts,
     )
 
-    return {"remembered": remembered, "journaled": journaled, "fact_changes": [], "fact_decisions": []}
+    return {
+        "remembered": remembered, "journaled": journaled, "recorded": recorded,
+        "fact_changes": [], "fact_decisions": [],
+    }

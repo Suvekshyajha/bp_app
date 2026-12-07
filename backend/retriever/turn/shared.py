@@ -131,6 +131,7 @@ class TurnState(TypedDict, total=False):
     fact_decisions: list[dict]  # the user's answer to the proposal
     remembered: list[str]  # the facts saved after approval
     journaled: int  # journal entries saved after approval
+    recorded: int  # number records saved after approval
     injection_found: bool  # set by check_input
     tracker: dict | None  # what read_tracker found in the message (text only: it is saved when the graph pauses)
     care_level: str  # set by assess_care, one of CARE_LEVELS

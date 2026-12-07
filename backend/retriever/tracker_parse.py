@@ -112,6 +112,20 @@ def _parse_amount(text: str) -> Decimal | None:
     return amount if 0 < amount <= MAX_AMOUNT else None
 
 
+def check_amount(text: str) -> Decimal | None:
+    """An amount typed on a card or form: a plain positive number, else None."""
+
+    return _parse_amount(text)
+
+
+def clean_category(text: str) -> str:
+    return _tidy(text, MAX_CATEGORY_CHARS)
+
+
+def clean_unit(text: str) -> str:
+    return _tidy(text, MAX_UNIT_CHARS)
+
+
 def _numbers_in(message: str) -> set[Decimal]:
     found = set()
 

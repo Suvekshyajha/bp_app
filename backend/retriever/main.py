@@ -16,6 +16,7 @@ import chat_pb2_grpc
 import facts
 import facts_repo
 import journal_repo
+import tracker_parse
 import journal_search
 import repository
 import rerank
@@ -768,6 +769,9 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
                 "text": strip_hidden_characters(d.text or "")[: journal_repo.MAX_CHAT_ENTRY_CHARS + 1],
                 "title": strip_hidden_characters(d.title or "")[: journal_repo.MAX_TITLE_CHARS],
                 "date": d.date[:10],
+                "amount": d.amount[:20],
+                "unit": d.unit[:tracker_parse.MAX_UNIT_CHARS],
+                "category": d.category[:tracker_parse.MAX_CATEGORY_CHARS],
             }
             for d in request.decisions[:20]
         ]
@@ -781,7 +785,7 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             await context.abort(grpc.StatusCode.UNAVAILABLE, "Could not save the facts.")
 
         return chat_pb2.ResolveFactProposalResponse(
-            remembered=result["remembered"], journaled=result["journaled"]
+            remembered=result["remembered"], journaled=result["journaled"], recorded=result["recorded"]
         )
 
     async def ListJournal(self, request, context):
@@ -995,6 +999,10 @@ def to_proposal(item: dict):
                 title=str(entry.get("title", "")),
                 date=str(entry.get("date", "")),
                 date_unsure=bool(entry.get("date_unsure")),
+                amount=str(entry.get("amount", "")),
+                unit=str(entry.get("unit", "")),
+                category=str(entry.get("category", "")),
+                date_assumed=bool(entry.get("date_assumed")),
             )
             for entry in item["items"]
         ],

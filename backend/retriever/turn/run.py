@@ -58,6 +58,7 @@ async def resolve_proposal(user_id: str, thread_id: str, decisions: list[dict]) 
     return {
         "remembered": list((result or {}).get("remembered") or []),
         "journaled": int((result or {}).get("journaled") or 0),
+        "recorded": int((result or {}).get("recorded") or 0),
     }
 
 

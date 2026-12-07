@@ -313,7 +313,11 @@ class FactDecision(BaseModel):
     # A fact is at most MAX_FACT_CHARS; a journal entry longer (checked per kind)
     text: str | None = Field(default=None, max_length=2000)
     title: str | None = Field(default=None, max_length=200)
-    date: date_type | None = None  # journal entries only
+    date: date_type | None = None  # journal entries and number records
+    # Number records only; the retriever checks them again and keeps the proposed value if invalid
+    amount: str | None = Field(default=None, max_length=20)
+    unit: str | None = Field(default=None, max_length=20)
+    category: str | None = Field(default=None, max_length=40)
 
 
 class ResolveRequest(BaseModel):
