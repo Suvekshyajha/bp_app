@@ -172,3 +172,38 @@ def test_an_empty_unit_in_a_decision_keeps_the_proposed_unit(tracker):
     decide(card.thread_id, [{"index": 0, "approve": True, "unit": ""}])
 
     assert [r["unit"] for r in stored()] == ["km"]
+
+
+def test_approving_a_second_identical_card_saves_nothing_new(tracker):
+    """Sent twice before the first card was answered: both cards are shown, but
+    only one record is saved."""
+
+    first = logged(tracker[1])
+    second = card_of(ask("Spent 450 on lunch"))
+
+    assert first.thread_id != second.thread_id
+
+    one = decide(first.thread_id, [{"index": 0, "approve": True}])
+    two = decide(second.thread_id, [{"index": 0, "approve": True}])
+
+    assert (one["recorded"], two["recorded"]) == (1, 0)
+    assert [(r["amount"], r["category"]) for r in stored()] == [(Decimal("450"), "lunch")]
+
+
+def test_two_identical_items_in_one_message_are_both_saved(tracker):
+    tracker[1]["items"] = [item("300", "", "coffee"), item("300", "", "coffee")]
+    card = card_of(ask("Spent 300 on coffee and 300 on coffee"))
+
+    result = decide(card.thread_id, [{"index": 0, "approve": True}, {"index": 1, "approve": True}])
+
+    assert result["recorded"] == 2 and len(stored()) == 2
+
+
+def test_a_same_looking_record_on_another_day_or_in_another_chat_is_not_a_repeat(tracker):
+    keep("450", "lunch", date(2026, 12, 9))
+    keep("450", "lunch", TODAY, chat="another-chat")
+    card = logged(tracker[1])
+
+    result = decide(card.thread_id, [{"index": 0, "approve": True}])
+
+    assert result["recorded"] == 1 and len(stored()) == 3

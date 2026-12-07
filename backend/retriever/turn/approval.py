@@ -149,7 +149,7 @@ async def _save_records(state: TurnState, approved: list[dict]) -> int:
     edited) on the card. An edit that is not valid keeps the proposed value.
     Returns how many were saved or changed."""
 
-    saved = 0
+    ready = []
 
     for entry in approved:
         change, decision = entry["change"], entry["decision"]
@@ -158,25 +158,46 @@ async def _save_records(state: TurnState, approved: list[dict]) -> int:
         if amount is None:
             continue
 
-        category = tracker_parse.clean_category(decision.get("category")) or change["category"]
         typed = str(decision.get("unit") or "").strip()
-        unit = "" if typed == tracker_parse.NO_UNIT else tracker_parse.clean_unit(typed) or change.get("unit", "")
-        day = _edited_day(decision.get("date"), change["date"])
 
-        if change["op"] == "update":
+        ready.append({
+            "index": entry["index"], "change": change, "amount": amount,
+            "category": tracker_parse.clean_category(decision.get("category")) or change["category"],
+            "unit": "" if typed == tracker_parse.NO_UNIT else tracker_parse.clean_unit(typed) or change.get("unit", ""),
+            "day": _edited_day(decision.get("date"), change["date"]),
+        })
+
+    # Repeats are looked for before anything from this card is saved: the same
+    # message sent twice (two cards) saves nothing new, while two equal items
+    # in one message are both kept
+    repeats = [
+        None if r["change"]["op"] == "update" else await asyncio.to_thread(
+            tracker_repo.find_repeat, state["user_id"], state["conversation_id"], r["amount"], r["unit"],
+            r["category"], r["day"],
+        )
+        for r in ready
+    ]
+
+    saved = 0
+
+    for r, again in zip(ready, repeats):
+        if again:
+            continue
+
+        if r["change"]["op"] == "update":
             done = await asyncio.to_thread(
-                tracker_repo.update_record, state["user_id"], change["record_id"],
-                amount=amount, unit=unit, category=category, day=day,
+                tracker_repo.update_record, state["user_id"], r["change"]["record_id"],
+                amount=r["amount"], unit=r["unit"], category=r["category"], day=r["day"],
             )
             saved += 1 if done else 0
             continue
 
         # One id per message and item: approving again cannot add a second
-        record_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"record:{state['user_message_id']}:{entry['index']}"))
+        record_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"record:{state['user_message_id']}:{r['index']}"))
 
         if await asyncio.to_thread(
-            tracker_repo.save_record, state["user_id"], record_id, amount, unit, category, day,
-            state["user_message_id"], state["conversation_id"],
+            tracker_repo.save_record, state["user_id"], record_id, r["amount"], r["unit"], r["category"],
+            r["day"], state["user_message_id"], state["conversation_id"],
         ):
             saved += 1
 
