@@ -3,6 +3,19 @@ import type { ExpenseRecord } from "../types";
 import { MAX_CATEGORY_CHARS, MAX_UNIT_CHARS, cleanCategory, cleanUnit, parseAmount } from "../services/expenseText";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const WEIGHT = /^\d{1,4}(\.\d{1,2})?$/;
+const MAX_WEIGHT_UNIT_CHARS = 10;
+
+// A whole number in a range, or null when the text is not one. Empty is "not given" (0).
+function whole(text: string, high: number): number | null {
+  const tidy = text.trim();
+
+  if (tidy === "") return 0;
+
+  const value = Number(tidy);
+
+  return /^\d{1,5}$/.test(tidy) && value >= 1 && value <= high ? value : null;
+}
 
 // The form to add a record, or to change the one being edited. The unit is
 // free text: the suggestions are only the units the user has used before.
@@ -15,6 +28,7 @@ export function ExpenseForm({
   saving,
   error,
   priceOptional = false,
+  workout = false,
   onSave,
   onCancel,
 }: {
@@ -24,31 +38,59 @@ export function ExpenseForm({
   saving: boolean;
   error: string;
   priceOptional?: boolean; // a checklist item: the price may be left empty (saved as 0)
+  workout?: boolean; // a workout list: sets, reps, weight and minutes, and the amount is an optional distance
   onSave: (id: string, record: Omit<ExpenseRecord, "id">) => void;
   onCancel: () => void;
 }) {
-  const [amount, setAmount] = useState(priceOptional && editing?.amount === "0" ? "" : (editing?.amount ?? ""));
+  const [amount, setAmount] = useState((priceOptional || workout) && editing?.amount === "0" ? "" : (editing?.amount ?? ""));
   const [unit, setUnit] = useState(editing?.unit ?? "");
   const [category, setCategory] = useState(editing?.category ?? "");
   const [day, setDay] = useState(editing?.entryDate ?? today);
+  const [sets, setSets] = useState(editing?.sets ? String(editing.sets) : "");
+  const [reps, setReps] = useState(editing?.reps ? String(editing.reps) : "");
+  const [weight, setWeight] = useState(editing?.weight ?? "");
+  const [weightUnit, setWeightUnit] = useState(editing?.weightUnit ?? "");
+  const [minutes, setMinutes] = useState(editing?.minutes ? String(editing.minutes) : "");
   const id = useRef(editing?.id ?? crypto.randomUUID());
 
-  const checked = priceOptional && amount.trim() === "" ? "0" : parseAmount(amount, priceOptional);
+  const optionalAmount = priceOptional || workout;
+  const checked = optionalAmount && amount.trim() === "" ? "0" : parseAmount(amount, optionalAmount);
   const tidyCategory = cleanCategory(category);
-  const valid = checked !== null && tidyCategory !== "" && DAY.test(day) && day <= today;
+
+  // Workout details: empty means not given; anything else must be in range
+  const setsNumber = whole(sets, 999);
+  const repsNumber = whole(reps, 9999);
+  const minutesNumber = whole(minutes, 1440);
+  const weightText = weight.trim();
+  const weightOk = weightText === "" || (WEIGHT.test(weightText) && Number(weightText) > 0);
+  const detailsOk = !workout || (setsNumber !== null && repsNumber !== null && minutesNumber !== null && weightOk);
+  const hasDetail = !!setsNumber || !!repsNumber || !!minutesNumber || weightText !== "";
+  const hasAmount = checked !== null && Number(checked) > 0;
+  const something = !workout || hasAmount || hasDetail; // a workout needs a distance or at least one detail
+
+  const valid = checked !== null && detailsOk && something && tidyCategory !== "" && DAY.test(day) && day <= today;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
 
     if (!valid || saving || checked === null) return;
 
-    onSave(id.current, { amount: checked, unit: cleanUnit(unit), category: tidyCategory, entryDate: day });
+    onSave(id.current, {
+      amount: checked,
+      unit: workout && !hasAmount ? "" : cleanUnit(unit),
+      category: tidyCategory,
+      entryDate: day,
+      ...(workout && setsNumber ? { sets: setsNumber } : {}),
+      ...(workout && repsNumber ? { reps: repsNumber } : {}),
+      ...(workout && weightText ? { weight: weightText, ...(weightUnit.trim() ? { weightUnit: weightUnit.trim().slice(0, MAX_WEIGHT_UNIT_CHARS) } : {}) } : {}),
+      ...(workout && minutesNumber ? { minutes: minutesNumber } : {}),
+    });
   };
 
   return (
     <form className="expense-form" onSubmit={submit} aria-label={editing ? "Change record" : "Add a record"}>
       <div className="expense-field">
-        <label htmlFor="expense-amount">{priceOptional ? "Price (optional)" : "Amount"}</label>
+        <label htmlFor="expense-amount">{workout ? "Distance (optional)" : priceOptional ? "Price (optional)" : "Amount"}</label>
         <input id="expense-amount" name="expense-amount" type="text" inputMode="decimal" autoComplete="off"
           value={amount} aria-invalid={amount !== "" && checked === null} disabled={saving}
           onChange={(event) => setAmount(event.target.value)} />
@@ -74,8 +116,41 @@ export function ExpenseForm({
           onChange={(event) => setDay(event.target.value)} />
       </div>
 
+      {workout && (
+        <>
+          <div className="expense-field">
+            <label htmlFor="workout-sets">Sets</label>
+            <input id="workout-sets" name="workout-sets" type="text" inputMode="numeric" autoComplete="off"
+              value={sets} aria-invalid={setsNumber === null} disabled={saving} onChange={(event) => setSets(event.target.value)} />
+          </div>
+          <div className="expense-field">
+            <label htmlFor="workout-reps">Reps</label>
+            <input id="workout-reps" name="workout-reps" type="text" inputMode="numeric" autoComplete="off"
+              value={reps} aria-invalid={repsNumber === null} disabled={saving} onChange={(event) => setReps(event.target.value)} />
+          </div>
+          <div className="expense-field">
+            <label htmlFor="workout-weight">Weight</label>
+            <input id="workout-weight" name="workout-weight" type="text" inputMode="decimal" autoComplete="off"
+              value={weight} aria-invalid={!weightOk} disabled={saving} onChange={(event) => setWeight(event.target.value)} />
+          </div>
+          <div className="expense-field">
+            <label htmlFor="workout-weight-unit">Weight unit</label>
+            <input id="workout-weight-unit" name="workout-weight-unit" type="text" autoComplete="off" placeholder="kg"
+              maxLength={MAX_WEIGHT_UNIT_CHARS} value={weightUnit} disabled={saving} onChange={(event) => setWeightUnit(event.target.value)} />
+          </div>
+          <div className="expense-field">
+            <label htmlFor="workout-minutes">Minutes</label>
+            <input id="workout-minutes" name="workout-minutes" type="text" inputMode="numeric" autoComplete="off"
+              value={minutes} aria-invalid={minutesNumber === null} disabled={saving} onChange={(event) => setMinutes(event.target.value)} />
+          </div>
+          {!detailsOk && (
+            <p className="expense-hint">Sets, reps and minutes are whole numbers, and weight has up to 2 decimals.</p>
+          )}
+        </>
+      )}
+
       {amount !== "" && checked === null && (
-        <p className="expense-hint">Enter an amount above 0 with up to 2 decimals.</p>
+        <p className="expense-hint">{workout ? "Enter a distance with up to 2 decimals." : "Enter an amount above 0 with up to 2 decimals."}</p>
       )}
       {error && <p className="memory-error" role="alert">{error}</p>}
 

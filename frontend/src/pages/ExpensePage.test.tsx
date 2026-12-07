@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
-import { dateRange, localDate } from "../services/journalText";
+import { dateRange, localDate, readableDate } from "../services/journalText";
 import { ExpensePage } from "./ExpensePage";
 
 vi.mock("../api", async (original) => ({
@@ -376,6 +376,144 @@ describe("ExpensePage", () => {
 
     expect(screen.queryByLabelText("By month")).toBeNull();
     expect(screen.getByText("Workout list")).toBeTruthy();
+  });
+
+  // ---------- Workout lists ----------
+
+  const bench = { id: "b1", amount: "0", unit: "", category: "bench press", entryDate: "2026-12-05", sets: 3, reps: 10, weight: "40", weightUnit: "kg" };
+  const jog = { id: "b2", amount: "5", unit: "km", category: "ran", entryDate: "2026-12-04", minutes: 28 };
+
+  async function openGym() {
+    vi.mocked(api.getRecords).mockImplementation(async (options) =>
+      options.listId === "w1" ? listOf(bench, jog) : listOf(row),
+    );
+    open();
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Gym (2)" }));
+    await screen.findByRole("heading", { level: 2, name: "Gym" });
+    await screen.findByText("3 x 10 at 40 kg");
+  }
+
+  it("a workout list shows its training overview instead of money totals", async () => {
+    await openGym();
+
+    expect(screen.getByRole("heading", { name: "Your training" })).toBeTruthy();
+    expect(screen.queryByLabelText("Total of this list")).toBeNull();
+    expect(screen.queryByLabelText("Totals")).toBeNull();
+    expect(screen.queryByLabelText("By month")).toBeNull();
+  });
+
+  it("an ordinary list has no training overview and keeps its totals", async () => {
+    open();
+    await ready();
+
+    expect(screen.queryByRole("heading", { name: "Your training" })).toBeNull();
+    expect(screen.getByLabelText("Total of this list")).toBeTruthy();
+    expect(screen.getByLabelText("Totals")).toBeTruthy();
+  });
+
+  it("reads the last twelve months of the workout list for the overview", async () => {
+    await openGym();
+
+    const wanted = vi.mocked(api.getRecords).mock.calls.map((call) => call[0]).filter((o) => o.listId === "w1" && o.from);
+
+    expect(wanted.length).toBeGreaterThan(0);
+    expect(wanted[wanted.length - 1].limit).toBe(1000);
+  });
+
+  it("each workout reads like a log line instead of an amount of 0", async () => {
+    await openGym();
+
+    expect(screen.getByText("3 x 10 at 40 kg")).toBeTruthy();
+    expect(screen.getByText("5 km, 28 min")).toBeTruthy();
+    expect(screen.queryByText("0")).toBeNull();
+  });
+
+  it("the form in a workout list has the workout fields", async () => {
+    await openGym();
+
+    for (const name of ["Sets", "Reps", "Weight", "Weight unit", "Minutes", "Distance (optional)"]) {
+      expect(screen.getByLabelText(name)).toBeTruthy();
+    }
+  });
+
+  it("saves a workout into the open list with its details", async () => {
+    await openGym();
+
+    type("Category", "squat");
+    type("Sets", "4");
+    type("Reps", "8");
+    type("Weight", "60");
+    type("Weight unit", "kg");
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(api.saveRecord).toHaveBeenCalled());
+    expect(vi.mocked(api.saveRecord).mock.calls[0][0]).toMatch(UUID);
+    expect(vi.mocked(api.saveRecord).mock.calls[0][1]).toMatchObject({
+      amount: "0", unit: "", category: "squat", sets: 4, reps: 8, weight: "60", weightUnit: "kg", listId: "w1",
+    });
+  });
+
+  it("editing a workout fills its details", async () => {
+    await openGym();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+
+    expect(field("Sets").value).toBe("3");
+    expect(field("Reps").value).toBe("10");
+    expect(field("Weight").value).toBe("40");
+    expect(field("Weight unit").value).toBe("kg");
+  });
+
+  it("clicking a day on the calendar shows just that day's workouts", async () => {
+    const day = localDate(new Date());
+    const todays = { ...bench, id: "b3", entryDate: day };
+    vi.mocked(api.getRecords).mockImplementation(async (options) =>
+      options.listId === "w1" ? listOf(todays) : listOf(row),
+    );
+    open();
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Gym (2)" }));
+    await screen.findByText("3 x 10 at 40 kg");
+
+    fireEvent.click(await screen.findByRole("button", { name: readableDate(day) + ", 1 workout" }));
+
+    expect(field("From").value).toBe(day);
+    expect(field("To").value).toBe(day);
+  });
+
+  it("the weekly goal is kept for that list", async () => {
+    window.localStorage.clear();
+    await openGym();
+
+    fireEvent.change(screen.getByLabelText("Weekly goal (days)"), { target: { value: "5" } });
+
+    expect((screen.getByLabelText("Weekly goal (days)") as HTMLSelectElement).value).toBe("5");
+    expect(window.localStorage.getItem("workout-goal:w1")).toBe("5");
+
+    cleanup();
+    await openGym();
+
+    expect((screen.getByLabelText("Weekly goal (days)") as HTMLSelectElement).value).toBe("5");
+  });
+
+  it("the weekly goal starts at 3 days, and a bad stored value is ignored", async () => {
+    window.localStorage.setItem("workout-goal:w1", "banana");
+    await openGym();
+
+    expect((screen.getByLabelText("Weekly goal (days)") as HTMLSelectElement).value).toBe("3");
+  });
+
+  it("a failed read of the overview shows a plain message and keeps the page", async () => {
+    vi.mocked(api.getRecords).mockImplementation(async (options) => {
+      if (options.listId === "w1" && options.from && options.limit === 1000) throw new Error("boom");
+      return options.listId === "w1" ? listOf(bench, jog) : listOf(row);
+    });
+    open();
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Gym (2)" }));
+
+    expect(await screen.findByText("Could not load your records. Please try again.")).toBeTruthy();
   });
 
   // ---------- Checklist lists ----------

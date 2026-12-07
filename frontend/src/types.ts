@@ -260,6 +260,12 @@ export interface ExpenseRecord {
   entryDate: string; // YYYY-MM-DD
   listId?: string; // the list it belongs to (none = the default list when saving)
   done?: boolean; // a checklist item that has been ticked off (bought)
+  // Workout details, in a workout list; missing = not given
+  sets?: number;
+  reps?: number;
+  weight?: string; // a decimal number as text
+  weightUnit?: string;
+  minutes?: number;
 }
 
 // A named list of records: "Groceries" (spending) or "Workouts" (workout)

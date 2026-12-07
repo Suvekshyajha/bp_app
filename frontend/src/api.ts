@@ -469,12 +469,18 @@ export async function deleteJournalEntry(id: string): Promise<void> {
 
 // ---------- Expense Tracker ----------
 
-interface ServerRecord { id: string; amount: string; unit: string; category: string; entry_date: string; list_id?: string; done?: boolean }
+interface ServerRecord { id: string; amount: string; unit: string; category: string; entry_date: string; list_id?: string; done?: boolean
+  sets?: number; reps?: number; weight?: string; weight_unit?: string; minutes?: number }
 
 const toRecord = (r: ServerRecord): ExpenseRecord => ({
   id: r.id, amount: r.amount, unit: r.unit, category: r.category, entryDate: r.entry_date,
   ...(r.list_id ? { listId: r.list_id } : {}),
   ...(r.done ? { done: true } : {}),
+  ...(r.sets ? { sets: r.sets } : {}),
+  ...(r.reps ? { reps: r.reps } : {}),
+  ...(r.weight ? { weight: r.weight } : {}),
+  ...(r.weight_unit ? { weightUnit: r.weight_unit } : {}),
+  ...(r.minutes ? { minutes: r.minutes } : {}),
 });
 
 function recordParams(
@@ -503,6 +509,11 @@ export async function saveRecord(id: string, record: Omit<ExpenseRecord, "id">):
   const saved = await sendJson<ServerRecord>("PUT", "/api/records/" + encodeURIComponent(id), {
     amount: record.amount, unit: record.unit, category: record.category, entry_date: record.entryDate,
     ...(record.listId ? { list_id: record.listId } : {}),
+    ...(record.sets ? { sets: record.sets } : {}),
+    ...(record.reps ? { reps: record.reps } : {}),
+    ...(record.weight ? { weight: record.weight } : {}),
+    ...(record.weightUnit ? { weight_unit: record.weightUnit } : {}),
+    ...(record.minutes ? { minutes: record.minutes } : {}),
   });
   return toRecord(saved as ServerRecord);
 }

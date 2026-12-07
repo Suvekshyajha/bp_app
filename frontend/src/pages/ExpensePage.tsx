@@ -17,10 +17,12 @@ import { ExpenseForm } from "../components/ExpenseForm";
 import { ExpenseLists } from "../components/ExpenseLists";
 import { ExpenseMonths } from "../components/ExpenseMonths";
 import { ExpenseTotals } from "../components/ExpenseTotals";
+import { WorkoutOverview } from "../components/WorkoutOverview";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { addAmounts, monthlyTotals, monthsBack, type MonthTotal } from "../services/expenseMonths";
 import { cleanCategory, formatAmount } from "../services/expenseText";
 import { dateRange, localDate, readableDate, type DateFilter } from "../services/journalText";
+import { describeWorkout } from "../services/workoutStats";
 
 const SHOWN = 200; // the newest records listed; the totals always cover all of them
 const ALL_FROM = "1970-01-01";
@@ -36,6 +38,18 @@ const FILTERS: { id: DateFilter; label: string }[] = [
 
 interface Listed { items: ExpenseRecord[]; total: number; matched: number }
 
+const DEFAULT_GOAL = 3; // workout days wanted per week until the user picks another
+
+// The weekly goal is a personal setting kept in the browser, per list
+function readGoal(listId: string): number {
+  try {
+    const stored = Number(window.localStorage.getItem("workout-goal:" + listId));
+    return Number.isInteger(stored) && stored >= 1 && stored <= 7 ? stored : DEFAULT_GOAL;
+  } catch {
+    return DEFAULT_GOAL;
+  }
+}
+
 export function ExpensePage({ displayName, onLogout }: { displayName: string; onLogout: () => void }) {
   const [filter, setFilter] = useState<DateFilter>("all");
   const [from, setFrom] = useState("");
@@ -45,6 +59,8 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   const [lists, setLists] = useState<TrackerList[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [months, setMonths] = useState<{ rows: MonthTotal[]; capped: boolean } | null>(null);
+  const [training, setTraining] = useState<{ items: ExpenseRecord[]; capped: boolean; since: string } | null>(null);
+  const [goals, setGoals] = useState<Record<string, number>>({});
   const [list, setList] = useState<Listed | null>(null);
   const [totals, setTotals] = useState<ExpenseTotal[] | null>(null);
   const [units, setUnits] = useState<string[]>([]);
@@ -105,8 +121,9 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     Promise.all([
       getRecords({ from: rangeFrom, to: rangeTo, category: category || undefined, limit: SHOWN, listId: selectedId }),
       getRecordTotals({ from: rangeFrom ?? ALL_FROM, to: rangeTo ?? ALL_TO, category: category || undefined, listId: selectedId }),
-      // The month breakdown is for money lists, over the last twelve months whatever the date filter is
-      kind === "spending"
+      // The month breakdown (money lists) and the training overview (workout lists) cover the
+      // last twelve months, whatever the date filter is
+      kind === "spending" || kind === "workout"
         ? getRecords({ from: monthsBack(new Date(), 11), limit: MONTH_RECORDS, listId: selectedId })
         : Promise.resolve(null),
     ])
@@ -115,7 +132,12 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
 
         setList(records);
         setTotals(sums);
-        setMonths(recent ? { rows: monthlyTotals(recent.items), capped: recent.matched > recent.items.length } : null);
+        setMonths(recent && kind === "spending" ? { rows: monthlyTotals(recent.items), capped: recent.matched > recent.items.length } : null);
+        setTraining(
+          recent && kind === "workout"
+            ? { items: recent.items, capped: recent.matched > recent.items.length, since: monthsBack(new Date(), 11) }
+            : null,
+        );
         setLoadError("");
       })
       .catch((failure: unknown) => {
@@ -275,6 +297,19 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   };
 
   const checklist = selected?.checklist ?? false;
+  const workout = kind === "workout";
+  const goal = selectedId ? (goals[selectedId] ?? readGoal(selectedId)) : DEFAULT_GOAL;
+
+  const chooseGoal = (days: number) => {
+    if (!selectedId) return;
+
+    try {
+      window.localStorage.setItem("workout-goal:" + selectedId, String(days));
+    } catch {
+      // a browser that will not keep it still shows the goal for this visit
+    }
+    setGoals((current) => ({ ...current, [selectedId]: days }));
+  };
 
   const headline = (totals ?? []).reduce<Map<string, string[]>>((sums, line) => {
     sums.set(line.unit, [...(sums.get(line.unit) ?? []), line.total]);
@@ -311,20 +346,34 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
             />
           )}
 
-          <section className="journal-card expense-headline" aria-label="Total of this list">
-            <div className="journal-card-head"><h2>Total</h2><span>{rangeLabel}</span></div>
-            {totals === null ? (
-              <p className="journal-empty">Loading…</p>
-            ) : headline.size === 0 ? (
-              <p className="journal-empty">Nothing recorded in this range.</p>
-            ) : (
-              <p className="expense-headline-numbers">
-                {[...headline.keys()].sort().map((unit) => (
-                  <strong key={unit}>{formatAmount(addAmounts(headline.get(unit)!)) + (unit ? " " + unit : "")}</strong>
-                ))}
-              </p>
-            )}
-          </section>
+          {workout && (
+            <WorkoutOverview
+              records={training?.items ?? null}
+              capped={training?.capped ?? false}
+              today={today}
+              since={training?.since ?? monthsBack(new Date(), 11)}
+              goal={goal}
+              onGoal={chooseGoal}
+              onPickDay={(day) => { setFrom(day); setTo(day); }}
+            />
+          )}
+
+          {!workout && (
+            <section className="journal-card expense-headline" aria-label="Total of this list">
+              <div className="journal-card-head"><h2>Total</h2><span>{rangeLabel}</span></div>
+              {totals === null ? (
+                <p className="journal-empty">Loading…</p>
+              ) : headline.size === 0 ? (
+                <p className="journal-empty">Nothing recorded in this range.</p>
+              ) : (
+                <p className="expense-headline-numbers">
+                  {[...headline.keys()].sort().map((unit) => (
+                    <strong key={unit}>{formatAmount(addAmounts(headline.get(unit)!)) + (unit ? " " + unit : "")}</strong>
+                  ))}
+                </p>
+              )}
+            </section>
+          )}
 
           <section className="journal-card" aria-label={editing ? "Change record" : "Add a record"}>
             <div className="journal-card-head"><h2>{editing ? "Change record" : "Add a record"}</h2></div>
@@ -336,6 +385,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
               saving={saving}
               error={error}
               priceOptional={checklist}
+              workout={workout}
               onSave={save}
               onCancel={() => { setEditing(null); setFormKey((key) => key + 1); setError(""); }}
             />
@@ -367,7 +417,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
             </div>
           </div>
 
-          <ExpenseTotals totals={totals} label={rangeLabel} />
+          {!workout && <ExpenseTotals totals={totals} label={rangeLabel} />}
 
           {kind === "spending" && <ExpenseMonths months={months?.rows ?? null} capped={months?.capped ?? false} />}
 
@@ -397,9 +447,11 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
                     )}
                     <div className="expense-list-main">
                       <strong>
-                        {checklist && Number(record.amount) === 0
-                          ? "no price yet"
-                          : formatAmount(record.amount) + (record.unit ? " " + record.unit : "")}
+                        {workout
+                          ? describeWorkout(record) || "no details"
+                          : checklist && Number(record.amount) === 0
+                            ? "no price yet"
+                            : formatAmount(record.amount) + (record.unit ? " " + record.unit : "")}
                       </strong>
                       <span>{record.category}</span>
                     </div>
