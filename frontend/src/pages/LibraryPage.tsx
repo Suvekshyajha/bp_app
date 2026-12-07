@@ -3,7 +3,12 @@ import { UnauthorizedError, fetchOriginal } from "../api";
 import type { DocumentInfo } from "../types";
 import { useDocuments } from "../hooks/useDocuments";
 import { LIBRARY_TABS, filterDocuments, type LibraryTab } from "../components/libraryFilter";
-import { STATUS_LABELS, describeDocumentError } from "../components/documentStatus";
+import {
+  STATUS_LABELS,
+  describeDocumentError,
+  describeProgress,
+  isBusy,
+} from "../components/documentStatus";
 import { ACCEPTED_EXTENSIONS, IMAGE_EXTENSIONS, MAX_TOTAL_MB } from "../services/documentLimits";
 import { FileIcon, SearchIcon, TrashIcon, UploadIcon } from "../components/Icons";
 import { WorkspaceShell } from "../components/WorkspaceShell";
@@ -23,9 +28,34 @@ function sizeText(bytes: number): string {
   return (bytes / 1024 / 1024).toFixed(1) + " MB";
 }
 
+// Where a document that is still being prepared has got to
+function ProcessingBar({ item }: { item: DocumentInfo }) {
+  const progress = describeProgress(item.status, item.stage);
+
+  return (
+    <div className="lib-progress">
+      <div
+        className="lib-bar"
+        role="progressbar"
+        aria-label={"Processing " + item.filename}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progress.percent}
+        aria-valuetext={progress.label}
+      >
+        <span style={{ width: progress.percent + "%" }} />
+      </div>
+      <span className="doc-hint">{progress.label}…</span>
+    </div>
+  );
+}
+
 export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => void; displayName?: string }) {
-  const { documents, status, uploading, error, upload, remove, refresh, dismissError } =
-    useDocuments(onLogout);
+  const {
+    documents, status, uploading, uploadProgress, uploadName,
+    error, upload, remove, refresh, dismissError,
+  } = useDocuments(onLogout);
+  const sentPercent = Math.round((uploadProgress ?? 0) * 100);
   const [tab, setTab] = useState<LibraryTab>("recent");
   const [query, setQuery] = useState("");
   const [openError, setOpenError] = useState<string | null>(null);
@@ -130,7 +160,7 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
               onClick={() => pickerRef.current?.click()}
             >
               <UploadIcon />
-              {uploading ? "Uploading…" : "Upload"}
+              {uploading ? (sentPercent > 0 && sentPercent < 100 ? "Uploading " + sentPercent + "%" : "Uploading…") : "Upload"}
             </button>
           </div>
 
@@ -178,6 +208,28 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
                 <h2 id="lib-recent">Recent files</h2>
                 {status === "ready" && <span>{shown.length === 1 ? "1 file" : shown.length + " files"}</span>}
               </div>
+
+              {uploading && (
+                <div className="lib-sending" role="status">
+                  <div className="lib-sending-row">
+                    <span className="doc-spinner" aria-hidden="true" />
+                    <span className="lib-name" title={uploadName ?? ""}>{uploadName}</span>
+                    <span className="lib-sending-pct">
+                      {sentPercent < 100 ? sentPercent + "%" : "Saving…"}
+                    </span>
+                  </div>
+                  <div
+                    className="lib-bar"
+                    role="progressbar"
+                    aria-label="Upload progress"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={sentPercent}
+                  >
+                    <span style={{ width: sentPercent + "%" }} />
+                  </div>
+                </div>
+              )}
 
               {status === "loading" && <p className="lib-loading">Loading…</p>}
 
@@ -236,6 +288,7 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
                                 {item.scanned && <span className="doc-badge">Scanned</span>}
                               </div>
                             )}
+                            {isBusy(item.status) && <ProcessingBar item={item} />}
                             {item.status === "failed" && (
                               <span className="doc-failure">{describeDocumentError(item.error)}</span>
                             )}

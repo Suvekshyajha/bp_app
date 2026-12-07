@@ -41,6 +41,9 @@ export function useDocuments(onAuthError?: () => void) {
   );
   const [status, setStatus] = useState<DocumentListStatus>("loading");
   const [uploading, setUploading] = useState(false);
+  // 0 to 1 while the file goes out, null when nothing is being sent
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadName, setUploadName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
 
@@ -145,9 +148,11 @@ export function useDocuments(onAuthError?: () => void) {
 
       setError(null);
       setUploading(true);
+      setUploadProgress(0);
+      setUploadName(file.name);
 
       try {
-        const created = await uploadDocument(file);
+        const created = await uploadDocument(file, setUploadProgress);
         lastStatus.current.set(created.id, created.status);
         unhide(created.id);
 
@@ -165,6 +170,8 @@ export function useDocuments(onAuthError?: () => void) {
         }
       } finally {
         setUploading(false);
+        setUploadProgress(null);
+        setUploadName(null);
       }
     },
     [documents, handleFailure, unhide],
@@ -209,6 +216,8 @@ export function useDocuments(onAuthError?: () => void) {
     documents,
     status,
     uploading,
+    uploadProgress,
+    uploadName,
     error,
     notices,
     upload,

@@ -32,3 +32,23 @@ export function isBusy(status: string): boolean {
     status.toLowerCase()
   );
 }
+
+// Where a document is in the pipeline: the stage the worker reports, and how
+// far along that is. The worker has no finer count than its five stages.
+const STAGES: Record<string, { label: string; percent: number }> = {
+  parsing: { label: "Reading the file", percent: 15 },
+  analyzing: { label: "Planning how to split it", percent: 30 },
+  chunking: { label: "Splitting into passages", percent: 50 },
+  embedding: { label: "Indexing for search", percent: 75 },
+  storing: { label: "Finishing up", percent: 95 },
+};
+
+export function describeProgress(
+  status: string,
+  stage?: string | null,
+): { label: string; percent: number } {
+  const known = stage ? STAGES[stage.toLowerCase()] : undefined;
+  if (known) return known;
+  if (status.toLowerCase() === "processing") return { label: "Processing", percent: 10 };
+  return { label: "Waiting in the queue", percent: 3 };
+}

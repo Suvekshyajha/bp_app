@@ -120,6 +120,7 @@ export function ChatPage({
     documents,
     status: documentStatus,
     uploading,
+    uploadProgress,
     error: documentError,
     upload: uploadDocument,
     remove: removeDocument,
@@ -726,7 +727,11 @@ export function ChatPage({
         {uploading && (
           <span className="doc-chip is-busy">
             <span className="doc-spinner" aria-hidden="true" />
-            <span className="doc-chip-name">Uploading…</span>
+            <span className="doc-chip-name">
+              {uploadProgress != null && uploadProgress > 0 && uploadProgress < 1
+                ? "Uploading " + Math.round(uploadProgress * 100) + "%"
+                : "Uploading…"}
+            </span>
           </span>
         )}
 

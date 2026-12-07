@@ -145,16 +145,48 @@ export async function getDocuments(): Promise<DocumentInfo[]> {
   return list.map(toDocument);
 }
 
+// Sends the file with XMLHttpRequest, because fetch cannot report how much of
+// the upload has gone out. Answers like fetch: a Response, or a TypeError when
+// the network fails.
+function postWithProgress(
+  form: FormData,
+  onProgress: (fraction: number) => void,
+): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", API_BASE_URL + "/api/documents");
+    request.withCredentials = true;
+
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress(Math.min(event.loaded / event.total, 1));
+      }
+    };
+    request.onload = () =>
+      resolve(new Response(request.responseText, { status: request.status }));
+    request.onerror = () => reject(new TypeError("Network error"));
+    request.onabort = () => reject(new TypeError("Upload cancelled"));
+
+    request.send(form);
+  });
+}
+
 // Sends one file. The browser adds the multipart header and Content-Length.
-export async function uploadDocument(file: File): Promise<DocumentInfo> {
+// `onProgress` gets 0 to 1 while the bytes go out.
+export async function uploadDocument(
+  file: File,
+  onProgress?: (fraction: number) => void,
+): Promise<DocumentInfo> {
   const form = new FormData();
   form.append("file", file);
 
-  const response = await fetch(API_BASE_URL + "/api/documents", {
-    method: "POST",
-    credentials: "include",
-    body: form,
-  });
+  const response = onProgress
+    ? await postWithProgress(form, onProgress)
+    : await fetch(API_BASE_URL + "/api/documents", {
+        method: "POST",
+        credentials: "include",
+        body: form,
+      });
 
   if (!response.ok) throw await documentError(response);
 
