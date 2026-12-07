@@ -30,6 +30,7 @@ def _record(row: TrackerRecord) -> dict:
         "category": row.category,
         "date": row.entry_date,
         "list_id": row.list_id,
+        "done": bool(row.done),
     }
 
 
@@ -121,6 +122,22 @@ def update_record(
         if day is not None:
             row.entry_date = day
 
+        row.updated_at = _now()
+        db.commit()
+
+        return _record(row)
+
+
+def set_done(user_id: str, record_id: str, done: bool) -> dict | None:
+    """Tick a record off (or back on) the user's list. None when it is not theirs."""
+
+    with SessionLocal() as db:
+        row = _mine(db, user_id).filter(TrackerRecord.id == record_id).first()
+
+        if row is None:
+            return None
+
+        row.done = bool(done)
         row.updated_at = _now()
         db.commit()
 

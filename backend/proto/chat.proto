@@ -43,6 +43,7 @@ service HistoryService {
     rpc ListRecords (ListRecordsRequest) returns (ListRecordsResponse);
     rpc SaveRecord (RecordItem) returns (RecordItem);
     rpc DeleteRecord (RecordIdRequest) returns (DeleteRecordResponse);
+    rpc SetRecordDone (SetRecordDoneRequest) returns (RecordItem);
     rpc RecordTotals (RecordTotalsRequest) returns (RecordTotalsResponse);
     rpc RecordUnits (RecordUnitsRequest) returns (RecordUnitsResponse);
     rpc ListTrackerLists (ListTrackerListsRequest) returns (ListTrackerListsResponse);
@@ -424,6 +425,13 @@ message RecordItem {
     string category = 5;
     string entry_date = 6;   // YYYY-MM-DD
     string list_id = 7;      // the user's list; empty on a save = the default list
+    bool done = 8;           // a checklist item that has been ticked off (ignored on a save)
+}
+
+message SetRecordDoneRequest {
+    string user_id = 1;
+    string id = 2;
+    bool done = 3;
 }
 
 message ListRecordsRequest {
@@ -485,6 +493,7 @@ message TrackerListItem {
     string kind = 4;         // "spending" or "workout"; ignored when renaming
     bool is_default = 5;
     int32 count = 6;         // how many records it holds
+    bool checklist = 7;      // spending lists only: items are ticked off, and a price may be 0 (not known yet)
 }
 
 message ListTrackerListsRequest {

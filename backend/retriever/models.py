@@ -227,6 +227,7 @@ class TrackerList(Base):
     name = Column(EncryptedText, nullable=False)
     kind = Column(String, nullable=False)  # "spending" or "workout"
     is_default = Column(Boolean, nullable=False, default=False)
+    checklist = Column(Boolean, nullable=True)  # a spending list whose items are ticked off as bought
     created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
 
 

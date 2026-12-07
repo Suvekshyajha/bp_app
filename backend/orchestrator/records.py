@@ -10,7 +10,7 @@ import grpc
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool, model_validator
 
 import chat_client
 from auth import get_current_user
@@ -33,6 +33,18 @@ class Record(BaseModel):
 class NewList(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     kind: Literal["spending", "workout"]
+    checklist: bool = False  # spending lists only: items are ticked off as bought
+
+    @model_validator(mode="after")
+    def _checklist_is_for_spending(self):
+        if self.checklist and self.kind != "spending":
+            raise ValueError("Only a spending list can be a checklist.")
+
+        return self
+
+
+class Done(BaseModel):
+    done: StrictBool
 
 
 class ListName(BaseModel):
@@ -106,8 +118,10 @@ async def lists(user: User = Depends(records_user)):
 
 @router.post("/lists", status_code=201)
 async def create_list(body: NewList, user: User = Depends(records_user)):
+    more = {"checklist": True} if body.checklist else {}  # passed only when asked
+
     try:
-        return await chat_client.create_tracker_list(user.id, body.name, body.kind)
+        return await chat_client.create_tracker_list(user.id, body.name, body.kind, **more)
     except ChatServiceError as error:
         raise _list_error(error) from None
 
@@ -174,6 +188,16 @@ async def save_record(record_id: uuid.UUID, record: Record, user: User = Depends
             user.id, str(record_id), record.amount, record.unit, record.category, record.entry_date.isoformat(),
             **more,
         )
+    except ChatServiceError as error:
+        raise _error(error) from None
+
+
+@router.put("/{record_id}/done")
+async def set_done(record_id: uuid.UUID, body: Done, user: User = Depends(records_user)):
+    """Tick a record off (or back on) in a checklist list."""
+
+    try:
+        return await chat_client.set_record_done(user.id, str(record_id), body.done)
     except ChatServiceError as error:
         raise _error(error) from None
 

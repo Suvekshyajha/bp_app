@@ -16,11 +16,13 @@ vi.mock("../api", async (original) => ({
   createTrackerList: vi.fn(),
   renameTrackerList: vi.fn(),
   deleteTrackerList: vi.fn(),
+  setRecordDone: vi.fn(),
 }));
 
-const EXPENSES = { id: "d1", name: "Expenses", kind: "spending" as const, isDefault: true, count: 1 };
-const GROCERIES = { id: "g1", name: "Groceries", kind: "spending" as const, isDefault: false, count: 3 };
-const GYM = { id: "w1", name: "Gym", kind: "workout" as const, isDefault: false, count: 2 };
+const EXPENSES = { id: "d1", name: "Expenses", kind: "spending" as const, isDefault: true, count: 1, checklist: false };
+const GROCERIES = { id: "g1", name: "Groceries", kind: "spending" as const, isDefault: false, count: 3, checklist: false };
+const GYM = { id: "w1", name: "Gym", kind: "workout" as const, isDefault: false, count: 2, checklist: false };
+const SHOP = { id: "c1", name: "Shopping", kind: "spending" as const, isDefault: false, count: 2, checklist: true };
 
 const row = { id: "r1", amount: "450", unit: "", category: "lunch", entryDate: "2026-12-05" };
 const listOf = (...items: (typeof row)[]) => ({ items, total: items.length, matched: items.length });
@@ -46,7 +48,8 @@ async function ready() {
 
 beforeEach(() => {
   vi.mocked(api.getTrackerLists).mockResolvedValue([EXPENSES, GROCERIES, GYM]);
-  vi.mocked(api.createTrackerList).mockImplementation(async (name, kind) => ({ id: "n1", name, kind, isDefault: false, count: 0 }));
+  vi.mocked(api.createTrackerList).mockImplementation(async (name, kind, checklist) => ({ id: "n1", name, kind, isDefault: false, count: 0, checklist: !!checklist }));
+  vi.mocked(api.setRecordDone).mockImplementation(async (id, done) => ({ ...row, id, done }));
   vi.mocked(api.renameTrackerList).mockImplementation(async (id, name) => ({ ...GROCERIES, id, name }));
   vi.mocked(api.deleteTrackerList).mockResolvedValue(undefined);
   vi.mocked(api.getRecords).mockResolvedValue(listOf(row));
@@ -373,5 +376,112 @@ describe("ExpensePage", () => {
 
     expect(screen.queryByLabelText("By month")).toBeNull();
     expect(screen.getByText("Workout list")).toBeTruthy();
+  });
+
+  // ---------- Checklist lists ----------
+
+  const milk = { ...row, id: "m1", amount: "60", category: "milk" };
+  const bread = { ...row, id: "m2", amount: "0", category: "bread", done: true };
+
+  async function openShopping() {
+    vi.mocked(api.getTrackerLists).mockResolvedValue([EXPENSES, SHOP]);
+    vi.mocked(api.getRecords).mockImplementation(async (options) =>
+      options.listId === "c1" ? listOf(milk, bread) : listOf(row),
+    );
+    open();
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Shopping (2)" }));
+    await screen.findByRole("heading", { level: 2, name: "Shopping" });
+    await screen.findByRole("checkbox", { name: "Mark milk as bought" });
+  }
+
+  it("a checklist list shows a tick for every item, with the ones already bought ticked", async () => {
+    await openShopping();
+
+    expect((screen.getByRole("checkbox", { name: "Mark milk as bought" }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole("checkbox", { name: "Mark bread as bought" }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText("Bought 1 of 2")).toBeTruthy();
+  });
+
+  it("an ordinary spending list has no ticks", async () => {
+    open();
+    await ready();
+
+    expect(screen.queryByRole("checkbox", { name: /^Mark / })).toBeNull(); // the create form has its own checkbox
+    expect(screen.queryByText(/^Bought \d+ of/)).toBeNull();
+  });
+
+  it("ticking an item marks it bought on the server", async () => {
+    await openShopping();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Mark milk as bought" }));
+
+    await waitFor(() => expect(api.setRecordDone).toHaveBeenCalledWith("m1", true));
+    expect((screen.getByRole("checkbox", { name: "Mark milk as bought" }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText("Bought 2 of 2")).toBeTruthy();
+  });
+
+  it("unticking marks it not bought", async () => {
+    await openShopping();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Mark bread as bought" }));
+
+    await waitFor(() => expect(api.setRecordDone).toHaveBeenCalledWith("m2", false));
+    expect(screen.getByText("Bought 0 of 2")).toBeTruthy();
+  });
+
+  it("a failed tick goes back and shows the reason", async () => {
+    vi.mocked(api.setRecordDone).mockRejectedValue(new Error("Record not found."));
+    await openShopping();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Mark milk as bought" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Record not found.");
+    expect((screen.getByRole("checkbox", { name: "Mark milk as bought" }) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("an item with no price yet says so instead of showing 0", async () => {
+    await openShopping();
+
+    expect(screen.getAllByText("no price yet").length).toBe(1);
+    expect(screen.queryByText("0")).toBeNull();
+  });
+
+  it("the form in a checklist list has an optional price and saves 0 when it is left empty", async () => {
+    await openShopping();
+
+    expect(screen.getByLabelText("Price (optional)")).toBeTruthy();
+    type("Category", "eggs");
+    expect(saveButton().disabled).toBe(false);
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(api.saveRecord).toHaveBeenCalled());
+    expect(vi.mocked(api.saveRecord).mock.calls[0][1]).toMatchObject({ amount: "0", category: "eggs", listId: "c1" });
+  });
+
+  it("an ordinary list still needs an amount", async () => {
+    open();
+    await ready();
+
+    expect(screen.queryByLabelText("Price (optional)")).toBeNull();
+    type("Category", "eggs");
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("a spending list can be created as a checklist, a workout list cannot", async () => {
+    open();
+    await ready();
+
+    const tick = () => screen.queryByLabelText("Checklist: tick items off as bought") as HTMLInputElement | null;
+
+    expect(tick()).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("New list name"), { target: { value: "Shop" } });
+    fireEvent.click(tick()!);
+    fireEvent.click(screen.getByRole("button", { name: "Create list" }));
+
+    await waitFor(() => expect(api.createTrackerList).toHaveBeenCalledWith("Shop", "spending", true));
+
+    fireEvent.change(screen.getByLabelText("List type"), { target: { value: "workout" } });
+    expect(tick()).toBeNull();
   });
 });

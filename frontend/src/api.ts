@@ -469,11 +469,12 @@ export async function deleteJournalEntry(id: string): Promise<void> {
 
 // ---------- Expense Tracker ----------
 
-interface ServerRecord { id: string; amount: string; unit: string; category: string; entry_date: string; list_id?: string }
+interface ServerRecord { id: string; amount: string; unit: string; category: string; entry_date: string; list_id?: string; done?: boolean }
 
 const toRecord = (r: ServerRecord): ExpenseRecord => ({
   id: r.id, amount: r.amount, unit: r.unit, category: r.category, entryDate: r.entry_date,
   ...(r.list_id ? { listId: r.list_id } : {}),
+  ...(r.done ? { done: true } : {}),
 });
 
 function recordParams(
@@ -520,18 +521,25 @@ export async function getRecordTotals(
 
 // ---------- Tracker lists (Groceries, Workouts, ...) ----------
 
-interface ServerList { id: string; name: string; kind: "spending" | "workout"; is_default: boolean; count: number }
+interface ServerList { id: string; name: string; kind: "spending" | "workout"; is_default: boolean; count: number; checklist?: boolean }
 
 const toList = (l: ServerList): TrackerList => ({
-  id: l.id, name: l.name, kind: l.kind, isDefault: l.is_default, count: l.count,
+  id: l.id, name: l.name, kind: l.kind, isDefault: l.is_default, count: l.count, checklist: !!l.checklist,
 });
 
 export async function getTrackerLists(): Promise<TrackerList[]> {
   return (await getJson<{ lists: ServerList[] }>("/api/records/lists")).lists.map(toList);
 }
 
-export async function createTrackerList(name: string, kind: TrackerList["kind"]): Promise<TrackerList> {
-  return toList((await sendJson<ServerList>("POST", "/api/records/lists", { name, kind }))!);
+export async function createTrackerList(
+  name: string, kind: TrackerList["kind"], checklist = false,
+): Promise<TrackerList> {
+  return toList((await sendJson<ServerList>("POST", "/api/records/lists", { name, kind, ...(checklist ? { checklist: true } : {}) }))!);
+}
+
+// Tick a checklist item off (bought) or back on
+export async function setRecordDone(id: string, done: boolean): Promise<ExpenseRecord> {
+  return toRecord((await sendJson<ServerRecord>("PUT", "/api/records/" + encodeURIComponent(id) + "/done", { done }))!);
 }
 
 export async function renameTrackerList(id: string, name: string): Promise<TrackerList> {

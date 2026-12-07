@@ -14,6 +14,7 @@ export function ExpenseForm({
   today,
   saving,
   error,
+  priceOptional = false,
   onSave,
   onCancel,
 }: {
@@ -22,16 +23,17 @@ export function ExpenseForm({
   today: string;
   saving: boolean;
   error: string;
+  priceOptional?: boolean; // a checklist item: the price may be left empty (saved as 0)
   onSave: (id: string, record: Omit<ExpenseRecord, "id">) => void;
   onCancel: () => void;
 }) {
-  const [amount, setAmount] = useState(editing?.amount ?? "");
+  const [amount, setAmount] = useState(priceOptional && editing?.amount === "0" ? "" : (editing?.amount ?? ""));
   const [unit, setUnit] = useState(editing?.unit ?? "");
   const [category, setCategory] = useState(editing?.category ?? "");
   const [day, setDay] = useState(editing?.entryDate ?? today);
   const id = useRef(editing?.id ?? crypto.randomUUID());
 
-  const checked = parseAmount(amount);
+  const checked = priceOptional && amount.trim() === "" ? "0" : parseAmount(amount, priceOptional);
   const tidyCategory = cleanCategory(category);
   const valid = checked !== null && tidyCategory !== "" && DAY.test(day) && day <= today;
 
@@ -46,7 +48,7 @@ export function ExpenseForm({
   return (
     <form className="expense-form" onSubmit={submit} aria-label={editing ? "Change record" : "Add a record"}>
       <div className="expense-field">
-        <label htmlFor="expense-amount">Amount</label>
+        <label htmlFor="expense-amount">{priceOptional ? "Price (optional)" : "Amount"}</label>
         <input id="expense-amount" name="expense-amount" type="text" inputMode="decimal" autoComplete="off"
           value={amount} aria-invalid={amount !== "" && checked === null} disabled={saving}
           onChange={(event) => setAmount(event.target.value)} />

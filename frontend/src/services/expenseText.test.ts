@@ -48,3 +48,15 @@ describe("cleanCategory and cleanUnit", () => {
     expect(NO_UNIT).toBe("-");
   });
 });
+
+describe("parseAmount with a price that can wait", () => {
+  it("accepts zero only when allowed, and still refuses anything else invalid", () => {
+    expect(parseAmount("0")).toBeNull();
+    expect(parseAmount("0", true)).toBe("0");
+    expect(parseAmount("0.00", true)).toBe("0.00");
+    expect(parseAmount("-1", true)).toBeNull();
+    expect(parseAmount("abc", true)).toBeNull();
+    expect(parseAmount("1.234", true)).toBeNull();
+    expect(parseAmount("450", true)).toBe("450");
+  });
+});

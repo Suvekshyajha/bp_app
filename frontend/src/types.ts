@@ -251,6 +251,7 @@ export interface ExpenseRecord {
   category: string;
   entryDate: string; // YYYY-MM-DD
   listId?: string; // the list it belongs to (none = the default list when saving)
+  done?: boolean; // a checklist item that has been ticked off (bought)
 }
 
 // A named list of records: "Groceries" (spending) or "Workouts" (workout)
@@ -260,6 +261,7 @@ export interface TrackerList {
   kind: "spending" | "workout";
   isDefault: boolean;
   count: number;
+  checklist: boolean; // a spending list whose items are ticked off; its prices may wait
 }
 
 // One line of the totals the server added up

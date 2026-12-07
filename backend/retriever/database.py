@@ -47,6 +47,7 @@ NEW_COLUMNS = [
     ("conversations", "carried_summary", "TEXT"),
     ("conversations", "carried_version", "INTEGER"),
     ("journal_entries", "message_id", "VARCHAR"),
+    ("tracker_lists", "checklist", "BOOLEAN"),
     ("tracker_records", "list_id", "VARCHAR"),
     ("tracker_records", "done", "BOOLEAN"),
     ("tracker_records", "detail", "TEXT"),

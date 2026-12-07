@@ -951,16 +951,19 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         except ValueError:
             record_id = ""
 
-        amount = tracker_parse.check_amount(request.amount)
+        target = await asyncio.to_thread(tracker_lists.get_list, request.user_id, request.list_id) if request.list_id else None
+
+        if request.list_id and target is None:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "List not found.")
+
+        # A checklist item's price may be 0: not priced yet
+        amount = tracker_parse.check_amount(request.amount, allow_zero=bool(target and target["checklist"]))
         category = _record_text(request.category, tracker_parse.MAX_CATEGORY_CHARS)
         unit = _record_text(request.unit, tracker_parse.MAX_UNIT_CHARS)
         day = _record_day(request.entry_date)
 
         if not request.user_id or not record_id or amount is None or not category or unit is None or day is None:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The record is not valid.")
-
-        if request.list_id and not await asyncio.to_thread(tracker_lists.get_list, request.user_id, request.list_id):
-            await context.abort(grpc.StatusCode.NOT_FOUND, "List not found.")
 
         saved = await asyncio.to_thread(
             tracker_repo.save_record, request.user_id, record_id, amount, unit, category, day, "", "",
@@ -991,6 +994,17 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         deleted = await asyncio.to_thread(tracker_repo.delete_record, request.user_id, request.id)
 
         return chat_pb2.DeleteRecordResponse(deleted=deleted)
+
+    async def SetRecordDone(self, request, context):
+        if not request.user_id or not request.id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id and id are required")
+
+        found = await asyncio.to_thread(tracker_repo.set_done, request.user_id, request.id, request.done)
+
+        if found is None:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Record not found.")
+
+        return _record_item(found)
 
     async def RecordTotals(self, request, context):
         if not request.user_id:
@@ -1038,7 +1052,9 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
                 f"A list needs a name of 1 to {tracker_lists.MAX_NAME_CHARS} characters and a kind.",
             )
 
-        made = await asyncio.to_thread(tracker_lists.create_list, request.user_id, name, request.kind)
+        made = await asyncio.to_thread(
+            tracker_lists.create_list, request.user_id, name, request.kind, request.checklist,
+        )
 
         if made is None:
             held = await asyncio.to_thread(tracker_lists.all_lists, request.user_id)
@@ -1186,13 +1202,14 @@ def _record_item(record: dict):
     return chat_pb2.RecordItem(
         id=record["id"], amount=_plain_number(record["amount"]), unit=record["unit"],
         category=record["category"], entry_date=record["date"].isoformat(), list_id=record.get("list_id") or "",
+        done=bool(record.get("done")),
     )
 
 
 def _list_item(user_id: str, found: dict):
     return chat_pb2.TrackerListItem(
         user_id=user_id, id=found["id"], name=found["name"], kind=found["kind"],
-        is_default=found["is_default"], count=found["count"],
+        is_default=found["is_default"], count=found["count"], checklist=found["checklist"],
     )
 
 

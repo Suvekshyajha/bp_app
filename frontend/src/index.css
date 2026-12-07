@@ -1216,6 +1216,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .expense-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
 .expense-list-head h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
 .expense-kind { color: var(--text-muted); font-size: 12.5px; }
+.expense-check { display: flex; flex-basis: 100%; align-items: center; gap: 8px; font-size: 13.5px; }
+.expense-tick { width: 18px; height: 18px; flex: none; accent-color: var(--primary); cursor: pointer; }
+.expense-list li.is-done .expense-list-main { color: var(--text-muted); text-decoration: line-through; }
+.expense-bought { margin: 0 0 6px; color: var(--text-muted); font-size: 13px; }
 .expense-headline-numbers { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0; }
 .expense-headline-numbers strong { font-size: 26px; }
 @media (pointer: coarse) { .expense-list-actions button, .expense-cancel, .expense-tabs button { min-height: 44px; } }

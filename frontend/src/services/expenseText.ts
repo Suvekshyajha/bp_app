@@ -12,7 +12,7 @@ const AMOUNT = /^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/;
 
 // A plain positive number with up to two decimals ("1,200" and "450.5" are fine),
 // as text without separators; null for anything else
-export function parseAmount(text: string): string | null {
+export function parseAmount(text: string, allowZero = false): string | null {
   const typed = text.trim();
 
   if (!AMOUNT.test(typed)) return null;
@@ -20,7 +20,7 @@ export function parseAmount(text: string): string | null {
   const plain = typed.replace(/,/g, "");
   const value = Number(plain);
 
-  return value > 0 && value <= MAX_AMOUNT ? plain : null;
+  return (allowZero ? value >= 0 : value > 0) && value <= MAX_AMOUNT ? plain : null;
 }
 
 // "1250.50" -> "1,250.5": thousands grouped, trailing zeros dropped

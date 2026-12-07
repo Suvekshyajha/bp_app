@@ -8,6 +8,7 @@ import {
   getTrackerLists,
   renameTrackerList,
   saveRecord,
+  setRecordDone,
 } from "./api";
 import { API_BASE_URL } from "./config";
 
@@ -23,8 +24,8 @@ function mockFetch(status: number, body: unknown = {}) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-const SERVER = { id: "l1", name: "Groceries", kind: "spending", is_default: false, count: 2 };
-const LIST = { id: "l1", name: "Groceries", kind: "spending", isDefault: false, count: 2 };
+const SERVER = { id: "l1", name: "Groceries", kind: "spending", is_default: false, count: 2, checklist: false };
+const LIST = { id: "l1", name: "Groceries", kind: "spending", isDefault: false, count: 2, checklist: false };
 
 describe("Tracker lists api", () => {
   it("gets the lists and maps is_default", async () => {
@@ -91,5 +92,33 @@ describe("Tracker lists api", () => {
     const without = mockFetch(200, { id: "r1", amount: "60", unit: "", category: "milk", entry_date: "2026-12-05" });
     await saveRecord("r1", { amount: "60", unit: "", category: "milk", entryDate: "2026-12-05" });
     expect(JSON.parse(without.mock.calls[0][1].body)).not.toHaveProperty("list_id");
+  });
+
+  it("a checklist list is created with the flag, and only when asked", async () => {
+    const on = mockFetch(201, { ...SERVER, checklist: true });
+    expect((await createTrackerList("Groceries", "spending", true)).checklist).toBe(true);
+    expect(JSON.parse(on.mock.calls[0][1].body)).toEqual({ name: "Groceries", kind: "spending", checklist: true });
+
+    const off = mockFetch(201, SERVER);
+    await createTrackerList("Groceries", "spending");
+    expect(JSON.parse(off.mock.calls[0][1].body)).toEqual({ name: "Groceries", kind: "spending" });
+  });
+
+  it("ticking a record sends done and returns the record with its done flag", async () => {
+    const fetchMock = mockFetch(200, { id: "r1", amount: "60", unit: "", category: "milk", entry_date: "2026-12-05", list_id: "l1", done: true });
+
+    const record = await setRecordDone("r1", true);
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(API_BASE_URL + "/api/records/r1/done");
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body)).toEqual({ done: true });
+    expect(record.done).toBe(true);
+  });
+
+  it("records come back with their done flag", async () => {
+    mockFetch(200, { items: [{ id: "r1", amount: "60", unit: "", category: "milk", entry_date: "2026-12-05", done: true }], total: 1, matched: 1 });
+
+    expect((await getRecords({})).items[0].done).toBe(true);
   });
 });

@@ -18,12 +18,13 @@ export function ExpenseLists({
   lists: TrackerList[];
   selected: TrackerList;
   onSelect: (id: string) => void;
-  onCreate: (name: string, kind: TrackerList["kind"]) => Promise<string | null>;
+  onCreate: (name: string, kind: TrackerList["kind"], checklist: boolean) => Promise<string | null>;
   onRename: (name: string) => Promise<string | null>;
   onDelete: () => void;
 }) {
   const [name, setName] = useState("");
   const [kind, setKind] = useState<TrackerList["kind"]>("spending");
+  const [checklist, setChecklist] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [renaming, setRenaming] = useState(false);
@@ -38,7 +39,7 @@ export function ExpenseLists({
 
     setBusy(true);
     setError("");
-    const failed = await onCreate(tidy, kind);
+    const failed = await onCreate(tidy, kind, kind === "spending" && checklist);
     setBusy(false);
 
     if (failed) {
@@ -47,6 +48,7 @@ export function ExpenseLists({
     }
 
     setName("");
+    setChecklist(false);
   };
 
   const rename = async (event: FormEvent) => {
@@ -88,6 +90,13 @@ export function ExpenseLists({
             <option value="workout">Workout (with streaks)</option>
           </select>
         </div>
+        {kind === "spending" && (
+          <div className="expense-check">
+            <input id="expense-newlist-checklist" type="checkbox" checked={checklist} disabled={busy}
+              onChange={(event) => setChecklist(event.target.checked)} />
+            <label htmlFor="expense-newlist-checklist">Checklist: tick items off as bought</label>
+          </div>
+        )}
         <button type="submit" className="lib-upload" disabled={busy || name.trim() === ""}>Create list</button>
         {error && <p className="memory-error" role="alert">{error}</p>}
       </form>

@@ -652,12 +652,15 @@ async def delete_journal(user_id: str, entry_id: str) -> None:
 def _record(r) -> dict:
     return {
         "id": r.id, "amount": r.amount, "unit": r.unit, "category": r.category, "entry_date": r.entry_date,
-        "list_id": r.list_id,
+        "list_id": r.list_id, "done": r.done,
     }
 
 
 def _list(item) -> dict:
-    return {"id": item.id, "name": item.name, "kind": item.kind, "is_default": item.is_default, "count": item.count}
+    return {
+        "id": item.id, "name": item.name, "kind": item.kind, "is_default": item.is_default, "count": item.count,
+        "checklist": item.checklist,
+    }
 
 
 async def list_records(
@@ -676,6 +679,12 @@ async def save_record(
         user_id=user_id, id=record_id, amount=amount, unit=unit, category=category, entry_date=entry_date,
         list_id=list_id,
     )))
+
+
+async def set_record_done(user_id: str, record_id: str, done: bool) -> dict:
+    return _record(await _history_call(
+        "SetRecordDone", chat_pb2.SetRecordDoneRequest(user_id=user_id, id=record_id, done=done),
+    ))
 
 
 async def delete_record(user_id: str, record_id: str) -> bool:
@@ -702,9 +711,9 @@ async def tracker_lists(user_id: str) -> list[dict]:
     return [_list(item) for item in response.lists]
 
 
-async def create_tracker_list(user_id: str, name: str, kind: str) -> dict:
+async def create_tracker_list(user_id: str, name: str, kind: str, *, checklist: bool = False) -> dict:
     return _list(await _history_call(
-        "CreateTrackerList", chat_pb2.TrackerListItem(user_id=user_id, name=name, kind=kind),
+        "CreateTrackerList", chat_pb2.TrackerListItem(user_id=user_id, name=name, kind=kind, checklist=checklist),
     ))
 
 

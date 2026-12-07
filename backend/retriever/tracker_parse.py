@@ -126,8 +126,8 @@ def is_correction(message: str) -> bool:
 
 # ---------- Values ----------
 
-def _parse_amount(text: str) -> Decimal | None:
-    """A plain positive number with up to two decimals, or None."""
+def _parse_amount(text: str, allow_zero: bool = False) -> Decimal | None:
+    """A plain positive number with up to two decimals, or None (zero too, when allowed)."""
 
     plain = _CURRENCY.sub("", str(text or "")).replace(",", "")
 
@@ -139,13 +139,14 @@ def _parse_amount(text: str) -> Decimal | None:
     except InvalidOperation:
         return None
 
-    return amount if 0 < amount <= MAX_AMOUNT else None
+    return amount if (0 <= amount if allow_zero else 0 < amount) and amount <= MAX_AMOUNT else None
 
 
-def check_amount(text: str) -> Decimal | None:
-    """An amount typed on a card or form: a plain positive number, else None."""
+def check_amount(text: str, allow_zero: bool = False) -> Decimal | None:
+    """An amount typed on a card or form: a plain positive number, else None.
+    A checklist item's price may be 0 (not priced yet): the caller says so."""
 
-    return _parse_amount(text)
+    return _parse_amount(text, allow_zero)
 
 
 def clean_category(text: str) -> str:

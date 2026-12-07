@@ -30,7 +30,10 @@ def _key(name: str) -> str:
 
 
 def _dict(row: TrackerList, count: int = 0) -> dict:
-    return {"id": row.id, "name": row.name, "kind": row.kind, "is_default": bool(row.is_default), "count": count}
+    return {
+        "id": row.id, "name": row.name, "kind": row.kind, "is_default": bool(row.is_default), "count": count,
+        "checklist": bool(row.checklist),
+    }
 
 
 def _mine(db, user_id: str):
@@ -97,8 +100,8 @@ def _taken(rows, name: str, except_id: str | None = None) -> bool:
     return any(_key(row.name) == _key(name) and row.id != except_id for row in rows)
 
 
-def create_list(user_id: str, name: str, kind: str) -> dict | None:
-    """A new list, or None when the name or kind is not valid, the name is
+def create_list(user_id: str, name: str, kind: str, checklist: bool = False) -> dict | None:
+    """A new list (a checklist only if it is a spending list), or None when the name or kind is not valid, the name is
     already used (ignoring case), or the user is at the cap."""
 
     name = clean_name(name)
@@ -115,7 +118,7 @@ def create_list(user_id: str, name: str, kind: str) -> dict | None:
 
         row = TrackerList(
             id=str(uuid.uuid4()), user_id=user_id, name=name, kind=kind, is_default=False,
-            created_at=datetime.now(timezone.utc),
+            checklist=bool(checklist) and kind == "spending", created_at=datetime.now(timezone.utc),
         )
         db.add(row)
         db.commit()

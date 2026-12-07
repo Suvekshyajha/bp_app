@@ -10,6 +10,7 @@ import {
   getTrackerLists,
   renameTrackerList,
   saveRecord,
+  setRecordDone,
 } from "../api";
 import type { ExpenseRecord, ExpenseTotal, TrackerList } from "../types";
 import { ExpenseForm } from "../components/ExpenseForm";
@@ -51,6 +52,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   const [formKey, setFormKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [tickError, setTickError] = useState("");
   const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
   const [today] = useState(() => localDate(new Date()));
@@ -197,12 +199,13 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     setEditing(null);
     setFormKey((key) => key + 1);
     setError("");
+    setTickError("");
     setNotice("");
   };
 
-  const createList = async (name: string, newKind: TrackerList["kind"]): Promise<string | null> => {
+  const createList = async (name: string, newKind: TrackerList["kind"], checklist: boolean): Promise<string | null> => {
     try {
-      const made = await createTrackerList(name, newKind);
+      const made = checklist ? await createTrackerList(name, newKind, true) : await createTrackerList(name, newKind);
 
       setLists((current) => [...(current ?? []), made]);
       choose(made.id);
@@ -250,6 +253,28 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
       if (!signedOut(failure)) setError(failure instanceof Error ? failure.message : "Could not delete the list.");
     }
   };
+
+  // Tick an item off or back on: shown at once, put back if the server refuses
+  const tick = async (record: ExpenseRecord) => {
+    const done = !record.done;
+    const show = (value: boolean) =>
+      setList((current) => current && {
+        ...current,
+        items: current.items.map((item) => (item.id === record.id ? { ...item, done: value } : item)),
+      });
+
+    setTickError("");
+    show(done);
+
+    try {
+      await setRecordDone(record.id, done);
+    } catch (failure) {
+      show(!done);
+      if (!signedOut(failure)) setTickError(failure instanceof Error ? failure.message : "Could not update the item.");
+    }
+  };
+
+  const checklist = selected?.checklist ?? false;
 
   const headline = (totals ?? []).reduce<Map<string, string[]>>((sums, line) => {
     sums.set(line.unit, [...(sums.get(line.unit) ?? []), line.total]);
@@ -310,6 +335,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
               today={today}
               saving={saving}
               error={error}
+              priceOptional={checklist}
               onSave={save}
               onCancel={() => { setEditing(null); setFormKey((key) => key + 1); setError(""); }}
             />
@@ -351,6 +377,10 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
               {list && <span>{list.matched === 1 ? "1 record" : list.matched + " records"}</span>}
             </div>
             {loadError && <p className="memory-error" role="status">{loadError}</p>}
+            {tickError && <p className="memory-error" role="alert">{tickError}</p>}
+            {checklist && list && list.items.length > 0 && (
+              <p className="expense-bought">Bought {list.items.filter((item) => item.done).length} of {list.items.length}</p>
+            )}
             {list === null ? (
               !loadError && <p className="journal-empty">Loading…</p>
             ) : list.items.length === 0 ? (
@@ -360,9 +390,17 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
             ) : (
               <ul className="expense-list">
                 {list.items.map((record) => (
-                  <li key={record.id}>
+                  <li key={record.id} className={checklist && record.done ? "is-done" : undefined}>
+                    {checklist && (
+                      <input type="checkbox" className="expense-tick" checked={!!record.done}
+                        aria-label={`Mark ${record.category} as bought`} onChange={() => void tick(record)} />
+                    )}
                     <div className="expense-list-main">
-                      <strong>{formatAmount(record.amount) + (record.unit ? " " + record.unit : "")}</strong>
+                      <strong>
+                        {checklist && Number(record.amount) === 0
+                          ? "no price yet"
+                          : formatAmount(record.amount) + (record.unit ? " " + record.unit : "")}
+                      </strong>
                       <span>{record.category}</span>
                     </div>
                     <time dateTime={record.entryDate}>{readableDate(record.entryDate)}</time>
