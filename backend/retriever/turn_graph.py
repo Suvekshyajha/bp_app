@@ -39,6 +39,11 @@ else by then).
 After cut_old, a question about the journal (read by code, journal_dates)
 goes to answer_journal and ends there: only journal entries are used.
 
+Then read_tracker decides by code whether the message logs, totals or corrects
+a number record. If so, answer_tracker answers in fixed text and (for a log or
+a correction) goes to approve_facts like a proposed fact; if not, the turn
+carries on to load_history.
+
 approve_facts pauses the graph (LangGraph interrupt) until the user approves
 the proposed facts; resolve_facts resumes it. The checkpointer that keeps a
 paused run is graph_store.saver.
@@ -88,6 +93,8 @@ def build(turn=None):
     g.add_node("replay", turn.node_replay)
     g.add_node("cut_old", turn.node_cut_old)
     g.add_node("answer_journal", turn.node_answer_journal)
+    g.add_node("read_tracker", turn.node_read_tracker)
+    g.add_node("answer_tracker", turn.node_answer_tracker)
     g.add_node("load_history", turn.node_load_history)
     g.add_node("rewrite_question", turn.node_rewrite_question)
     g.add_node("plan_search", turn.node_plan_search)
@@ -125,9 +132,22 @@ def build(turn=None):
     g.add_conditional_edges(
         "cut_old",
         turn.route_after_cut,
-        {"journal": "answer_journal", "chat": BEFORE_SEARCH[1]},
+        {"journal": "answer_journal", "chat": "read_tracker"},
     )
     g.add_edge("answer_journal", END)
+
+    # A number to log, a total to give or a record to correct is answered by
+    # the trackers; anything else carries on as ordinary chat
+    g.add_conditional_edges(
+        "read_tracker",
+        turn.route_after_read,
+        {"tracker": "answer_tracker", "chat": BEFORE_SEARCH[1]},
+    )
+    g.add_conditional_edges(
+        "answer_tracker",
+        turn.route_after_propose,
+        {"approve": "approve_facts", "end": END},
+    )
 
     for first, second in zip(BEFORE_SEARCH[1:], BEFORE_SEARCH[2:]):
         g.add_edge(first, second)

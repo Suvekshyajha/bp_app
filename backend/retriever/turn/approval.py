@@ -102,6 +102,11 @@ def _card_item(index: int, change: dict) -> dict:
         item.update(title=change.get("title", ""), date=change.get("date", ""),
                     date_unsure=bool(change.get("date_unsure")))
 
+    if item["kind"] == "record":
+        item.update(amount=change.get("amount", ""), unit=change.get("unit", ""),
+                    category=change.get("category", ""), date=change.get("date", ""),
+                    date_assumed=bool(change.get("date_assumed")))
+
     return item
 
 

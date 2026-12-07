@@ -33,7 +33,7 @@ _TOTAL_START = re.compile(
 # The new number must follow the trigger words directly ("sorry, it was 350"),
 # so "it was a lovely run of 5 km" stays an ordinary message
 _CORRECTION = re.compile(
-    r"^(?:sorry|oops|actually|wait|my bad|no|i meant|i mean|make (?:that|it)|correction"
+    r"^(?:sorry|oops|actually|my bad|i meant|i mean|make (?:that|it)|correction"
     r"|it was|that was|it should be|that should be|should be|change (?:that|it) to)\b"
     r"[\s,:-]*(?:(?:it|that) (?:was|is|should be)|i meant|i mean|make (?:that|it)|should be|to)?"
     r"[\s,:-]*(?:rs\.?|inr|usd)?\s*[₹$€£]?\s*\d"
@@ -62,6 +62,14 @@ def looks_like_log(message: str) -> bool:
         return False
 
     return not (text.endswith("?") or _QUESTION_START.match(text))
+
+
+def asks_for_total(message: str) -> bool:
+    """"how much did I spend...", "total km...": decided by the words alone."""
+
+    text = _squash(re.sub(r"[^\w\s'-]", " ", message or ""))
+
+    return 0 < len(text) <= MAX_MESSAGE_CHARS and _TOTAL_START.match(text) is not None
 
 
 def is_correction(message: str) -> bool:
@@ -152,6 +160,34 @@ def ground(items: list[dict], message: str, today: date) -> tuple[list[dict], li
     return records, missing
 
 
+def ground_correction(item: dict, message: str, today: date) -> dict:
+    """The fields a correction states ({"amount": Decimal, "unit", "category",
+    "date"}), each only if it is in the user's own words. The rest of the
+    record stays as it was."""
+
+    text = _squash(message)
+    changes: dict = {}
+
+    if _written_amount(item, message):
+        changes["amount"] = _parse_amount(item["amount"])
+
+    category = _tidy(item.get("category"), MAX_CATEGORY_CHARS)
+    unit = _tidy(item.get("unit"), MAX_UNIT_CHARS)
+    words = _squash(item.get("date_words"))
+    day = journal_dates.resolve(words, today) if words and words in text else None
+
+    if category and category in text:
+        changes["category"] = category
+
+    if unit and unit in text:
+        changes["unit"] = unit
+
+    if day:
+        changes["date"] = day
+
+    return changes
+
+
 # ---------- Questions about totals ----------
 
 def read_query(
@@ -162,7 +198,7 @@ def read_query(
 
     text = _squash(re.sub(r"[^\w\s'-]", " ", message or ""))
 
-    if len(text) > MAX_MESSAGE_CHARS or not _TOTAL_START.match(text):
+    if not asks_for_total(message):
         return None
 
     days = journal_dates.period_in(text, today)
@@ -234,10 +270,13 @@ def nothing_to_correct() -> str:
     return "I don't see an earlier record in this chat to correct, so nothing was saved."
 
 
-def already_saved(record: dict) -> str:
-    what = f"{_number(record['amount'])} {record['unit']} {record['category']}".replace("  ", " ")
+def describe(record: dict) -> str:
+    """"450 inr lunch on 2026-12-09" (an empty unit leaves no gap)."""
 
-    return (
-        f"That looks like a repeat: {what} on {record['date'].isoformat()} is already saved, "
-        "so nothing new was saved."
-    )
+    what = " ".join(p for p in (_number(record["amount"]), record["unit"], record["category"]) if p)
+
+    return f"{what} on {record['date'].isoformat()}"
+
+
+def already_saved(record: dict) -> str:
+    return f"That looks like a repeat: {describe(record)} is already saved, so nothing new was saved."

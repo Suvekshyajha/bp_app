@@ -160,12 +160,12 @@ def test_other_messages_are_not_total_questions(message):
     assert parse.read_query(message, TODAY, ["food"]) is None
 
 
-@pytest.mark.parametrize("message", ["sorry, it was 350", "Actually 350", "I meant 350", "make that 350", "no, 350"])
+@pytest.mark.parametrize("message", ["sorry, it was 350", "Actually 350", "I meant 350", "make that 350"])
 def test_corrections_are_recognised(message):
     assert parse.is_correction(message) is True
 
 
-@pytest.mark.parametrize("message", ["Ran 5 km", "Spent 450 on lunch", "it was a lovely long run of 5 km this morning, felt great"])
+@pytest.mark.parametrize("message", ["Ran 5 km", "Spent 450 on lunch", "no, 5 people came", "it was a lovely long run of 5 km this morning, felt great"])
 def test_ordinary_logs_are_not_corrections(message):
     assert parse.is_correction(message) is False
 
@@ -197,3 +197,28 @@ def test_the_other_fixed_sentences():
     assert "2 records" in parse.card_intro(2)
     assert "nothing was saved" in parse.nothing_to_correct().lower()
     assert "450" in parse.already_saved(record) and "lunch" in parse.already_saved(record)
+
+
+# ---------- Corrections: only what the user states changes ----------
+
+def test_a_correction_changes_only_the_fields_the_user_states():
+    assert parse.ground_correction(item("350"), "sorry, it was 350", TODAY) == {"amount": Decimal("350")}
+    assert parse.ground_correction(item("350", "", "dinner"), "make that 350 for dinner", TODAY) == {
+        "amount": Decimal("350"), "category": "dinner",
+    }
+    assert parse.ground_correction(item("", "", "", "yesterday"), "no, yesterday", TODAY) == {"date": date(2026, 12, 9)}
+
+
+def test_a_correction_never_takes_a_value_the_user_did_not_say():
+    assert parse.ground_correction(item("500", "km", "food"), "sorry, it was 350", TODAY) == {}
+
+
+def test_asks_for_total_is_decided_by_words_alone():
+    assert parse.asks_for_total("How much did I spend this week?") is True
+    assert parse.asks_for_total("Spent 450 on lunch") is False
+
+
+def test_describe_names_the_amount_unit_category_and_day():
+    record = {"amount": Decimal("450.00"), "unit": "inr", "category": "lunch", "date": date(2026, 12, 9)}
+
+    assert parse.describe(record) == "450 inr lunch on 2026-12-09"
