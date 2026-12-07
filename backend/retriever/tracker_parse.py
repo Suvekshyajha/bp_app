@@ -13,6 +13,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 import journal_dates
+import tracker_workout
 
 MAX_RECORDS_PER_MESSAGE = 20  # the most a card can hold (the approval takes 20 decisions)
 MAX_LIST_CHARS = 1500
@@ -80,6 +81,14 @@ def looks_like_list(message: str) -> bool:
     numbered = [line for line in lines if re.search(r"[0-9]", line)]
 
     return len(numbered) >= 2 and len(numbered) * 2 >= len(lines)
+
+
+def could_be_short_log(message: str) -> bool:
+    """A short statement, not a question: the only kind worth a look for a workout list's name."""
+
+    text = _squash(message)
+
+    return 0 < len(text) <= MAX_MESSAGE_CHARS and not text.endswith("?")
 
 
 def looks_like_log(message: str) -> bool:
@@ -157,7 +166,7 @@ def clean_unit(text: str) -> str:
     return _tidy(text, MAX_UNIT_CHARS)
 
 
-def _numbers_in(message: str) -> set[Decimal]:
+def numbers_in(message: str) -> set[Decimal]:
     found = set()
 
     for token in _NUMBER.findall(message or ""):
@@ -178,11 +187,11 @@ def _written_amount(item: dict, message: str) -> str:
 
     amount = _parse_amount(item.get("amount"))
 
-    return str(item["amount"]).strip() if amount is not None and amount in _numbers_in(message) else ""
+    return str(item["amount"]).strip() if amount is not None and amount in numbers_in(message) else ""
 
 
 def ground(
-    items: list[dict], message: str, today: date, need_unit: bool = False,
+    items: list[dict], message: str, today: date, need_unit: bool = False, workout: bool = False,
 ) -> tuple[list[dict], list[dict]]:
     """(complete records, what the first incomplete item lacks).
 
@@ -191,7 +200,10 @@ def ground(
     "category" | "unit", "amount": the amount as the user wrote it, or "",
     "count": how many items lack a unit (unit only)}. With need_unit, a record
     whose unit the user did not write is asked about, not saved without one;
-    any missing category or amount is asked about first."""
+    any missing category or amount is asked about first. For a workout list an
+    amount is optional when the message gives sets, reps, weight or minutes
+    (record["detail"], each only if the user wrote that number); with neither,
+    {"field": "detail", "category"} is asked about."""
 
     text = _squash(message)
     records: list[dict] = []
@@ -205,28 +217,44 @@ def ground(
         written = _written_amount(raw, message)
         category = _tidy(raw.get("category"), MAX_CATEGORY_CHARS)
         unit = _tidy(raw.get("unit"), MAX_UNIT_CHARS)
+        detail = tracker_workout.grounded(raw, message) if workout else {}
 
-        if not written or not category or category not in text:
+        if workout:
+            if not category or category not in text:
+                if not missing:
+                    missing.append({"field": "category", "amount": written})
+                continue
+
+            if not written and not detail:
+                if not missing:
+                    missing.append({"field": "detail", "amount": "", "category": category})
+                continue
+        elif not written or not category or category not in text:
             if not missing:
                 missing.append({"field": "amount" if not written else "category", "amount": written})
             continue
 
         unit = unit if unit and unit in text else ""
 
-        if need_unit and not unit:
+        if need_unit and not unit and written:
             units_missing.append(written)
             continue
 
         words = _squash(raw.get("date_words"))
         day = journal_dates.resolve(words, today) if words and words in text else None
 
-        records.append({
-            "amount": _parse_amount(raw["amount"]),
-            "unit": unit,
+        record = {
+            "amount": _parse_amount(raw["amount"]) if written else Decimal(0),
+            "unit": unit if written else "",
             "category": category,
             "date": day or today,
             "date_assumed": day is None,
-        })
+        }
+
+        if detail:
+            record["detail"] = detail
+
+        records.append(record)
 
     if not missing and units_missing:
         missing.append({"field": "unit", "amount": units_missing[0], "count": len(units_missing)})
@@ -325,6 +353,9 @@ def question_for(entry: dict) -> str:
 
         return f'What unit is the {entry["amount"]} in? (for example inr, km or pages, or say "no unit")'
 
+    if entry.get("field") == "detail":
+        return f'What did you do for the {entry.get("category", "workout")}? (for example 3 sets of 10, 40 kg or 25 min)'
+
     return "How much was it?"
 
 
@@ -342,6 +373,7 @@ _QUESTIONS = (
     ("category", re.compile(r"^What was (?:the .{1,30}|that) for\?$")),
     ("unit", re.compile(r"^What unit is the .{1,30} in[?] [(]for example")),
     ("unit_all", re.compile(r"^What unit are the [0-9]+ amounts")),
+    ("detail", re.compile(r"^What did you do for the .{1,45}[?] [(]for example")),
     ("which", re.compile(r"^I found \d+ .{1,45} records?")),
     ("what", re.compile(r"^What should the .{1,45} record become\?")),
     ("target", re.compile(r"^Which record do you want to change\?")),

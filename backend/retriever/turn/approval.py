@@ -8,6 +8,7 @@ import facts
 import facts_repo
 import journal_repo
 import tracker_parse
+import tracker_workout
 import tracker_repo
 from turn import shared
 from turn.shared import FactsProposed, TurnState, _logged
@@ -109,6 +110,12 @@ def _card_item(index: int, change: dict) -> dict:
                     category=change.get("category", ""), date=change.get("date", ""),
                     date_assumed=bool(change.get("date_assumed")),
                     list_id=change.get("list_id", ""), list_name=change.get("list_name", ""))
+        detail = change.get("detail") or {}
+        item.update(
+            sets=detail.get("sets", 0), reps=detail.get("reps", 0), weight=detail.get("weight", ""),
+            weight_unit=detail.get("weight_unit", ""), minutes=detail.get("minutes", 0),
+            detail_text=tracker_workout.describe(detail),
+        )
 
     return item
 
@@ -154,7 +161,11 @@ async def _save_records(state: TurnState, approved: list[dict]) -> int:
 
     for entry in approved:
         change, decision = entry["change"], entry["decision"]
-        amount = tracker_parse.check_amount(decision.get("amount")) or tracker_parse.check_amount(change["amount"])
+        zero = bool(change.get("detail"))  # a workout may have no amount
+        amount = (
+            tracker_parse.check_amount(decision.get("amount"), allow_zero=zero)
+            or tracker_parse.check_amount(change["amount"], allow_zero=zero)
+        )
 
         if amount is None:
             continue
@@ -172,7 +183,7 @@ async def _save_records(state: TurnState, approved: list[dict]) -> int:
     # message sent twice (two cards) saves nothing new, while two equal items
     # in one message are both kept
     repeats = [
-        None if r["change"]["op"] == "update" else await asyncio.to_thread(
+        None if r["change"]["op"] == "update" or r["change"].get("detail") else await asyncio.to_thread(
             tracker_repo.find_repeat, state["user_id"], state["conversation_id"], r["amount"], r["unit"],
             r["category"], r["day"],
         )
@@ -200,6 +211,7 @@ async def _save_records(state: TurnState, approved: list[dict]) -> int:
             tracker_repo.save_record, state["user_id"], record_id, r["amount"], r["unit"], r["category"],
             r["day"], state["user_message_id"], state["conversation_id"],
             list_id=r["change"].get("list_id") or None,  # a list deleted since the card saves nothing
+            detail=r["change"].get("detail") or None,
         ):
             saved += 1
 

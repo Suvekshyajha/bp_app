@@ -19,6 +19,7 @@ import journal_repo
 import tracker_lists
 import tracker_parse
 import tracker_repo
+import tracker_workout
 import journal_search
 import repository
 import rerank
@@ -956,8 +957,17 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         if request.list_id and target is None:
             await context.abort(grpc.StatusCode.NOT_FOUND, "List not found.")
 
-        # A checklist item's price may be 0: not priced yet
-        amount = tracker_parse.check_amount(request.amount, allow_zero=bool(target and target["checklist"]))
+        # Details (sets, reps, weight, minutes) belong to workout lists; any list that may hold a
+        # record with no amount: a checklist item with no price yet, a workout with details
+        is_workout = bool(target and target["kind"] == "workout")
+        detail = tracker_workout.clean({
+            "sets": request.sets or None, "reps": request.reps or None, "weight": request.weight or None,
+            "weight_unit": request.weight_unit, "minutes": request.minutes or None,
+        })
+        asked = bool(request.sets or request.reps or request.weight or request.minutes)
+        amount = tracker_parse.check_amount(
+            request.amount, allow_zero=bool(target and target["checklist"]) or (is_workout and bool(detail)),
+        )
         category = _record_text(request.category, tracker_parse.MAX_CATEGORY_CHARS)
         unit = _record_text(request.unit, tracker_parse.MAX_UNIT_CHARS)
         day = _record_day(request.entry_date)
@@ -965,9 +975,14 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         if not request.user_id or not record_id or amount is None or not category or unit is None or day is None:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The record is not valid.")
 
+        if asked and (not is_workout or len(detail) < sum(bool(v) for v in (
+            request.sets, request.reps, request.weight, request.minutes,
+        ))):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The workout details are not valid.")
+
         saved = await asyncio.to_thread(
             tracker_repo.save_record, request.user_id, record_id, amount, unit, category, day, "", "",
-            replace=True, list_id=request.list_id or None,
+            replace=True, list_id=request.list_id or None, detail=detail or None,
         )
 
         if not saved:
@@ -984,7 +999,7 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
 
         return _record_item({
             "id": record_id, "amount": amount, "unit": unit, "category": category, "date": day,
-            "list_id": request.list_id,
+            "list_id": request.list_id, "detail": detail,
         })
 
     async def DeleteRecord(self, request, context):
@@ -1203,7 +1218,15 @@ def _record_item(record: dict):
         id=record["id"], amount=_plain_number(record["amount"]), unit=record["unit"],
         category=record["category"], entry_date=record["date"].isoformat(), list_id=record.get("list_id") or "",
         done=bool(record.get("done")),
+        **_detail_fields(record.get("detail") or {}),
     )
+
+
+def _detail_fields(detail: dict) -> dict:
+    return {
+        "sets": detail.get("sets", 0), "reps": detail.get("reps", 0), "weight": detail.get("weight", ""),
+        "weight_unit": detail.get("weight_unit", ""), "minutes": detail.get("minutes", 0),
+    }
 
 
 def _list_item(user_id: str, found: dict):
@@ -1235,6 +1258,12 @@ def to_proposal(item: dict):
                 date_assumed=bool(entry.get("date_assumed")),
                 list_id=str(entry.get("list_id", "")),
                 list_name=str(entry.get("list_name", "")),
+                sets=int(entry.get("sets") or 0),
+                reps=int(entry.get("reps") or 0),
+                weight=str(entry.get("weight") or ""),
+                weight_unit=str(entry.get("weight_unit") or ""),
+                minutes=int(entry.get("minutes") or 0),
+                detail_text=str(entry.get("detail_text") or ""),
             )
             for entry in item["items"]
         ],

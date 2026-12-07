@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 
 from database import SessionLocal
 import tracker_lists
+import tracker_workout
 from models import TrackerRecord
 
 MAX_RECORDS_PER_USER = 5000
@@ -31,6 +32,7 @@ def _record(row: TrackerRecord) -> dict:
         "date": row.entry_date,
         "list_id": row.list_id,
         "done": bool(row.done),
+        "detail": tracker_workout.loads(row.detail),
     }
 
 
@@ -54,6 +56,7 @@ def _mine(
 def save_record(
     user_id: str, record_id: str, amount: Decimal, unit: str, category: str, day: date,
     message_id: str, conversation_id: str, *, replace: bool = False, list_id: str | None = None,
+    detail: dict | None = None,
 ) -> bool:
     """Save a new record. False when the id already exists (nothing changes),
     or the user is at the cap. With replace, a record the user already has
@@ -75,6 +78,8 @@ def save_record(
             if list_id:
                 row.list_id = list_id
 
+            row.detail = tracker_workout.dumps(detail)
+
             row.updated_at = _now()
             db.commit()
             return True
@@ -85,7 +90,7 @@ def save_record(
         db.add(TrackerRecord(
             id=record_id, user_id=user_id, entry_date=day, amount=str(amount), unit=unit,
             category=category, message_id=message_id or None, conversation_id=conversation_id or None,
-            list_id=list_id or tracker_lists.default_id(db, user_id),
+            list_id=list_id or tracker_lists.default_id(db, user_id), detail=tracker_workout.dumps(detail),
             created_at=_now(), updated_at=_now(),
         ))
 
@@ -100,7 +105,7 @@ def save_record(
 
 def update_record(
     user_id: str, record_id: str, *, amount: Decimal | None = None, unit: str | None = None,
-    category: str | None = None, day: date | None = None,
+    category: str | None = None, day: date | None = None, detail: dict | None = None,
 ) -> dict | None:
     """Change only the given fields of one of the user's records."""
 
@@ -121,6 +126,9 @@ def update_record(
 
         if day is not None:
             row.entry_date = day
+
+        if detail is not None:
+            row.detail = tracker_workout.dumps(detail)
 
         row.updated_at = _now()
         db.commit()

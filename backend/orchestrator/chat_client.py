@@ -478,6 +478,8 @@ def _proposed_item(f) -> dict:
         item.update(
             amount=f.amount, unit=f.unit, category=f.category, date=f.date, date_assumed=f.date_assumed,
             list_id=f.list_id, list_name=f.list_name,
+            sets=f.sets, reps=f.reps, weight=f.weight, weight_unit=f.weight_unit, minutes=f.minutes,
+            detail_text=f.detail_text,
         )
 
     return item
@@ -653,6 +655,7 @@ def _record(r) -> dict:
     return {
         "id": r.id, "amount": r.amount, "unit": r.unit, "category": r.category, "entry_date": r.entry_date,
         "list_id": r.list_id, "done": r.done,
+        "sets": r.sets, "reps": r.reps, "weight": r.weight, "weight_unit": r.weight_unit, "minutes": r.minutes,
     }
 
 
@@ -674,10 +677,11 @@ async def list_records(
 
 async def save_record(
     user_id: str, record_id: str, amount: str, unit: str, category: str, entry_date: str, *, list_id: str = "",
+    sets: int = 0, reps: int = 0, weight: str = "", weight_unit: str = "", minutes: int = 0,
 ) -> dict:
     return _record(await _history_call("SaveRecord", chat_pb2.RecordItem(
         user_id=user_id, id=record_id, amount=amount, unit=unit, category=category, entry_date=entry_date,
-        list_id=list_id,
+        list_id=list_id, sets=sets, reps=reps, weight=weight, weight_unit=weight_unit, minutes=minutes,
     )))
 
 

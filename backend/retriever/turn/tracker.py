@@ -166,6 +166,10 @@ async def node_read_tracker(state: TurnState) -> dict:
 
     shaped = tracker_parse.looks_like_log(message) or tracker_parse.looks_like_list(message)
 
+    # "did bench press in gym" has no number, but it names a workout list
+    if not shaped and followed is None and not changing and not asks and tracker_parse.could_be_short_log(message):
+        shaped = _names(message, [name.casefold() for name in await asyncio.to_thread(tracker_lists.workout_names, state["user_id"])])
+
     if followed is None and not asks and not changing and not shaped:
         return {"tracker": None}
 
@@ -198,6 +202,11 @@ async def node_read_tracker(state: TurnState) -> dict:
     named = await asyncio.to_thread(tracker_lists.find_in_text, user_id, text)
     options = await asyncio.to_thread(tracker_lists.all_lists, user_id)
     extra = {"lists": [entry["name"] for entry in options]} if len(options) > 1 else {}  # only when it matters
+    destination = named or next(entry for entry in options if entry["is_default"])
+    workout = destination["kind"] == "workout"
+
+    if workout:
+        extra["workout"] = True  # the model also copies sets, reps, weight and minutes
 
     try:
         items = await llm.extract_records(text, categories, last, **extra)
@@ -219,8 +228,6 @@ async def node_read_tracker(state: TurnState) -> dict:
 
         return {"tracker": {"kind": "correct", "target": _plain(last), "changes": _plain(changes)}}
 
-    destination = named or next(entry for entry in options if entry["is_default"])
-
     # "add 60 to groceries": the list's own name is not what the 60 was for
     for entry in items:
         if destination["name"].casefold() == " ".join(str(entry.get("category") or "").casefold().split()):
@@ -233,7 +240,7 @@ async def node_read_tracker(state: TurnState) -> dict:
         for entry in items:
             entry["unit"] = entry.get("unit") or followed["default_unit"]
 
-    records, missing = tracker_parse.ground(items, text, today, need_unit=not unit_skipped)
+    records, missing = tracker_parse.ground(items, text, today, need_unit=not unit_skipped, workout=workout)
 
     if not records and not missing:
         return {"tracker": None}
@@ -286,6 +293,10 @@ async def _log(state: TurnState, found: dict) -> tuple[str, list[dict]]:
     repeat = None
 
     for record in found["records"]:
+        if record.get("detail"):  # a workout: two sessions of the same exercise are not repeats
+            fresh.append({"kind": "record", "op": "add", "text": "", "previous": "", **record})
+            continue
+
         typed = _typed(record)
         again = await asyncio.to_thread(
             tracker_repo.find_repeat, state["user_id"], state["conversation_id"], typed["amount"],

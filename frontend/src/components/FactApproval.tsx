@@ -38,7 +38,8 @@ export function FactApproval({
   const [choices, setChoices] = useState<Choice[]>(() =>
     proposal.items.map((item) => ({
       approve: true, text: item.text, title: item.title ?? "", date: item.date ?? "",
-      amount: item.amount ?? "", unit: item.unit ?? "", category: item.category ?? "",
+      amount: item.detail_text && Number(item.amount) === 0 ? "" : (item.amount ?? ""), // a workout may have none
+      unit: item.unit ?? "", category: item.category ?? "",
     })),
   );
   const [editing, setEditing] = useState<number | null>(null);
@@ -55,11 +56,15 @@ export function FactApproval({
     if (!choice.approve) return false;
 
     if (isRecord(item)) {
-      return parseAmount(choice.amount) !== null && cleanCategory(choice.category) !== "" && DAY.test(choice.date);
+      return amountOk(item, choice) && cleanCategory(choice.category) !== "" && DAY.test(choice.date);
     }
 
     return choice.text.trim().length > 0 && (!isJournal(item) || DAY.test(choice.date));
   };
+
+  // A workout may have no amount (the details are what is logged); any other record needs one
+  const amountOk = (item: ProposedFact, choice: Choice) =>
+    parseAmount(choice.amount) !== null || (!!item.detail_text && choice.amount.trim() === "");
 
   // Only what the user changed on a record is sent; a cleared unit is sent as NO_UNIT
   const recordEdits = (item: ProposedFact, choice: Choice) => {
@@ -136,7 +141,7 @@ export function FactApproval({
           <ul className="fact-approval-list">
             {records.map(({ item, position }) => {
               const choice = choices[position];
-              const badAmount = choice.approve && parseAmount(choice.amount) === null;
+              const badAmount = choice.approve && !amountOk(item, choice);
 
               return (
                 <li key={item.index} className={"record-proposal " + (choice.approve ? "" : "is-rejected")}>
@@ -196,6 +201,8 @@ export function FactApproval({
                         </span>
                       )}
                     </span>
+                    {item.list_name && <span className="fact-approval-previous">Saving to {item.list_name}</span>}
+                    {item.detail_text && <span className="fact-approval-previous">{item.detail_text}</span>}
                     {item.previous && <span className="fact-approval-previous">Was: {item.previous}</span>}
                     {badAmount && (
                       <span className="fact-approval-previous">Enter an amount above 0 with up to 2 decimals.</span>

@@ -837,6 +837,7 @@ TRACKER_MODEL = os.getenv("TRACKER_MODEL", "")
 TRACKER_TIMEOUT_SECONDS = float(os.getenv("TRACKER_TIMEOUT_SECONDS", "5"))
 _TRACKER_FIELDS = ("amount", "unit", "category", "date_words")
 _TARGET_FIELDS = ("target_category", "target_date_words")  # only when a record is being changed
+_WORKOUT_FIELDS = ("sets", "reps", "weight", "weight_unit", "minutes")  # only for a workout list
 _MAX_TRACKER_ITEMS = 20
 
 TRACKER_PROMPT = (
@@ -889,7 +890,7 @@ def _tracker_items(reply: str) -> list[dict]:
         item = {field: " ".join(str(record.get(field) or "").split()) for field in _TRACKER_FIELDS}
         item.update({
             field: " ".join(str(record.get(field)).split())
-            for field in _TARGET_FIELDS if record.get(field)
+            for field in _TARGET_FIELDS + _WORKOUT_FIELDS if record.get(field)
         })
 
         if any(item.values()):
@@ -900,6 +901,7 @@ def _tracker_items(reply: str) -> list[dict]:
 
 async def extract_records(
     message: str, known_categories: list[str], last_record: dict | None, lists: list[str] | None = None,
+    workout: bool = False,
 ) -> list[dict]:
     """Copy [{"amount", "unit", "category", "date_words"}] out of a message, as
     text. Nothing here is trusted: tracker_parse.ground keeps only what the
@@ -920,6 +922,12 @@ async def extract_records(
             "The user's lists (a list the user names is where to save, never the category): "
             + ", ".join(_safe(name) for name in lists[:30]) + "\n"
             if lists else ""
+        )
+        + (
+            "This is a workout list: for each exercise also copy sets, reps, weight, weight_unit and minutes "
+            "when the user wrote them (\"3x10 at 40 kg\" is sets 3, reps 10, weight 40, weight_unit kg; "
+            "\"25 min\" is minutes 25). Distance still goes in amount and unit. Leave out what was not written.\n"
+            if workout else ""
         )
         + f"<message>\n{_safe(message)}\n</message>"
     )

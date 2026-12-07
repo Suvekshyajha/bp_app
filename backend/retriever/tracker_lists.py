@@ -163,6 +163,14 @@ def delete_list(user_id: str, list_id: str) -> bool:
         return True
 
 
+def workout_names(user_id: str) -> list[str]:
+    """The names of the user's workout lists. Only reads: it never makes the
+    default list, so it is safe to ask for every chat message."""
+
+    with SessionLocal() as db:
+        return [row.name for row in _mine(db, user_id).filter(TrackerList.kind == "workout").all()]
+
+
 def find_in_text(user_id: str, message: str) -> dict | None:
     """The list a message names ("add milk 60 to groceries"): a whole list name
     in the user's own words, the longest if several. None when no name is

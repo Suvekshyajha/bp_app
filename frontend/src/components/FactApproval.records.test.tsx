@@ -16,6 +16,12 @@ const run = {
   index: 1, kind: "record", op: "add", text: "", previous: "",
   amount: "5", unit: "km", category: "ran", date: "2026-12-09", date_assumed: false,
 };
+const bench = {
+  index: 0, kind: "record", op: "add", text: "", previous: "",
+  amount: "0", unit: "", category: "bench press", date: "2026-12-10", date_assumed: true,
+  list_id: "w1", list_name: "Gym", sets: 3, reps: 10, weight: "40", weight_unit: "kg", minutes: 0,
+  detail_text: "3 x 10 at 40 kg",
+};
 const journal = {
   index: 2, kind: "journal", op: "add", title: "Day", text: "A good day.", previous: "", date: "2026-12-03", date_unsure: false,
 };
@@ -163,5 +169,59 @@ describe("FactApproval with number records", () => {
 
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(save(/Save record/).disabled).toBe(false);
+  });
+
+  it("shows the list a record will be saved into", () => {
+    render(<FactApproval proposal={proposal({ ...lunch, list_id: "g1", list_name: "Groceries" })} onResolved={vi.fn()} />);
+
+    expect(screen.getByText("Saving to Groceries")).toBeTruthy();
+  });
+
+  it("a record with no list name shows no list line", () => {
+    render(<FactApproval proposal={proposal(lunch)} onResolved={vi.fn()} />);
+
+    expect(screen.queryByText(/^Saving to /)).toBeNull();
+  });
+
+  it("a workout shows its details and an empty amount instead of 0", () => {
+    render(<FactApproval proposal={proposal(bench)} onResolved={vi.fn()} />);
+
+    expect(screen.getByText("3 x 10 at 40 kg")).toBeTruthy();
+    expect(screen.getByText("Saving to Gym")).toBeTruthy();
+    expect(amount().value).toBe("");
+    expect(category().value).toBe("bench press");
+    expect(save(/^Save/).disabled).toBe(false);
+  });
+
+  it("a workout can be saved with no amount, and sends nothing but approval", async () => {
+    render(<FactApproval proposal={proposal(bench)} onResolved={vi.fn()} />);
+
+    fireEvent.click(save(/^Save/));
+
+    await waitFor(() => expect(api.resolveFactProposal).toHaveBeenCalled());
+    expect(api.resolveFactProposal.mock.calls[0][1]).toEqual([{ index: 0, approve: true }]);
+  });
+
+  it("a workout still refuses an amount that is not a number", () => {
+    render(<FactApproval proposal={proposal(bench)} onResolved={vi.fn()} />);
+
+    type(amount(), "abc");
+
+    expect(save(/^Save/).disabled).toBe(true);
+  });
+
+  it("a workout with a distance keeps it", async () => {
+    render(<FactApproval proposal={proposal({ ...bench, amount: "5", unit: "km", detail_text: "28 min", minutes: 28 })} onResolved={vi.fn()} />);
+
+    expect(amount().value).toBe("5");
+    expect(screen.getByText("28 min")).toBeTruthy();
+  });
+
+  it("an ordinary record still needs an amount", () => {
+    render(<FactApproval proposal={proposal(lunch)} onResolved={vi.fn()} />);
+
+    type(amount(), "");
+
+    expect(save(/^Save/).disabled).toBe(true);
   });
 });

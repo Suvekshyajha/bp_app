@@ -28,6 +28,7 @@ def test_a_record_card_item_keeps_its_fields():
         "index": 0, "kind": "record", "op": "add", "text": "", "previous": "",
         "amount": "450", "unit": "", "category": "lunch", "date": "2026-12-10", "date_assumed": True,
         "list_id": "list-1", "list_name": "Groceries",
+        "sets": 0, "reps": 0, "weight": "", "weight_unit": "", "minutes": 0, "detail_text": "",
     }
 
 

@@ -58,6 +58,14 @@ export interface ProposedFact {
   unit?: string; // record only ("" = no unit)
   category?: string; // record only
   date_assumed?: boolean; // record only: the message gave no day, so today is in `date`
+  list_id?: string; // record only: the list it will be saved into
+  list_name?: string; // record only: that list's name
+  sets?: number; // record only, workouts: 0 = not given
+  reps?: number;
+  weight?: string; // a decimal number as text
+  weight_unit?: string;
+  minutes?: number;
+  detail_text?: string; // record only: the details as one line, "3 x 10 at 40 kg, 25 min"
 }
 
 // The facts proposed from one question; thread_id resumes the paused turn

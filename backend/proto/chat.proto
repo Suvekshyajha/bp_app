@@ -151,6 +151,12 @@ message ProposedFact {
     bool date_assumed = 12;     // record only: the message gave no day, so today is in date
     string list_id = 13;        // record only: the list it will be saved into
     string list_name = 14;      // record only: that list's name, for the card
+    int32 sets = 15;            // record only: workout details, 0 / "" = not given
+    int32 reps = 16;
+    string weight = 17;
+    string weight_unit = 18;
+    int32 minutes = 19;
+    string detail_text = 20;    // record only: the details as one line, "3 x 10 at 40 kg, 25 min"
 }
 
 message FactProposal {
@@ -426,6 +432,11 @@ message RecordItem {
     string entry_date = 6;   // YYYY-MM-DD
     string list_id = 7;      // the user's list; empty on a save = the default list
     bool done = 8;           // a checklist item that has been ticked off (ignored on a save)
+    int32 sets = 9;          // workout details; 0 / "" = not given
+    int32 reps = 10;
+    string weight = 11;      // a decimal number as text
+    string weight_unit = 12;
+    int32 minutes = 13;
 }
 
 message SetRecordDoneRequest {

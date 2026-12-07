@@ -28,6 +28,12 @@ class Record(BaseModel):
     category: str = Field(min_length=1, max_length=40)
     entry_date: date
     list_id: uuid.UUID | None = None  # one of the user's lists; none = the default list
+    # Workout lists only: the chat service checks them again
+    sets: int | None = Field(None, ge=1, le=999)
+    reps: int | None = Field(None, ge=1, le=9999)
+    weight: str | None = Field(None, pattern=r"^\d{1,4}(\.\d{1,2})?$")
+    weight_unit: str | None = Field(None, max_length=10)
+    minutes: int | None = Field(None, ge=1, le=1440)
 
 
 class NewList(BaseModel):
@@ -182,6 +188,7 @@ async def save_record(record_id: uuid.UUID, record: Record, user: User = Depends
     save never makes a second one."""
 
     more = {"list_id": str(record.list_id)} if record.list_id else {}
+    more.update(record.model_dump(include={"sets", "reps", "weight", "weight_unit", "minutes"}, exclude_none=True))
 
     try:
         return await chat_client.save_record(
