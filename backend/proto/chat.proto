@@ -45,6 +45,10 @@ service HistoryService {
     rpc DeleteRecord (RecordIdRequest) returns (DeleteRecordResponse);
     rpc RecordTotals (RecordTotalsRequest) returns (RecordTotalsResponse);
     rpc RecordUnits (RecordUnitsRequest) returns (RecordUnitsResponse);
+    rpc ListTrackerLists (ListTrackerListsRequest) returns (ListTrackerListsResponse);
+    rpc CreateTrackerList (TrackerListItem) returns (TrackerListItem);
+    rpc RenameTrackerList (TrackerListItem) returns (TrackerListItem);
+    rpc DeleteTrackerList (RecordIdRequest) returns (DeleteRecordResponse);
 }
 
 enum Role {
@@ -417,6 +421,7 @@ message RecordItem {
     string unit = 4;
     string category = 5;
     string entry_date = 6;   // YYYY-MM-DD
+    string list_id = 7;      // the user's list; empty on a save = the default list
 }
 
 message ListRecordsRequest {
@@ -425,6 +430,7 @@ message ListRecordsRequest {
     string date_to = 3;      // YYYY-MM-DD, empty = no upper limit
     string category = 4;     // empty = every category
     int32 limit = 5;
+    string list_id = 6;      // empty = every list
 }
 
 message ListRecordsResponse {
@@ -447,6 +453,7 @@ message RecordTotalsRequest {
     string date_from = 2;    // YYYY-MM-DD
     string date_to = 3;      // YYYY-MM-DD
     string category = 4;     // empty = every category
+    string list_id = 5;      // empty = every list
 }
 
 message RecordTotal {
@@ -466,4 +473,22 @@ message RecordUnitsRequest {
 
 message RecordUnitsResponse {
     repeated string units = 1;   // the units the user has used, for suggestions
+}
+
+// A named list of records: "Groceries" (kind "spending") or "Workouts" (kind "workout").
+message TrackerListItem {
+    string user_id = 1;
+    string id = 2;           // empty when creating
+    string name = 3;
+    string kind = 4;         // "spending" or "workout"; ignored when renaming
+    bool is_default = 5;
+    int32 count = 6;         // how many records it holds
+}
+
+message ListTrackerListsRequest {
+    string user_id = 1;
+}
+
+message ListTrackerListsResponse {
+    repeated TrackerListItem lists = 1;   // the default first, then oldest first
 }

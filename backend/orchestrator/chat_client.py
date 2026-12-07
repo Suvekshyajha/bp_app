@@ -647,21 +647,31 @@ async def delete_journal(user_id: str, entry_id: str) -> None:
 # ---------- Number records (the Expense Tracker) ----------
 
 def _record(r) -> dict:
-    return {"id": r.id, "amount": r.amount, "unit": r.unit, "category": r.category, "entry_date": r.entry_date}
+    return {
+        "id": r.id, "amount": r.amount, "unit": r.unit, "category": r.category, "entry_date": r.entry_date,
+        "list_id": r.list_id,
+    }
 
 
-async def list_records(user_id: str, date_from: str, date_to: str, category: str, limit: int) -> dict:
+def _list(item) -> dict:
+    return {"id": item.id, "name": item.name, "kind": item.kind, "is_default": item.is_default, "count": item.count}
+
+
+async def list_records(
+    user_id: str, date_from: str, date_to: str, category: str, limit: int, *, list_id: str = "",
+) -> dict:
     response = await _history_call("ListRecords", chat_pb2.ListRecordsRequest(
-        user_id=user_id, date_from=date_from, date_to=date_to, category=category, limit=limit,
+        user_id=user_id, date_from=date_from, date_to=date_to, category=category, limit=limit, list_id=list_id,
     ))
     return {"items": [_record(r) for r in response.items], "total": response.total, "matched": response.matched}
 
 
 async def save_record(
-    user_id: str, record_id: str, amount: str, unit: str, category: str, entry_date: str,
+    user_id: str, record_id: str, amount: str, unit: str, category: str, entry_date: str, *, list_id: str = "",
 ) -> dict:
     return _record(await _history_call("SaveRecord", chat_pb2.RecordItem(
         user_id=user_id, id=record_id, amount=amount, unit=unit, category=category, entry_date=entry_date,
+        list_id=list_id,
     )))
 
 
@@ -670,9 +680,11 @@ async def delete_record(user_id: str, record_id: str) -> bool:
     return response.deleted
 
 
-async def record_totals(user_id: str, date_from: str, date_to: str, category: str) -> list[dict]:
+async def record_totals(
+    user_id: str, date_from: str, date_to: str, category: str, *, list_id: str = "",
+) -> list[dict]:
     response = await _history_call("RecordTotals", chat_pb2.RecordTotalsRequest(
-        user_id=user_id, date_from=date_from, date_to=date_to, category=category,
+        user_id=user_id, date_from=date_from, date_to=date_to, category=category, list_id=list_id,
     ))
     return [{"category": t.category, "unit": t.unit, "total": t.total, "count": t.count} for t in response.totals]
 
@@ -680,6 +692,28 @@ async def record_totals(user_id: str, date_from: str, date_to: str, category: st
 async def record_units(user_id: str) -> list[str]:
     response = await _history_call("RecordUnits", chat_pb2.RecordUnitsRequest(user_id=user_id))
     return list(response.units)
+
+
+async def tracker_lists(user_id: str) -> list[dict]:
+    response = await _history_call("ListTrackerLists", chat_pb2.ListTrackerListsRequest(user_id=user_id))
+    return [_list(item) for item in response.lists]
+
+
+async def create_tracker_list(user_id: str, name: str, kind: str) -> dict:
+    return _list(await _history_call(
+        "CreateTrackerList", chat_pb2.TrackerListItem(user_id=user_id, name=name, kind=kind),
+    ))
+
+
+async def rename_tracker_list(user_id: str, list_id: str, name: str) -> dict:
+    return _list(await _history_call(
+        "RenameTrackerList", chat_pb2.TrackerListItem(user_id=user_id, id=list_id, name=name),
+    ))
+
+
+async def delete_tracker_list(user_id: str, list_id: str) -> bool:
+    response = await _history_call("DeleteTrackerList", chat_pb2.RecordIdRequest(user_id=user_id, id=list_id))
+    return response.deleted
 
 
 async def summarize_journal(

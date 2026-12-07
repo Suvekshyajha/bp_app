@@ -8,6 +8,8 @@ from datetime import date
 
 import grpc
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 import chat_client
@@ -25,6 +27,16 @@ class Record(BaseModel):
     unit: str = Field("", max_length=20)
     category: str = Field(min_length=1, max_length=40)
     entry_date: date
+    list_id: uuid.UUID | None = None  # one of the user's lists; none = the default list
+
+
+class NewList(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    kind: Literal["spending", "workout"]
+
+
+class ListName(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
 
 
 def records_user(user: User = Depends(get_current_user)) -> User:
@@ -38,12 +50,24 @@ def records_user(user: User = Depends(get_current_user)) -> User:
 
 def _error(error: ChatServiceError) -> HTTPException:
     if error.code == grpc.StatusCode.NOT_FOUND:
-        return HTTPException(status_code=404, detail="Record not found.")
+        return HTTPException(status_code=404, detail="List not found." if (error.message or "").startswith("List") else "Record not found.")
     if error.code == grpc.StatusCode.INVALID_ARGUMENT:
         return HTTPException(status_code=400, detail="The record or its date is not valid.")
     if error.code == grpc.StatusCode.RESOURCE_EXHAUSTED:
         return HTTPException(status_code=409, detail=error.message or "The record list is full.")
     return HTTPException(status_code=503, detail="Records are unavailable. Please try again.")
+
+
+def _list_error(error: ChatServiceError) -> HTTPException:
+    if error.code == grpc.StatusCode.NOT_FOUND:
+        return HTTPException(status_code=404, detail="List not found.")
+    if error.code == grpc.StatusCode.ALREADY_EXISTS:
+        return HTTPException(status_code=409, detail="You already have a list with that name.")
+    if error.code == grpc.StatusCode.RESOURCE_EXHAUSTED:
+        return HTTPException(status_code=409, detail=error.message or "You have the most lists allowed.")
+    if error.code == grpc.StatusCode.INVALID_ARGUMENT:
+        return HTTPException(status_code=400, detail=error.message or "The list is not valid.")
+    return HTTPException(status_code=503, detail="Lists are unavailable. Please try again.")
 
 
 def _range(date_from: date | None, date_to: date | None) -> None:
@@ -57,17 +81,58 @@ async def list_records(
     date_to: date | None = Query(None, alias="to"),
     category: str = Query("", max_length=40),
     limit: int = Query(50, ge=1, le=1000),
+    list_id: uuid.UUID | None = Query(None),
     user: User = Depends(records_user),
 ):
     _range(date_from, date_to)
+    more = {"list_id": str(list_id)} if list_id else {}  # passed only when given
 
     try:
         return await chat_client.list_records(
             user.id, date_from.isoformat() if date_from else "", date_to.isoformat() if date_to else "",
-            category, limit,
+            category, limit, **more,
         )
     except ChatServiceError as error:
         raise _error(error) from None
+
+
+@router.get("/lists")
+async def lists(user: User = Depends(records_user)):
+    try:
+        return {"lists": await chat_client.tracker_lists(user.id)}
+    except ChatServiceError as error:
+        raise _list_error(error) from None
+
+
+@router.post("/lists", status_code=201)
+async def create_list(body: NewList, user: User = Depends(records_user)):
+    try:
+        return await chat_client.create_tracker_list(user.id, body.name, body.kind)
+    except ChatServiceError as error:
+        raise _list_error(error) from None
+
+
+@router.patch("/lists/{list_id}")
+async def rename_list(list_id: uuid.UUID, body: ListName, user: User = Depends(records_user)):
+    try:
+        return await chat_client.rename_tracker_list(user.id, str(list_id), body.name)
+    except ChatServiceError as error:
+        raise _list_error(error) from None
+
+
+@router.delete("/lists/{list_id}", status_code=204)
+async def delete_list(list_id: uuid.UUID, user: User = Depends(records_user)):
+    """Delete a list and its records. The default list cannot be deleted."""
+
+    try:
+        deleted = await chat_client.delete_tracker_list(user.id, str(list_id))
+    except ChatServiceError as error:
+        raise _list_error(error) from None
+
+    if not deleted:
+        raise HTTPException(status_code=404, detail="List not found.")
+
+    return Response(status_code=204)
 
 
 @router.get("/totals")
@@ -75,12 +140,16 @@ async def totals(
     date_from: date = Query(..., alias="from"),
     date_to: date = Query(..., alias="to"),
     category: str = Query("", max_length=40),
+    list_id: uuid.UUID | None = Query(None),
     user: User = Depends(records_user),
 ):
     _range(date_from, date_to)
+    more = {"list_id": str(list_id)} if list_id else {}
 
     try:
-        return {"totals": await chat_client.record_totals(user.id, date_from.isoformat(), date_to.isoformat(), category)}
+        return {"totals": await chat_client.record_totals(
+            user.id, date_from.isoformat(), date_to.isoformat(), category, **more,
+        )}
     except ChatServiceError as error:
         raise _error(error) from None
 
@@ -98,9 +167,12 @@ async def save_record(record_id: uuid.UUID, record: Record, user: User = Depends
     """Create or change a record. The browser chooses the id, so a repeated
     save never makes a second one."""
 
+    more = {"list_id": str(record.list_id)} if record.list_id else {}
+
     try:
         return await chat_client.save_record(
             user.id, str(record_id), record.amount, record.unit, record.category, record.entry_date.isoformat(),
+            **more,
         )
     except ChatServiceError as error:
         raise _error(error) from None

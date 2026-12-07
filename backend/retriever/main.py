@@ -16,6 +16,7 @@ import chat_pb2_grpc
 import facts
 import facts_repo
 import journal_repo
+import tracker_lists
 import tracker_parse
 import tracker_repo
 import journal_search
@@ -934,6 +935,7 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             tracker_repo.list_records, request.user_id, first, last,
             _record_text(request.category, tracker_parse.MAX_CATEGORY_CHARS) or None,
             max(1, min(request.limit or 50, 1000)),
+            list_id=request.list_id or None,
         )
 
         return chat_pb2.ListRecordsResponse(
@@ -957,9 +959,12 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         if not request.user_id or not record_id or amount is None or not category or unit is None or day is None:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The record is not valid.")
 
+        if request.list_id and not await asyncio.to_thread(tracker_lists.get_list, request.user_id, request.list_id):
+            await context.abort(grpc.StatusCode.NOT_FOUND, "List not found.")
+
         saved = await asyncio.to_thread(
             tracker_repo.save_record, request.user_id, record_id, amount, unit, category, day, "", "",
-            replace=True,
+            replace=True, list_id=request.list_id or None,
         )
 
         if not saved:
@@ -974,7 +979,10 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             # The id belongs to someone else: say the same as for an id that does not exist
             await context.abort(grpc.StatusCode.NOT_FOUND, "Record not found.")
 
-        return _record_item({"id": record_id, "amount": amount, "unit": unit, "category": category, "date": day})
+        return _record_item({
+            "id": record_id, "amount": amount, "unit": unit, "category": category, "date": day,
+            "list_id": request.list_id,
+        })
 
     async def DeleteRecord(self, request, context):
         if not request.user_id or not request.id:
@@ -997,6 +1005,7 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         rows = await asyncio.to_thread(
             tracker_repo.totals, request.user_id, first, last,
             _record_text(request.category, tracker_parse.MAX_CATEGORY_CHARS) or None,
+            list_id=request.list_id or None,
         )
 
         return chat_pb2.RecordTotalsResponse(totals=[
@@ -1009,6 +1018,74 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required")
 
         return chat_pb2.RecordUnitsResponse(units=await asyncio.to_thread(tracker_repo.units, request.user_id))
+
+    # ---------- The tracker's named lists ----------
+
+    async def ListTrackerLists(self, request, context):
+        if not request.user_id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required")
+
+        found = await asyncio.to_thread(tracker_lists.all_lists, request.user_id)
+
+        return chat_pb2.ListTrackerListsResponse(lists=[_list_item(request.user_id, item) for item in found])
+
+    async def CreateTrackerList(self, request, context):
+        name = tracker_lists.clean_name(request.name)
+
+        if not request.user_id or not name or len(name) > tracker_lists.MAX_NAME_CHARS or request.kind not in tracker_lists.KINDS:
+            await context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT,
+                f"A list needs a name of 1 to {tracker_lists.MAX_NAME_CHARS} characters and a kind.",
+            )
+
+        made = await asyncio.to_thread(tracker_lists.create_list, request.user_id, name, request.kind)
+
+        if made is None:
+            held = await asyncio.to_thread(tracker_lists.all_lists, request.user_id)
+
+            if len(held) >= tracker_lists.MAX_LISTS_PER_USER:
+                await context.abort(
+                    grpc.StatusCode.RESOURCE_EXHAUSTED,
+                    f"You can keep at most {tracker_lists.MAX_LISTS_PER_USER} lists.",
+                )
+
+            await context.abort(grpc.StatusCode.ALREADY_EXISTS, "You already have a list with that name.")
+
+        return _list_item(request.user_id, made)
+
+    async def RenameTrackerList(self, request, context):
+        name = tracker_lists.clean_name(request.name)
+
+        if not request.user_id or not request.id or not name or len(name) > tracker_lists.MAX_NAME_CHARS:
+            await context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT, f"A list needs a name of 1 to {tracker_lists.MAX_NAME_CHARS} characters.",
+            )
+
+        if not await asyncio.to_thread(tracker_lists.get_list, request.user_id, request.id):
+            await context.abort(grpc.StatusCode.NOT_FOUND, "List not found.")
+
+        renamed = await asyncio.to_thread(tracker_lists.rename_list, request.user_id, request.id, name)
+
+        if renamed is None:
+            await context.abort(grpc.StatusCode.ALREADY_EXISTS, "You already have a list with that name.")
+
+        return _list_item(request.user_id, renamed)
+
+    async def DeleteTrackerList(self, request, context):
+        if not request.user_id or not request.id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id and id are required")
+
+        found = await asyncio.to_thread(tracker_lists.get_list, request.user_id, request.id)
+
+        if found is None:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "List not found.")
+
+        if found["is_default"]:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The default list cannot be deleted.")
+
+        deleted = await asyncio.to_thread(tracker_lists.delete_list, request.user_id, request.id)
+
+        return chat_pb2.DeleteRecordResponse(deleted=deleted)
 
     async def CreateFact(self, request, context):
         content = _fact_text(request.content)
@@ -1108,7 +1185,14 @@ def _record_day(text: str) -> date | None:
 def _record_item(record: dict):
     return chat_pb2.RecordItem(
         id=record["id"], amount=_plain_number(record["amount"]), unit=record["unit"],
-        category=record["category"], entry_date=record["date"].isoformat(),
+        category=record["category"], entry_date=record["date"].isoformat(), list_id=record.get("list_id") or "",
+    )
+
+
+def _list_item(user_id: str, found: dict):
+    return chat_pb2.TrackerListItem(
+        user_id=user_id, id=found["id"], name=found["name"], kind=found["kind"],
+        is_default=found["is_default"], count=found["count"],
     )
 
 

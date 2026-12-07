@@ -165,13 +165,15 @@ def find_repeat(
     return None
 
 
-def totals(user_id: str, date_from: date, date_to: date, category: str | None = None) -> list[dict]:
+def totals(
+    user_id: str, date_from: date, date_to: date, category: str | None = None, *, list_id: str | None = None,
+) -> list[dict]:
     """Per category and unit: how much and how many, added up here, never by a model."""
 
     sums: dict[tuple[str, str], dict] = {}
 
     with SessionLocal() as db:
-        for row in _mine(db, user_id, date_from, date_to).all():
+        for row in _mine(db, user_id, date_from, date_to, list_id).all():
             found = _record(row)
 
             if category and found["category"] != category:
