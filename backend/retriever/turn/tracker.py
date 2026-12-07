@@ -21,6 +21,7 @@ paused graph is saved and its serialiser takes no Decimal or date.
 
 import asyncio
 import logging
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -37,6 +38,9 @@ from turn.shared import Context, Done, FactsProposed, Token, TurnState, _logged
 
 logger = logging.getLogger("turn")
 
+FOLLOW_UP_MAX_CHARS = 60  # an answer to one of our questions is short
+MAX_CHAIN = 12  # at most this many questions in a row belong to one message (a list can need several)
+
 
 def _plain(values: dict) -> dict:
     """The same values as text, so they can be saved with the paused graph."""
@@ -51,6 +55,98 @@ def _typed(values: dict) -> dict:
     return {**values, "amount": Decimal(values["amount"]), "date": date.fromisoformat(values["date"])}
 
 
+async def _followed(state: TurnState, message: str) -> dict | None:
+    """When this message answers one of our own questions ("What was the 450
+    for?"): the user's messages that make up the record, oldest first, with
+    this answer last (worded to say which item it is about), whether they chose
+    "no unit", and the unit they gave for all the items that had none.
+    Otherwise None."""
+
+    answer = " ".join(message.split())
+
+    if not answer or len(answer) > FOLLOW_UP_MAX_CHARS or tracker_parse.is_question(answer):
+        return None
+
+    history = await asyncio.to_thread(repository.recent_messages, state["conversation_id"], 2 * MAX_CHAIN + 2)
+    chain: list[tuple[str, str, str]] = []  # (kind of our question, its text, the user message before it), newest first
+    index = len(history) - 1
+
+    while index >= 1 and len(chain) < MAX_CHAIN:
+        reply, before = history[index], history[index - 1]
+        kind = tracker_parse.question_kind(reply["content"]) if reply["role"] == "assistant" else None
+
+        if kind is None or before["role"] != "user":
+            break
+
+        chain.append((kind, reply["content"], before["content"]))
+        index -= 2
+
+    if not chain:
+        return None
+
+    ordered = chain[::-1]  # oldest first
+
+    # A number in the answer to "what unit?" or "what for?" is a new message, not an answer
+    if ordered[-1][0] in ("unit", "unit_all", "category") and tracker_parse.looks_like_log(answer):
+        return None
+
+    # Each answer goes with the question before it: message 2 answers question 1, this message question 2
+    answers = [(ordered[k][0], ordered[k][1], ordered[k + 1][2]) for k in range(len(ordered) - 1)]
+    answers.append((ordered[-1][0], ordered[-1][1], answer))
+
+    texts = [ordered[0][2]]
+    unit_skipped = False
+    default_unit = ""
+
+    for kind, question, reply in answers:
+        if kind in ("unit", "unit_all") and tracker_parse.says_no_unit(reply):
+            unit_skipped = True
+            continue
+
+        texts.append(tracker_parse.answer_phrase(kind, question, reply))
+
+        if kind == "unit_all":
+            default_unit = tracker_parse.clean_unit(reply)
+
+    return {"texts": texts, "unit_skipped": unit_skipped, "default_unit": default_unit}
+
+
+def _names(text: str, categories: list[str]) -> bool:
+    """Does the text say one of the user's own categories?"""
+
+    words = " ".join(text.lower().split())
+
+    return any(re.search(r"(?<!\w)" + re.escape(c) + r"(?!\w)", words) for c in categories)
+
+
+async def _find_target(user_id: str, item: dict, text: str, today: date) -> dict:
+    """"change my lunch to 500": which record, and what it becomes. One record
+    gives a checked update; several, none or nothing stated gives a question."""
+
+    target = tracker_parse.ground_target(item, text, today)
+    category = target["category"]
+
+    if category is None:
+        return {"tracker": {"kind": "say", "text": tracker_parse.change_which_text()}}
+
+    found = await asyncio.to_thread(
+        tracker_repo.list_records, user_id, target["day"], target["day"], category, 5
+    )
+
+    if found["matched"] == 0:
+        return {"tracker": {"kind": "say", "text": tracker_parse.no_record_to_change(category, target["day"])}}
+
+    if found["matched"] > 1:
+        return {"tracker": {"kind": "say", "text": tracker_parse.which_record_text(found["items"], category, found["matched"])}}
+
+    changes = tracker_parse.ground_correction(item, text, today)
+
+    if not changes:
+        return {"tracker": {"kind": "say", "text": tracker_parse.change_what_text(category)}}
+
+    return {"tracker": {"kind": "correct", "target": _plain(found["items"][0]), "changes": _plain(changes)}}
+
+
 @_logged("read_tracker")
 async def node_read_tracker(state: TurnState) -> dict:
     """Decide, by code, whether this message is for the trackers. Most are not."""
@@ -60,14 +156,25 @@ async def node_read_tracker(state: TurnState) -> dict:
     if state.get("document_ids") or care.looks_at_risk(message):
         return {"tracker": None}
 
-    asks = tracker_parse.asks_for_total(message)
+    followed = await _followed(state, message)
+    text = ", ".join(followed["texts"]) if followed else message
+    first = followed["texts"][0] if followed else message
+    correcting = tracker_parse.is_correction(first)
+    changing = not correcting and tracker_parse.is_change_request(first)
+    asks = followed is None and tracker_parse.asks_for_total(message)
 
-    if not asks and not tracker_parse.looks_like_log(message):
+    shaped = tracker_parse.looks_like_log(message) or tracker_parse.looks_like_list(message)
+
+    if followed is None and not asks and not changing and not shaped:
         return {"tracker": None}
 
     user_id = state["user_id"]
     today = journal_dates.local_today(state.get("time_zone") or "")
     categories = await asyncio.to_thread(tracker_repo.categories, user_id)
+
+    # "change my password to 12345" is not about a record: only the user's own categories count
+    if changing and not _names(text, categories):
+        return {"tracker": None}
 
     if asks:
         units = await asyncio.to_thread(tracker_repo.units, user_id)
@@ -79,7 +186,6 @@ async def node_read_tracker(state: TurnState) -> dict:
         return {"tracker": {"kind": "query", **_plain({k: asked[k] for k in ("from", "to")}),
                             "category": asked["category"], "unit": asked["unit"], "label": asked["label"]}}
 
-    correcting = tracker_parse.is_correction(message)
     last = None
 
     if correcting:
@@ -89,7 +195,7 @@ async def node_read_tracker(state: TurnState) -> dict:
             return {"tracker": {"kind": "correct", "target": None}}
 
     try:
-        items = await llm.extract_records(message, categories, last)
+        items = await llm.extract_records(text, categories, last)
     except Exception as error:  # a failed extra call must not break the chat
         logger.warning("Record extraction failed (%s)", type(error).__name__)
         items = []
@@ -97,15 +203,25 @@ async def node_read_tracker(state: TurnState) -> dict:
     if not items:
         return {"tracker": None}
 
+    if changing:
+        return await _find_target(user_id, items[0], text, today)
+
     if correcting:
-        changes = tracker_parse.ground_correction(items[0], message, today)
+        changes = tracker_parse.ground_correction(items[0], text, today)
 
         if not changes:
             return {"tracker": None}
 
         return {"tracker": {"kind": "correct", "target": _plain(last), "changes": _plain(changes)}}
 
-    records, missing = tracker_parse.ground(items, message, today)
+    unit_skipped = bool(followed and followed["unit_skipped"])
+
+    # "inr" answered for the whole list: the items that had no unit get it (it is in the user's own words)
+    if followed and followed["default_unit"]:
+        for entry in items:
+            entry["unit"] = entry.get("unit") or followed["default_unit"]
+
+    records, missing = tracker_parse.ground(items, text, today, need_unit=not unit_skipped)
 
     if not records and not missing:
         return {"tracker": None}
@@ -186,6 +302,8 @@ async def node_answer_tracker(state: TurnState) -> dict:
 
     if found.get("kind") == "query":
         reply = await _totals_reply(state["user_id"], found)
+    elif found.get("kind") == "say":
+        reply = found["text"]
     elif found.get("kind") == "correct" and found.get("target"):
         reply, changes = _correction(found)
     elif found.get("kind") == "correct":

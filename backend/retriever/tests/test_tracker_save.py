@@ -20,8 +20,8 @@ def decide(thread_id, decisions, user=USER):
     return asyncio.run(turn.resolve_proposal(user, thread_id, decisions))
 
 
-def logged(reply, message="Spent 450 on lunch"):
-    reply["items"] = [item("450", "", "lunch")]
+def logged(reply, message="Spent 450 inr on lunch"):
+    reply["items"] = [item("450", "inr", "lunch")]
     return card_of(ask(message))
 
 
@@ -33,7 +33,7 @@ def test_approving_saves_the_record_with_the_shown_values(tracker):
     assert result["recorded"] == 1 and result["remembered"] == []
     found = stored()
     assert [(r["amount"], r["unit"], r["category"], r["date"]) for r in found] == [
-        (Decimal("450"), "", "lunch", TODAY),
+        (Decimal("450"), "inr", "lunch", TODAY),
     ]
     assert threads() == []
 
@@ -89,8 +89,8 @@ def test_an_invalid_edit_keeps_the_proposed_value(tracker, edit):
 
 
 def test_two_items_are_saved_under_their_own_ids(tracker):
-    tracker[1]["items"] = [item("5", "km", "ran"), item("300", "", "coffee")]
-    card = card_of(ask("Ran 5 km and spent 300 on coffee"))
+    tracker[1]["items"] = [item("5", "km", "ran"), item("300", "inr", "coffee")]
+    card = card_of(ask("Ran 5 km and spent 300 inr on coffee"))
 
     result = decide(card.thread_id, [{"index": 0, "approve": True}, {"index": 1, "approve": True}])
 
@@ -138,7 +138,7 @@ def test_the_service_carries_the_record_fields_both_ways(tracker):
                 waiting = (await stub.ListFacts(chat_pb2.ListFactsRequest(user_id=USER))).proposals
                 shown = waiting[0].items[0]
                 assert (shown.kind, shown.op, shown.amount, shown.unit, shown.category, shown.date, shown.date_assumed) == (
-                    "record", "add", "450", "", "lunch", "2026-12-10", True,
+                    "record", "add", "450", "inr", "lunch", "2026-12-10", True,
                 )
 
                 reply = await stub.ResolveFactProposal(chat_pb2.ResolveFactProposalRequest(
@@ -179,7 +179,7 @@ def test_approving_a_second_identical_card_saves_nothing_new(tracker):
     only one record is saved."""
 
     first = logged(tracker[1])
-    second = card_of(ask("Spent 450 on lunch"))
+    second = card_of(ask("Spent 450 inr on lunch"))
 
     assert first.thread_id != second.thread_id
 
@@ -191,8 +191,8 @@ def test_approving_a_second_identical_card_saves_nothing_new(tracker):
 
 
 def test_two_identical_items_in_one_message_are_both_saved(tracker):
-    tracker[1]["items"] = [item("300", "", "coffee"), item("300", "", "coffee")]
-    card = card_of(ask("Spent 300 on coffee and 300 on coffee"))
+    tracker[1]["items"] = [item("300", "inr", "coffee"), item("300", "inr", "coffee")]
+    card = card_of(ask("Spent 300 inr on coffee and 300 inr on coffee"))
 
     result = decide(card.thread_id, [{"index": 0, "approve": True}, {"index": 1, "approve": True}])
 
@@ -200,8 +200,8 @@ def test_two_identical_items_in_one_message_are_both_saved(tracker):
 
 
 def test_a_same_looking_record_on_another_day_or_in_another_chat_is_not_a_repeat(tracker):
-    keep("450", "lunch", date(2026, 12, 9))
-    keep("450", "lunch", TODAY, chat="another-chat")
+    keep("450", "lunch", date(2026, 12, 9), unit="inr")
+    keep("450", "lunch", TODAY, unit="inr", chat="another-chat")
     card = logged(tracker[1])
 
     result = decide(card.thread_id, [{"index": 0, "approve": True}])

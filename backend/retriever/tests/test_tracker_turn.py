@@ -106,14 +106,14 @@ def test_spent_450_asks_one_short_question_and_saves_nothing(tracker):
 
 def test_a_full_log_shows_a_card_with_exactly_the_said_values_and_saves_nothing_yet(tracker):
     calls, reply = tracker
-    reply["items"] = [item("450", "", "lunch")]
+    reply["items"] = [item("450", "inr", "lunch")]
 
-    events = ask("Spent 450 on lunch")
+    events = ask("Spent 450 inr on lunch")
 
     assert text_of(events) == tracker_parse.card_intro(1)
     card = card_of(events)
     assert [(i["index"], i["kind"], i["op"], i["amount"], i["unit"], i["category"], i["date"], i["date_assumed"])
-            for i in card.items] == [(0, "record", "add", "450", "", "lunch", "2026-12-10", True)]
+            for i in card.items] == [(0, "record", "add", "450", "inr", "lunch", "2026-12-10", True)]
     assert stored() == []
     assert threads() == [card.thread_id]
     assert len(calls) == 1
@@ -121,12 +121,12 @@ def test_a_full_log_shows_a_card_with_exactly_the_said_values_and_saves_nothing_
 
 def test_ran_and_spent_gives_two_card_items(tracker):
     _, reply = tracker
-    reply["items"] = [item("5", "km", "ran"), item("300", "", "coffee")]
+    reply["items"] = [item("5", "km", "ran"), item("300", "inr", "coffee")]
 
-    card = card_of(ask("Ran 5 km and spent 300 on coffee"))
+    card = card_of(ask("Ran 5 km and spent 300 inr on coffee"))
 
     assert [(i["index"], i["amount"], i["unit"], i["category"]) for i in card.items] == [
-        (0, "5", "km", "ran"), (1, "300", "", "coffee"),
+        (0, "5", "km", "ran"), (1, "300", "inr", "coffee"),
     ]
 
 
@@ -184,10 +184,10 @@ def test_a_correction_with_nothing_to_correct_saves_nothing_and_does_not_call_th
 
 def test_the_same_values_within_ten_minutes_say_already_saved(tracker):
     _, reply = tracker
-    keep("450", "lunch", TODAY)
-    reply["items"] = [item("450", "", "lunch")]
+    keep("450", "lunch", TODAY, unit="inr")
+    reply["items"] = [item("450", "inr", "lunch")]
 
-    events = ask("Spent 450 on lunch")
+    events = ask("Spent 450 inr on lunch")
 
     assert text_of(events).startswith("That looks like a repeat")
     assert card_of(events) is None
@@ -196,9 +196,9 @@ def test_the_same_values_within_ten_minutes_say_already_saved(tracker):
 
 def test_a_log_with_one_repeat_and_one_new_item_proposes_only_the_new_one(tracker):
     _, reply = tracker
-    keep("450", "lunch", TODAY)
-    reply["items"] = [item("450", "", "lunch"), item("300", "", "coffee")]
+    keep("450", "lunch", TODAY, unit="inr")
+    reply["items"] = [item("450", "inr", "lunch"), item("300", "inr", "coffee")]
 
-    card = card_of(ask("Spent 450 on lunch and 300 on coffee"))
+    card = card_of(ask("Spent 450 inr on lunch and 300 inr on coffee"))
 
     assert [i["category"] for i in card.items] == ["coffee"]

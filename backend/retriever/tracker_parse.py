@@ -14,7 +14,9 @@ from decimal import Decimal, InvalidOperation
 
 import journal_dates
 
-MAX_RECORDS_PER_MESSAGE = 5
+MAX_RECORDS_PER_MESSAGE = 20  # the most a card can hold (the approval takes 20 decisions)
+MAX_LIST_CHARS = 1500
+MAX_LIST_LINES = 30
 MAX_AMOUNT = Decimal("1000000000")
 MAX_CATEGORY_CHARS = 40
 MAX_UNIT_CHARS = 20
@@ -51,6 +53,33 @@ _CURRENCY = re.compile(r"[₹$€£\s]|^(?:rs\.?|inr|usd|eur|gbp)", re.IGNORECAS
 
 def _squash(text: str) -> str:
     return " ".join((text or "").lower().split())
+
+
+def is_question(message: str) -> bool:
+    """A question to the chat ("what is 5 km in miles"), not an answer to ours."""
+
+    text = _squash(message)
+
+    return text.endswith("?") or _QUESTION_START.match(text) is not None
+
+
+def looks_like_list(message: str) -> bool:
+    """Several lines, most of them with a number: a list of things to log
+    ("coffee 50" / "lunch 200"). A question, or text with one number in it
+    (an address), is not a list."""
+
+    text = (message or "").strip()
+    lines = [line for line in text.splitlines() if line.strip()]
+
+    if not 2 <= len(lines) <= MAX_LIST_LINES or len(text) > MAX_LIST_CHARS:
+        return False
+
+    if text.endswith("?") or is_question(lines[0]):
+        return False
+
+    numbered = [line for line in lines if re.search(r"[0-9]", line)]
+
+    return len(numbered) >= 2 and len(numbered) * 2 >= len(lines)
 
 
 def looks_like_log(message: str) -> bool:
@@ -151,16 +180,22 @@ def _written_amount(item: dict, message: str) -> str:
     return str(item["amount"]).strip() if amount is not None and amount in _numbers_in(message) else ""
 
 
-def ground(items: list[dict], message: str, today: date) -> tuple[list[dict], list[dict]]:
+def ground(
+    items: list[dict], message: str, today: date, need_unit: bool = False,
+) -> tuple[list[dict], list[dict]]:
     """(complete records, what the first incomplete item lacks).
 
     Each record: {"amount": Decimal, "unit", "category", "date": date,
     "date_assumed": bool}. `missing` is [] or one {"field": "amount" |
-    "category", "amount": the amount as the user wrote it, or ""}."""
+    "category" | "unit", "amount": the amount as the user wrote it, or "",
+    "count": how many items lack a unit (unit only)}. With need_unit, a record
+    whose unit the user did not write is asked about, not saved without one;
+    any missing category or amount is asked about first."""
 
     text = _squash(message)
     records: list[dict] = []
     missing: list[dict] = []
+    units_missing: list[str] = []
 
     for raw in (items or [])[:MAX_RECORDS_PER_MESSAGE]:
         if not isinstance(raw, dict):
@@ -175,16 +210,25 @@ def ground(items: list[dict], message: str, today: date) -> tuple[list[dict], li
                 missing.append({"field": "amount" if not written else "category", "amount": written})
             continue
 
+        unit = unit if unit and unit in text else ""
+
+        if need_unit and not unit:
+            units_missing.append(written)
+            continue
+
         words = _squash(raw.get("date_words"))
         day = journal_dates.resolve(words, today) if words and words in text else None
 
         records.append({
             "amount": _parse_amount(raw["amount"]),
-            "unit": unit if unit and unit in text else "",
+            "unit": unit,
             "category": category,
             "date": day or today,
             "date_assumed": day is None,
         })
+
+    if not missing and units_missing:
+        missing.append({"field": "unit", "amount": units_missing[0], "count": len(units_missing)})
 
     return records, missing
 
@@ -272,7 +316,106 @@ def question_for(entry: dict) -> str:
     if entry.get("field") == "category":
         return f"What was the {entry['amount']} for?" if entry.get("amount") else "What was that for?"
 
+    if entry.get("field") == "unit":
+        many = entry.get("count", 1)
+
+        if many >= 2:
+            return f'What unit are the {many} amounts without one in? (for example inr, km or pages, or say "no unit")'
+
+        return f'What unit is the {entry["amount"]} in? (for example inr, km or pages, or say "no unit")'
+
     return "How much was it?"
+
+
+_NO_UNIT_ANSWER = re.compile(r"^(?:no units?|none|no|nothing|skip|n/?a|-)[.!]?$")
+
+
+def says_no_unit(answer: str) -> bool:
+    """"no unit", "none", "skip": the user chose to leave the unit empty."""
+
+    return _NO_UNIT_ANSWER.match(_squash(answer)) is not None
+
+
+_QUESTIONS = (
+    ("amount", re.compile(r"^How much was it\?$")),
+    ("category", re.compile(r"^What was (?:the .{1,30}|that) for\?$")),
+    ("unit", re.compile(r"^What unit is the .{1,30} in[?] [(]for example")),
+    ("unit_all", re.compile(r"^What unit are the [0-9]+ amounts")),
+    ("which", re.compile(r"^I found \d+ .{1,45} records?")),
+    ("what", re.compile(r"^What should the .{1,45} record become\?")),
+    ("target", re.compile(r"^Which record do you want to change\?")),
+)
+
+
+def question_kind(text: str) -> str | None:
+    """Which of our own questions a reply is ("amount", "category", "unit",
+    "which", "what", "target"), or None. The answer to one of these goes with
+    the message before it."""
+
+    reply = (text or "").strip()
+
+    return next((kind for kind, pattern in _QUESTIONS if pattern.match(reply)), None)
+
+
+# ---------- Changing an older record ----------
+
+_ABOUT_AMOUNT = (
+    re.compile(r"^What was the (.{1,30}?) for[?]$"),
+    re.compile(r"^What unit is the (.{1,30}?) in[?] [(]for example"),
+)
+
+
+def question_amount(text: str) -> str:
+    """The amount one of our questions is about ("What was the 300 for?" gives
+    "300"), or "" when it is not about one amount."""
+
+    for pattern in _ABOUT_AMOUNT:
+        found = pattern.match((text or "").strip())
+
+        if found:
+            return found.group(1)
+
+    return ""
+
+
+def answer_phrase(kind: str, question: str, reply: str) -> str:
+    """The user's answer, worded so it is clear which item it is about when the
+    question named an amount ("the 300 was for coffee")."""
+
+    amount = question_amount(question)
+
+    if amount and kind == "category":
+        return f"the {amount} was for {reply}"
+
+    if amount and kind == "unit":
+        return f"the {amount} is in {reply}"
+
+    return reply
+
+
+_CHANGE = re.compile(r"^(?:(?:please|hey|so|and|can you|could you|i want to|i need to) )*(?:change|update|edit|correct|fix|modify)\b")
+
+
+def is_change_request(message: str) -> bool:
+    """"change my lunch to 500", "update yesterday's coffee to 250"."""
+
+    text = _squash(message)
+
+    return 0 < len(text) <= MAX_MESSAGE_CHARS and _CHANGE.match(text) is not None
+
+
+def ground_target(item: dict, message: str, today: date) -> dict:
+    """Which record a change request means: {"category", "day"}, each None unless
+    the words are in the user's own message."""
+
+    text = _squash(message)
+    category = _tidy(item.get("target_category"), MAX_CATEGORY_CHARS)
+    words = _squash(item.get("target_date_words"))
+
+    return {
+        "category": category if category and category in text else None,
+        "day": journal_dates.resolve(words, today) if words and words in text else None,
+    }
 
 
 def total_sentence(rows: list[dict], label: str) -> str:
@@ -293,6 +436,35 @@ def card_intro(count: int) -> str:
         return "Here is what I will save. Please check it below and approve it."
 
     return f"Here are the {count} records I will save. Please check them below and approve them."
+
+
+def which_record_text(rows: list[dict], label: str, matched: int | None = None) -> str:
+    """The records that fit, newest first, and how to pick one."""
+
+    shown = rows[:5]
+    lines = "\n".join(f"- {describe(row)}" for row in shown)
+    count = matched if matched is not None else len(rows)
+    more = f" (the newest {len(shown)} are shown)" if count > len(shown) else ""
+
+    return (
+        f"I found {count} {label} records{more}:\n{lines}\n"
+        "Which one do you mean? Say its date, for example yesterday or 5 Dec, "
+        "or change it on the Expense Tracker page."
+    )
+
+
+def change_what_text(category: str) -> str:
+    return f"What should the {category} record become? For example: change my {category} to 500."
+
+
+def change_which_text() -> str:
+    return "Which record do you want to change? Name its category, for example: change my lunch to 500."
+
+
+def no_record_to_change(category: str, day: date | None) -> str:
+    where = f" on {day.isoformat()}" if day else ""
+
+    return f"I could not find a {category} record{where}. Nothing was changed."
 
 
 def nothing_to_correct() -> str:

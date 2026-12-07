@@ -1306,14 +1306,16 @@ citation popup:
 
 ## Number trackers
 
-Log things with a number, in chat or on the **Expense Tracker** page (`/expenses`). A record has an **amount**, a **unit** (optional, free text), a **category** and a **date**.
+Log things with a number, in chat or on the **Expense Tracker** page (`/expenses`). A record has an **amount**, a **unit** (free text), a **category** and a **date**.
 
 **In chat.**
 
 - "Spent 450 on lunch" or "Ran 5 km in 28 min" makes an approval card that shows exactly what will be saved. Nothing is saved until you press **Save**, and you can change the amount, unit, category and day first. A day you did not say is shown as "Today (you didn't say a day)".
 - "Ran 5 km and spent 300 on coffee" gives two separate records on one card (at most 5 per message).
-- "Spent 450" with no category gets one short question ("What was the 450 for?"). The app never fills in a value you did not say: the amount, unit and category must be words that are in your own message.
+- "Spent 450" with no category gets one short question ("What was the 450 for?"), and a record with no unit gets "What unit is the 450 in?". Answer with a unit, or say "no unit" to leave it empty. Your answer is joined to your earlier message, so the record completes (up to 4 questions in a row). The app never fills in a value you did not say: the amount, unit and category must be words that are in your own message.
 - "Sorry, it was 350" changes the latest record of the chat (the card shows the old values), instead of adding a second one.
+- A **list** works too: put one item per line ("coffee 50 inr", "lunch 200 inr", "taxi 120 inr") and every item becomes a record on one approval card (up to 20). If some items have no category, each is asked about in turn ("What was the 300 for?"); if several have no unit, one question covers them all ("What unit are the 2 amounts without one in?"), and one answer, or "no unit", applies to each. Nothing is saved until you approve the card, and the records then show on the Expense Tracker page.
+- "Change my lunch to 500" or "update the coffee from yesterday to 250" changes an older record. The app finds it by its category (and day, if you say one), and only categories you already use count. If several fit it lists them and asks which one ("yesterday", "5 Dec"); if none fits it says nothing was changed. You approve the change on a card first.
 - Sending the same message twice saves nothing new: a replayed message is answered with the saved reply, and the same amount, unit, category and day logged within 10 minutes in the same chat is reported as "already saved". Approving the same card twice saves one record.
 - "How much did I spend on food this week?" is answered with totals added up by code from your saved records (with the same period words as the Journal, such as "this month" or "last week"). The reply is fixed text; the AI does not do the sums.
 

@@ -120,3 +120,43 @@ def test_known_categories_and_the_last_record_are_given_as_hints(monkeypatch):
     sent = " ".join(m["content"] for m in calls[0]["messages"])
     assert "food" in sent and "running" in sent
     assert "450" in sent and "lunch" in sent
+
+
+CHANGE = (
+    '{"records": [{"amount": "500", "unit": "", "category": "", "date_words": "", '
+    '"target_category": "lunch", "target_date_words": "yesterday"}]}'
+)
+
+
+def test_the_words_that_say_which_record_to_change_are_kept(monkeypatch):
+    client, _ = fake_client(CHANGE)
+    monkeypatch.setattr(llm, "async_client", client)
+
+    assert run("change my lunch from yesterday to 500") == [{
+        "amount": "500", "unit": "", "category": "", "date_words": "",
+        "target_category": "lunch", "target_date_words": "yesterday",
+    }]
+
+
+def test_a_record_with_no_target_words_has_no_target_keys(monkeypatch):
+    client, _ = fake_client(ONE)
+    monkeypatch.setattr(llm, "async_client", client)
+
+    assert "target_category" not in run()[0]
+
+
+def test_a_record_with_only_target_words_is_still_a_record(monkeypatch):
+    client, _ = fake_client('{"records": [{"target_category": "lunch"}]}')
+    monkeypatch.setattr(llm, "async_client", client)
+
+    assert run("change my lunch")[0]["target_category"] == "lunch"
+
+
+def test_the_prompt_explains_how_to_name_the_record_being_changed(monkeypatch):
+    client, calls = fake_client(ONE)
+    monkeypatch.setattr(llm, "async_client", client)
+
+    run()
+
+    system = calls[0]["messages"][0]["content"]
+    assert "target_category" in system and "target_date_words" in system

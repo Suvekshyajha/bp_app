@@ -104,13 +104,6 @@ def test_two_things_in_one_message_give_two_records_and_one_incomplete_item_is_r
     assert missing == [{"field": "category", "amount": "80"}]
 
 
-def test_more_than_five_items_are_cut_to_five():
-    message = " ".join(f"spent {n} on item{n}" for n in range(1, 8))
-    records, _ = parse.ground([item(str(n), "", f"item{n}") for n in range(1, 8)], message, TODAY)
-
-    assert len(records) == 5
-
-
 def test_the_category_is_tidied():
     records, _ = parse.ground([item("450", "", "#Eating  Out")], "spent 450 on #eating out", TODAY)
 
@@ -247,3 +240,178 @@ def test_a_question_about_my_spending_or_activity_is_one(message):
 def test_a_typed_category_or_unit_is_cleaned_the_same_way_as_in_the_browser(typed, expected):
     assert parse.clean_category(typed) == expected
     assert parse.clean_unit(typed) == expected
+
+
+# ---------- Asking for the unit ----------
+
+def test_a_record_without_a_unit_is_asked_about_when_a_unit_is_needed():
+    records, missing = parse.ground([item("450", "", "lunch")], "Spent 450 on lunch", TODAY, need_unit=True)
+
+    assert records == [] and missing == [{"field": "unit", "amount": "450", "count": 1}]
+
+
+def test_a_unit_the_user_wrote_is_enough_and_so_is_skipping_it():
+    given, none = parse.ground([item("450", "inr", "lunch")], "Spent 450 inr on lunch", TODAY, need_unit=True)
+    skipped, ask = parse.ground([item("450", "", "lunch")], "Spent 450 on lunch", TODAY, need_unit=False)
+
+    assert len(given) == 1 and none == [] and len(skipped) == 1 and ask == []
+
+
+def test_a_missing_category_is_asked_before_a_missing_unit():
+    _, missing = parse.ground([item("450", "", "")], "Spent 450", TODAY, need_unit=True)
+
+    assert missing[0]["field"] == "category"
+
+
+def test_the_unit_question_names_the_amount_and_offers_a_way_out():
+    text = parse.question_for({"field": "unit", "amount": "450"})
+
+    assert text.startswith("What unit is the 450 in?") and "no unit" in text
+
+
+@pytest.mark.parametrize("answer", ["no unit", "No unit", "none", "no", "skip", "-", "n/a", "no unit."])
+def test_these_answers_mean_no_unit(answer):
+    assert parse.says_no_unit(answer) is True
+
+
+@pytest.mark.parametrize("answer", ["inr", "km", "pages", "no units please I paid cash", ""])
+def test_other_answers_are_not_no_unit(answer):
+    assert parse.says_no_unit(answer) is False
+
+
+# ---------- Recognising our own questions ----------
+
+@pytest.mark.parametrize("text, kind", [
+    (parse.question_for({"field": "amount", "amount": ""}), "amount"),
+    (parse.question_for({"field": "category", "amount": "450"}), "category"),
+    (parse.question_for({"field": "category", "amount": ""}), "category"),
+    (parse.question_for({"field": "unit", "amount": "450"}), "unit"),
+    (parse.which_record_text([{"amount": Decimal("450"), "unit": "", "category": "lunch", "date": TODAY}] * 2, "lunch"), "which"),
+    (parse.change_what_text("lunch"), "what"),
+    (parse.change_which_text(), "target"),
+])
+def test_our_own_questions_are_recognised(text, kind):
+    assert parse.question_kind(text) == kind
+
+
+@pytest.mark.parametrize("text", ["What was the weather like?", "How much was it worth?", "", "Sure, noted."])
+def test_other_text_is_not_one_of_our_questions(text):
+    assert parse.question_kind(text) is None
+
+
+# ---------- Changing an older record ----------
+
+@pytest.mark.parametrize("message", [
+    "change my lunch to 500", "Update yesterday's coffee to 250", "please edit the run to 6 km", "fix my lunch expense",
+])
+def test_these_are_requests_to_change_a_record(message):
+    assert parse.is_change_request(message) is True
+
+
+@pytest.mark.parametrize("message", ["I will change my mind", "what can I change", "spent 450 on lunch"])
+def test_other_messages_are_not(message):
+    assert parse.is_change_request(message) is False
+
+
+def test_which_record_is_read_from_the_users_own_words():
+    found = parse.ground_target(
+        {"target_category": "Lunch", "target_date_words": "yesterday"}, "change my lunch from yesterday to 500", TODAY,
+    )
+
+    assert found == {"category": "lunch", "day": date(2026, 12, 9)}
+
+
+def test_a_target_word_the_user_did_not_write_is_dropped():
+    found = parse.ground_target(
+        {"target_category": "dinner", "target_date_words": "last friday"}, "change my lunch to 500", TODAY,
+    )
+
+    assert found == {"category": None, "day": None}
+
+
+def test_the_which_record_list_names_the_records_and_how_to_pick_one():
+    rows = [
+        {"amount": Decimal("450"), "unit": "inr", "category": "lunch", "date": date(2026, 12, 9)},
+        {"amount": Decimal("300"), "unit": "", "category": "lunch", "date": date(2026, 12, 5)},
+    ]
+
+    text = parse.which_record_text(rows, "lunch")
+
+    assert "I found 2 lunch records" in text and "450 inr lunch on 2026-12-09" in text and "300 lunch on 2026-12-05" in text
+    assert "Expense Tracker page" in text
+
+
+def test_no_matching_record_says_nothing_was_changed():
+    assert "lunch" in parse.no_record_to_change("lunch", None) and "Nothing was changed" in parse.no_record_to_change("lunch", None)
+    assert "2026-12-09" in parse.no_record_to_change("lunch", date(2026, 12, 9))
+
+
+# ---------- Lists of expenses ----------
+
+LIST = "coffee 50\nlunch 200\ntaxi 120"
+
+
+def test_a_short_list_with_numbers_on_several_lines_may_be_a_log():
+    assert parse.looks_like_list(LIST) is True
+    assert parse.looks_like_list("- coffee 50 inr\n- lunch 200 inr\n- taxi 120 inr") is True
+
+
+@pytest.mark.parametrize("message", [
+    "coffee 50", "", "my address\n12 Lake Road\nPokhara", "what did I buy?\ncoffee 50\nlunch 200",
+    "\n".join(["line with a number 5"] * 200),
+])
+def test_other_text_is_not_a_list(message):
+    assert parse.looks_like_list(message) is False
+
+
+def test_a_list_can_hold_twenty_records_and_no_more():
+    items = [item(str(n + 1), "inr", f"thing{n}") for n in range(25)]
+    text = " ".join(f"{n + 1} inr thing{n}" for n in range(25))
+
+    records, missing = parse.ground(items, text, TODAY)
+
+    assert len(records) == 20 and missing == []
+
+
+def test_every_item_without_a_unit_is_counted_and_the_first_is_named():
+    items = [item("50", "", "coffee"), item("200", "inr", "lunch"), item("120", "", "taxi")]
+
+    records, missing = parse.ground(items, "coffee 50, 200 inr lunch, taxi 120", TODAY, need_unit=True)
+
+    assert missing == [{"field": "unit", "amount": "50", "count": 2}]
+    assert [r["category"] for r in records] == ["lunch"]
+
+
+def test_a_missing_category_is_asked_before_units_even_when_it_comes_later():
+    items = [item("50", "", "coffee"), item("120", "", "")]
+
+    _, missing = parse.ground(items, "coffee 50, taxi 120", TODAY, need_unit=True)
+
+    assert missing[0]["field"] == "category"
+
+
+def test_one_unit_question_covers_several_items():
+    text = parse.question_for({"field": "unit", "amount": "50", "count": 2})
+
+    assert parse.question_kind(text) == "unit_all" and "2 amounts" in text and "no unit" in text
+    assert parse.question_kind(parse.question_for({"field": "unit", "amount": "50", "count": 1})) == "unit"
+
+
+@pytest.mark.parametrize("question, amount", [
+    (parse.question_for({"field": "category", "amount": "300"}), "300"),
+    (parse.question_for({"field": "unit", "amount": "1,200"}), "1,200"),
+    (parse.question_for({"field": "category", "amount": ""}), ""),
+    (parse.question_for({"field": "unit", "amount": "50", "count": 3}), ""),
+])
+def test_the_amount_a_question_is_about_can_be_read_back(question, amount):
+    assert parse.question_amount(question) == amount
+
+
+def test_an_answer_is_put_next_to_the_item_it_is_about():
+    category = parse.question_for({"field": "category", "amount": "300"})
+    unit = parse.question_for({"field": "unit", "amount": "450"})
+
+    assert parse.answer_phrase("category", category, "coffee") == "the 300 was for coffee"
+    assert parse.answer_phrase("unit", unit, "inr") == "the 450 is in inr"
+    assert parse.answer_phrase("unit_all", "", "inr") == "inr"
+    assert parse.answer_phrase("what", "", "500") == "500"

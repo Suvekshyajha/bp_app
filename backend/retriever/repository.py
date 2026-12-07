@@ -967,6 +967,20 @@ def load_history_with_summary(conversation_id: str) -> tuple[str, list[dict]]:
     ]
 
 
+def recent_messages(conversation_id: str, limit: int) -> list[dict]:
+    """The latest remembered messages of the chat, oldest first: [{"role", "content"}]."""
+
+    with SessionLocal() as db:
+        rows = (
+            _after_summary(db, conversation_id, None)
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(limit)
+            .all()
+        )
+
+    return [{"role": row.role, "content": row.content} for row in reversed(rows)]
+
+
 def summary_state(conversation_id: str) -> dict | None:
     """What the summarizer needs: the current summary, its version, and every
     remembered message after it, oldest first. None if the chat is gone."""
