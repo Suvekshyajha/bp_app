@@ -45,12 +45,15 @@ export function ChatPage({
   // "New chat" pressed on the Library or Journal page
   const location = useLocation();
   const navigate = useNavigate();
-  const askedForNew = (location.state as { newChat?: boolean } | null)?.newChat === true;
+  const handed = location.state as { newChat?: boolean; ask?: string } | null;
+  const askedForNew = handed?.newChat === true;
+  // A question from the Journal page, typed into the box ready to send
+  const askedText = typeof handed?.ask === "string" ? handed.ask.slice(0, 4000) : "";
 
   useEffect(() => {
     // Used once: reloading the page must not start yet another chat
-    if (askedForNew) navigate(location.pathname, { replace: true, state: null });
-  }, [askedForNew, location.pathname, navigate]);
+    if (askedForNew || askedText) navigate(location.pathname, { replace: true, state: null });
+  }, [askedForNew, askedText, location.pathname, navigate]);
 
   const {
     conversations,
@@ -153,7 +156,7 @@ export function ChatPage({
   // use the same ones after the chat box has been cleared. Kept until a reload.
   const messageDocsRef = useRef(new Map<string, readonly string[]>());
 
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(askedText);
 
   // ---- Web search ----------------------------------------------------
   // Off unless switched on, and off means off for retries too. "always"

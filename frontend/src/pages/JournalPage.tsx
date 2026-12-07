@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { UnauthorizedError, deleteJournalEntry, getJournal, getJournalEntry, saveJournalEntry } from "../api";
 import type { JournalList, JournalSummary } from "../types";
 import { PlusIcon, SearchIcon } from "../components/Icons";
@@ -6,11 +7,15 @@ import { RichEditor } from "../components/RichEditor";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { plainText } from "../services/richText";
 import { countWords, dateRange, localDate, readableDate, type DateFilter } from "../services/journalText";
+import { clearJournalDraft, loadJournalDraft, saveJournalDraft, type SavedDraft } from "../services/journalDraft";
+import { askAboutEntry, askAboutTopic, askSummary } from "../services/journalAsk";
+import { downloadText, fetchAllEntries, printHtml, toMarkdown, toPrintHtml } from "../services/journalExport";
 
 const RECENT = 5;
 const MAX_CONTENT = 10000;
 const ALL = 1000; // the most entries a user can keep
 const SEARCH_DELAY_MS = 150;
+const AUTOSAVE_MS = 1500; // unsaved writing is kept on this device this long after the last key
 const TOPIC_DELAY_MS = 500; // a topic search asks the AI service: wait for the whole word
 
 const MODES: { id: "keyword" | "topic"; label: string }[] = [
@@ -66,6 +71,12 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   const [sending, setSending] = useState<{ item: JournalSummary; isNew: boolean } | null>(null);
   const [saved, setSaved] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // A draft left on this device by an earlier visit, offered until the user decides
+  const [pending, setPending] = useState<SavedDraft | null>(loadJournalDraft);
+  const [draftKept, setDraftKept] = useState(false);
+  const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
+  const [exportProblem, setExportProblem] = useState<string | null>(null);
+  const navigate = useNavigate();
 
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
@@ -159,12 +170,57 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   const hasText = Boolean(draft.title.trim() || draft.content.trim());
   const words = countWords(plainText(draft.content));
   const tooLong = draft.content.length > MAX_CONTENT;
-  const mayDiscard = () => !dirty || !hasText || window.confirm("Discard the writing you have not saved?");
+
+  // The writing not yet saved, for the moment the page is hidden or closed
+  const unsaved = useRef<Draft | null>(null);
+
+  useEffect(() => {
+    unsaved.current = dirty && hasText ? draft : null;
+  }, [dirty, hasText, draft]);
+
+  // Keep it on this device a moment after the last change. While an older
+  // draft waits for an answer it is left alone, not written over.
+  useEffect(() => {
+    if (!dirty || !hasText || pending) return;
+    const timer = window.setTimeout(() => setDraftKept(saveJournalDraft(draft)), AUTOSAVE_MS);
+    return () => window.clearTimeout(timer);
+  }, [draft, dirty, hasText, pending]);
+
+  const pendingRef = useRef(pending);
+  useEffect(() => {
+    pendingRef.current = pending;
+  }, [pending]);
+
+  // Leaving the page before that moment passes must not lose the writing
+  useEffect(() => {
+    const keepNow = () => {
+      if (unsaved.current && !pendingRef.current) saveJournalDraft(unsaved.current);
+    };
+    const hidden = () => {
+      if (document.visibilityState === "hidden") keepNow();
+    };
+    window.addEventListener("pagehide", keepNow);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("pagehide", keepNow);
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }, []);
+
+  const mayDiscard = () => {
+    if (!dirty || !hasText) return true;
+    if (!window.confirm("Discard the writing you have not saved?")) return false;
+
+    unsaved.current = null; // a late flush must not bring it back
+    if (!pending) clearJournalDraft();
+    return true;
+  };
 
   const change = (part: Partial<Draft>) => {
     setDraft((before) => ({ ...before, ...part }));
     setDirty(true);
     setSaved(false);
+    setDraftKept(false);
     setProblem(null);
   };
 
@@ -174,7 +230,9 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     setDraft(next);
     setDirty(false);
     setSaved(false);
+    setDraftKept(false);
     setProblem(null);
+    if (!pending) clearJournalDraft();
     titleRef.current?.focus();
     titleRef.current?.scrollIntoView?.({ block: "center" });
   };
@@ -190,6 +248,51 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     setSearch("");
     setShowAll(false);
     searchRef.current?.focus();
+  };
+
+  const restoreDraft = () => {
+    if (!pending || !mayDiscard()) return;
+
+    wanted.current += 1;
+    setOpening(false);
+    setDraft({
+      id: pending.id, title: pending.title, content: pending.content,
+      entryDate: pending.entryDate, stored: pending.stored,
+    });
+    setDirty(true);
+    setSaved(false);
+    setProblem(null);
+    setPending(null);
+    titleRef.current?.focus();
+  };
+
+  const dropPending = () => {
+    clearJournalDraft();
+    setPending(null);
+  };
+
+  // Hands a question about the journal to a new chat, typed ready to send
+  const askChat = (question: string) => {
+    if (mayDiscard()) navigate("/chat", { state: { newChat: true, ask: question } });
+  };
+
+  const exportAll = async (kind: "markdown" | "pdf") => {
+    if (exporting) return;
+
+    setExporting({ done: 0, total: 0 });
+    setExportProblem(null);
+
+    try {
+      const entries = await fetchAllEntries((done, total) => setExporting({ done, total }));
+      const today = localDate(new Date());
+
+      if (kind === "markdown") downloadText("journal-" + today + ".md", toMarkdown(entries, readableDate(today)));
+      else printHtml(toPrintHtml(entries, readableDate(today)));
+    } catch (failure) {
+      if (!signedOut(failure)) setExportProblem("The export did not finish. Please try again.");
+    } finally {
+      setExporting(null);
+    }
   };
 
   const startNew = () => {
@@ -240,6 +343,9 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
       setDraft(freshDraft());
       setDirty(false);
       setSaved(true);
+      setDraftKept(false);
+      unsaved.current = null;
+      if (!pending) clearJournalDraft();
       titleRef.current?.focus();
       // Kept in the list while it is fetched again
       const inView = (!range.from || item.entryDate >= range.from) && (!range.to || item.entryDate <= range.to);
@@ -283,6 +389,19 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
             </button>
           </header>
 
+          {pending && (
+            <p className="journal-restore" role="status">
+              <span>
+                You have an unsaved {pending.stored ? "edit" : "entry"} from{" "}
+                {new Date(pending.savedAt).toLocaleString(undefined, {
+                  day: "numeric", month: "short", hour: "numeric", minute: "2-digit",
+                })}.
+              </span>
+              <button type="button" className="doc-link" onClick={restoreDraft}>Restore</button>
+              <button type="button" className="doc-link" onClick={dropPending}>Discard</button>
+            </p>
+          )}
+
           <div className="journal-body">
             <form
               className="journal-card"
@@ -318,7 +437,14 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
               />
               {problem && <p className="doc-error" role="alert"><span>{problem}</span></p>}
               <div className="journal-foot">
-                <span role="status">{opening ? "Opening…" : saved ? "Saved" : "This entry belongs in your Journal."}</span>
+                <span role="status">
+                  {opening ? "Opening…" : saved ? "Saved" : dirty && hasText ? (draftKept ? "Not saved yet · draft kept on this device" : "Not saved yet") : "This entry belongs in your Journal."}
+                </span>
+                {draft.stored && !dirty && (
+                  <button type="button" className="doc-link" onClick={() => askChat(askAboutEntry(draft.entryDate))} disabled={saving || opening}>
+                    Ask AI about this entry
+                  </button>
+                )}
                 {draft.stored && (
                   <button type="button" className="doc-link" onClick={() => void remove()} disabled={saving}>Delete</button>
                 )}
@@ -367,6 +493,15 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                 ))}
               </div>
 
+              <div className="journal-filters" role="group" aria-label="Ask the AI">
+                <span aria-hidden="true">Ask AI</span>
+                <button type="button" disabled={!list || list.total === 0} onClick={() => askChat(askSummary("week"))}>Summarize this week</button>
+                <button type="button" disabled={!list || list.total === 0} onClick={() => askChat(askSummary("month"))}>Summarize this month</button>
+                {typed && (
+                  <button type="button" onClick={() => askChat(askAboutTopic(typed))}>About “{typed}”</button>
+                )}
+              </div>
+
               {listError && (
                 <p className="doc-error" role="alert">
                   <span>
@@ -400,6 +535,16 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
               {!waiting && list && !showAll && list.matched > list.items.length && (
                 <button type="button" className="doc-link" onClick={() => setShowAll(true)}>View all entries</button>
               )}
+              <div className="journal-export">
+                <span role="status">
+                  {exporting
+                    ? exporting.total ? "Exporting " + exporting.done + " of " + exporting.total + "…" : "Exporting…"
+                    : "Download all your entries"}
+                </span>
+                <button type="button" className="doc-link" disabled={Boolean(exporting) || !list || list.total === 0} onClick={() => void exportAll("markdown")}>Markdown</button>
+                <button type="button" className="doc-link" disabled={Boolean(exporting) || !list || list.total === 0} onClick={() => void exportAll("pdf")}>PDF</button>
+              </div>
+              {exportProblem && <p className="doc-error" role="alert"><span>{exportProblem}</span></p>}
             </section>
           </div>
         </div>

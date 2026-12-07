@@ -8,6 +8,7 @@ import {
 } from "./services/identity";
 import { UnauthorizedError, getMe, logoutRequest } from "./api";
 import { useKeepAlive } from "./hooks/useKeepAlive";
+import { clearJournalDraft } from "./services/journalDraft";
 import { LoginPage } from "./pages/LoginPage";
 import { ChatPage } from "./pages/ChatPage";
 import { LibraryPage } from "./pages/LibraryPage";
@@ -57,6 +58,7 @@ export default function App() {
   }, []);
 
   const logOut = () => {
+    clearJournalDraft(); // writing kept on this device is not left behind for the next person
     clearIdentity();
     setIdentity(null);
     // Also end the session on the server (best effort)
