@@ -44,7 +44,7 @@ describe("FactApproval with journal entries", () => {
   });
 
   it("sends the edited title, text and date with the entry", async () => {
-    api.resolveFactProposal.mockResolvedValue({ remembered: [], journaled: 1 });
+    api.resolveFactProposal.mockResolvedValue({ remembered: [], journaled: 1, recorded: 0 });
     const onResolved = vi.fn();
     render(<FactApproval proposal={proposal(journal)} onResolved={onResolved} />);
 
@@ -53,14 +53,14 @@ describe("FactApproval with journal entries", () => {
     fireEvent.change(screen.getByLabelText("Entry date"), { target: { value: "2026-12-02" } });
     fireEvent.click(screen.getByRole("button", { name: "Save to journal" }));
 
-    await waitFor(() => expect(onResolved).toHaveBeenCalledWith([], 1));
+    await waitFor(() => expect(onResolved).toHaveBeenCalledWith([], 1, 0));
     expect(api.resolveFactProposal).toHaveBeenCalledWith("t1", [
       { index: 0, approve: true, title: "Big day", text: "Sent it.", date: "2026-12-02" },
     ]);
   });
 
   it("can keep the fact and leave out the entry", async () => {
-    api.resolveFactProposal.mockResolvedValue({ remembered: ["Works as a consultant"], journaled: 0 });
+    api.resolveFactProposal.mockResolvedValue({ remembered: ["Works as a consultant"], journaled: 0, recorded: 0 });
     render(<FactApproval proposal={proposal(journal, fact)} onResolved={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Save this entry" }));

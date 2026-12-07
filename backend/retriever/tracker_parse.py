@@ -20,6 +20,7 @@ MAX_CATEGORY_CHARS = 40
 MAX_UNIT_CHARS = 20
 MAX_MESSAGE_CHARS = 200
 ALL_TIME_FROM = date(2000, 1, 1)
+NO_UNIT = "-"  # in a card decision: the user cleared the unit (empty means "as proposed")
 
 _QUESTION_START = re.compile(
     r"^(?:(?:please|hey|so|and|can you|could you) )*"

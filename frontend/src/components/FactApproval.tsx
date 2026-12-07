@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { FactProposal, ProposedFact } from "../types";
 import { UnauthorizedError, resolveFactProposal } from "../api";
+import { NO_UNIT, MAX_CATEGORY_CHARS, MAX_UNIT_CHARS, cleanCategory, cleanUnit, parseAmount } from "../services/expenseText";
 import { localDate, readableDate } from "../services/journalText";
 
 const MAX_FACT_CHARS = 300;
@@ -12,26 +13,32 @@ interface Choice {
   text: string;
   title: string;
   date: string;
+  amount: string; // number records only
+  unit: string;
+  category: string;
 }
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const isJournal = (item: ProposedFact) => item.kind === "journal";
+const isRecord = (item: ProposedFact) => item.kind === "record";
 
-// What one question suggests keeping, in two separate groups: facts about
-// the user (lasting truths) and journal entries (things that happened on a
-// day). Nothing is saved until the user picks what to keep, and may change
-// it first.
+// What one question suggests keeping, in separate groups: number records
+// (an amount, unit, category and day), journal entries (things that happened
+// on a day) and facts about the user (lasting truths). Nothing is saved until
+// the user picks what to keep, and may change it first.
 export function FactApproval({
   proposal,
   onResolved,
   onAuthError,
 }: {
   proposal: FactProposal;
-  onResolved: (remembered: string[], journaled: number) => void;
+  onResolved: (remembered: string[], journaled: number, recorded: number) => void;
   onAuthError?: () => void;
 }) {
   const [choices, setChoices] = useState<Choice[]>(() =>
     proposal.items.map((item) => ({
       approve: true, text: item.text, title: item.title ?? "", date: item.date ?? "",
+      amount: item.amount ?? "", unit: item.unit ?? "", category: item.category ?? "",
     })),
   );
   const [editing, setEditing] = useState<number | null>(null);
@@ -44,8 +51,29 @@ export function FactApproval({
       current.map((choice, index) => (index === position ? { ...choice, ...update } : choice)),
     );
 
-  const keepable = (item: ProposedFact, choice: Choice) =>
-    choice.approve && choice.text.trim().length > 0 && (!isJournal(item) || /^\d{4}-\d{2}-\d{2}$/.test(choice.date));
+  const keepable = (item: ProposedFact, choice: Choice) => {
+    if (!choice.approve) return false;
+
+    if (isRecord(item)) {
+      return parseAmount(choice.amount) !== null && cleanCategory(choice.category) !== "" && DAY.test(choice.date);
+    }
+
+    return choice.text.trim().length > 0 && (!isJournal(item) || DAY.test(choice.date));
+  };
+
+  // Only what the user changed on a record is sent; a cleared unit is sent as NO_UNIT
+  const recordEdits = (item: ProposedFact, choice: Choice) => {
+    const amount = parseAmount(choice.amount);
+    const unit = cleanUnit(choice.unit);
+    const category = cleanCategory(choice.category);
+
+    return {
+      ...(amount !== null && Number(amount) !== Number(item.amount) ? { amount } : {}),
+      ...(unit !== (item.unit ?? "") ? { unit: unit || NO_UNIT } : {}),
+      ...(category !== item.category ? { category } : {}),
+      ...(choice.date !== item.date ? { date: choice.date } : {}),
+    };
+  };
 
   const finish = (approveAny: boolean) => {
     setBusy(true);
@@ -59,6 +87,8 @@ export function FactApproval({
 
       if (!approve) return { index: item.index, approve };
 
+      if (isRecord(item)) return { index: item.index, approve, ...recordEdits(item, choice) };
+
       return {
         index: item.index,
         approve,
@@ -69,7 +99,7 @@ export function FactApproval({
     });
 
     resolveFactProposal(proposal.thread_id, decisions)
-      .then((result) => onResolved(result.remembered, result.journaled))
+      .then((result) => onResolved(result.remembered, result.journaled, result.recorded))
       .catch((problem: unknown) => {
         if (problem instanceof UnauthorizedError) onAuthError?.();
         else setError("Could not save your choice. Please try again.");
@@ -78,18 +108,106 @@ export function FactApproval({
   };
 
   const positions = proposal.items.map((item, position) => ({ item, position }));
+  const records = positions.filter(({ item }) => isRecord(item));
   const entries = positions.filter(({ item }) => isJournal(item));
-  const facts = positions.filter(({ item }) => !isJournal(item));
+  const facts = positions.filter(({ item }) => !isJournal(item) && !isRecord(item));
   const chosen = positions.filter(({ item, position }) => keepable(item, choices[position])).length;
   const all = chosen === proposal.items.length;
 
+  const onlyRecords = records.length > 0 && entries.length === 0 && facts.length === 0;
+  const onlyFacts = facts.length > 0 && entries.length === 0 && records.length === 0;
+  const onlyEntries = entries.length > 0 && facts.length === 0 && records.length === 0;
+
   let saveLabel: string;
-  if (entries.length === 0) saveLabel = all ? "Remember" : `Remember ${chosen}`;
-  else if (facts.length === 0) saveLabel = all ? "Save to journal" : `Save ${chosen} to journal`;
+  if (onlyRecords) saveLabel = chosen <= 1 ? "Save record" : `Save ${chosen} records`;
+  else if (onlyFacts) saveLabel = all ? "Remember" : `Remember ${chosen}`;
+  else if (onlyEntries) saveLabel = all ? "Save to journal" : `Save ${chosen} to journal`;
   else saveLabel = all ? "Save" : `Save ${chosen}`;
 
+  let sectionLabel = "Records to save";
+  if (facts.length) sectionLabel = "Facts to remember";
+  else if (entries.length) sectionLabel = "Journal entries to save";
+
   return (
-    <section className="fact-approval" aria-label={facts.length ? "Facts to remember" : "Journal entries to save"}>
+    <section className="fact-approval" aria-label={sectionLabel}>
+      {records.length > 0 && (
+        <div role="group" aria-labelledby={proposal.thread_id + "-records"} className="fact-approval-group">
+          <p className="fact-approval-title" id={proposal.thread_id + "-records"}>Save these records?</p>
+          <ul className="fact-approval-list">
+            {records.map(({ item, position }) => {
+              const choice = choices[position];
+              const badAmount = choice.approve && parseAmount(choice.amount) === null;
+
+              return (
+                <li key={item.index} className={"record-proposal " + (choice.approve ? "" : "is-rejected")}>
+                  <label className="fact-approval-check">
+                    <input name="approve-record"
+                      type="checkbox"
+                      checked={choice.approve}
+                      disabled={busy}
+                      onChange={(event) => change(position, { approve: event.target.checked })}
+                    />
+                    <span className="sr-only">Save this record</span>
+                  </label>
+                  <div className="fact-approval-body">
+                    <span className="record-proposal-fields">
+                      <input name="record-amount"
+                        className="fact-approval-input record-amount"
+                        type="text"
+                        inputMode="decimal"
+                        value={choice.amount}
+                        aria-label="Amount"
+                        aria-invalid={badAmount}
+                        disabled={busy || !choice.approve}
+                        onChange={(event) => change(position, { amount: event.target.value })}
+                      />
+                      <input name="record-unit"
+                        className="fact-approval-input record-unit"
+                        type="text"
+                        value={choice.unit}
+                        maxLength={MAX_UNIT_CHARS}
+                        placeholder="no unit"
+                        aria-label="Unit"
+                        disabled={busy || !choice.approve}
+                        onChange={(event) => change(position, { unit: event.target.value })}
+                      />
+                      <input name="record-category"
+                        className="fact-approval-input record-category"
+                        type="text"
+                        value={choice.category}
+                        maxLength={MAX_CATEGORY_CHARS}
+                        aria-label="Category"
+                        disabled={busy || !choice.approve}
+                        onChange={(event) => change(position, { category: event.target.value })}
+                      />
+                    </span>
+                    <span className="journal-proposal-date">
+                      <input name="record-date"
+                        type="date"
+                        value={choice.date}
+                        max={today}
+                        aria-label="Date"
+                        disabled={busy || !choice.approve}
+                        onChange={(event) => change(position, { date: event.target.value })}
+                      />
+                      {choice.date && (
+                        <span>
+                          {item.date_assumed && choice.date === item.date ? "Today (you didn't say a day)" : readableDate(choice.date)}
+                        </span>
+                      )}
+                    </span>
+                    {item.previous && <span className="fact-approval-previous">Was: {item.previous}</span>}
+                    {badAmount && (
+                      <span className="fact-approval-previous">Enter an amount above 0 with up to 2 decimals.</span>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
       {entries.length > 0 && (
         <div role="group" aria-labelledby={proposal.thread_id + "-journal"} className="fact-approval-group">
           <p className="fact-approval-title" id={proposal.thread_id + "-journal"}>Save to your journal?</p>
@@ -221,7 +339,7 @@ export function FactApproval({
           {saveLabel}
         </button>
         <button type="button" disabled={busy} onClick={() => finish(false)}>
-          {entries.length === 0 ? "Don't remember" : "Not now"}
+          {entries.length === 0 && records.length === 0 ? "Don't remember" : "Not now"}
         </button>
       </div>
     </section>

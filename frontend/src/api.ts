@@ -331,14 +331,17 @@ export async function getFacts(): Promise<{ items: Fact[]; proposals: FactPropos
 // Returns the facts that were saved.
 export async function resolveFactProposal(
   threadId: string,
-  decisions: { index: number; approve: boolean; text?: string; title?: string; date?: string }[],
-): Promise<{ remembered: string[]; journaled: number }> {
-  const body = await sendJson<{ remembered: string[]; journaled?: number }>(
+  decisions: {
+    index: number; approve: boolean; text?: string; title?: string; date?: string;
+    amount?: string; unit?: string; category?: string; // number records only
+  }[],
+): Promise<{ remembered: string[]; journaled: number; recorded: number }> {
+  const body = await sendJson<{ remembered: string[]; journaled?: number; recorded?: number }>(
     "POST",
     "/api/facts/proposals/" + encodeURIComponent(threadId),
     { decisions },
   );
-  return { remembered: body?.remembered ?? [], journaled: body?.journaled ?? 0 };
+  return { remembered: body?.remembered ?? [], journaled: body?.journaled ?? 0, recorded: body?.recorded ?? 0 };
 }
 
 export async function createFact(content: string): Promise<Fact> {

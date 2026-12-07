@@ -32,7 +32,7 @@ describe("FactApproval", () => {
   });
 
   it("sends only the kept facts, with the user's wording", async () => {
-    api.resolveFactProposal.mockResolvedValue({ remembered: ["Vegetarian since 2020"], journaled: 0 });
+    api.resolveFactProposal.mockResolvedValue({ remembered: ["Vegetarian since 2020"], journaled: 0, recorded: 0 });
     const onResolved = vi.fn();
     render(<FactApproval proposal={proposal} onResolved={onResolved} />);
 
@@ -43,7 +43,7 @@ describe("FactApproval", () => {
 
     fireEvent.click(screen.getByText("Remember 1"));
 
-    await waitFor(() => expect(onResolved).toHaveBeenCalledWith(["Vegetarian since 2020"], 0));
+    await waitFor(() => expect(onResolved).toHaveBeenCalledWith(["Vegetarian since 2020"], 0, 0));
     expect(api.resolveFactProposal).toHaveBeenCalledWith("t1", [
       { index: 0, approve: true, text: "Vegetarian since 2020" },
       { index: 1, approve: false },
@@ -51,13 +51,13 @@ describe("FactApproval", () => {
   });
 
   it("can reject everything", async () => {
-    api.resolveFactProposal.mockResolvedValue({ remembered: [], journaled: 0 });
+    api.resolveFactProposal.mockResolvedValue({ remembered: [], journaled: 0, recorded: 0 });
     const onResolved = vi.fn();
     render(<FactApproval proposal={proposal} onResolved={onResolved} />);
 
     fireEvent.click(screen.getByText("Don't remember"));
 
-    await waitFor(() => expect(onResolved).toHaveBeenCalledWith([], 0));
+    await waitFor(() => expect(onResolved).toHaveBeenCalledWith([], 0, 0));
     expect(api.resolveFactProposal).toHaveBeenCalledWith("t1", [
       { index: 0, approve: false },
       { index: 1, approve: false },

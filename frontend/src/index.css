@@ -1178,3 +1178,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .mood-chart { width: 100%; height: 80px; }
 .mood-bar { fill: var(--mood, var(--primary)); }
 @media (max-width: 760px) { .journal-month-body { grid-template-columns: minmax(0, 1fr); } }
+
+/* Number records on the approval card and the Expense Tracker */
+.record-proposal-fields { display: flex; flex-wrap: wrap; gap: 6px; }
+.record-proposal .record-amount { width: 96px; }
+.record-proposal .record-unit { width: 84px; }
+.record-proposal .record-category { min-width: 120px; flex: 1; }
+.record-proposal [aria-invalid="true"] { border-color: var(--error-ink, #c0392b); }

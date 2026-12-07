@@ -39,6 +39,7 @@ export interface ChatMessage {
   forgotten?: boolean; // the AI no longer uses it; still shown here
   remembered?: string[]; // facts about the user saved after approval
   journaled?: number; // journal entries saved after approval
+  recorded?: number; // number records saved after approval
   attachments?: Attachment[]; // documents sent with a question
   proposal?: FactProposal; // answers only: facts waiting for the user's approval
 }
@@ -49,10 +50,14 @@ export interface ProposedFact {
   op: "add" | "update" | "replace" | string;
   text: string;
   previous: string; // update/replace: the fact it would change
-  kind?: "fact" | "journal" | string; // missing = fact
+  kind?: "fact" | "journal" | "record" | string; // missing = fact
   title?: string; // journal only
   date?: string; // journal only: YYYY-MM-DD, worked out by the server
   date_unsure?: boolean; // journal only: the message gave no clear day
+  amount?: string; // record only: a decimal number as text
+  unit?: string; // record only ("" = no unit)
+  category?: string; // record only
+  date_assumed?: boolean; // record only: the message gave no day, so today is in `date`
 }
 
 // The facts proposed from one question; thread_id resumes the paused turn

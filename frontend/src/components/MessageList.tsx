@@ -40,7 +40,7 @@ export function MessageList({
   onRegenerate: (id: string) => void;
   onSearchWeb?: (id: string) => void;
   onForget?: (id: string, forgotten: boolean) => void;
-  onProposalResolved?: (id: string, remembered: string[], journaled: number) => void;
+  onProposalResolved?: (id: string, remembered: string[], journaled: number, recorded: number) => void;
   onAuthError?: () => void;
   actionsDisabled: boolean;
   onPrompt: (prompt: string) => void;

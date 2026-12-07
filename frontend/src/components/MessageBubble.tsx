@@ -166,7 +166,7 @@ export function MessageBubble({
   canRegenerate: boolean;
   isLast?: boolean; // the newest message in the chat
   onForget?: (id: string, forgotten: boolean) => void;
-  onProposalResolved?: (id: string, remembered: string[], journaled: number) => void;
+  onProposalResolved?: (id: string, remembered: string[], journaled: number, recorded: number) => void;
   onAuthError?: () => void;
 }) {
   const isUser = message.role === "user";
@@ -294,6 +294,12 @@ export function MessageBubble({
                 {" · "}<Link to="/journal">Open journal</Link>
               </p>
             )}
+            {!isUser && !!message.recorded && (
+              <p className="remembered-note">
+                {message.recorded === 1 ? "Record saved" : `${message.recorded} records saved`}
+                {" · "}<Link to="/expenses">Open Expense Tracker</Link>
+              </p>
+            )}
             <div className="message-meta">
               <time dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>
               {isUser && message.status === "pending" && <span>Sending</span>}
@@ -359,7 +365,7 @@ export function MessageBubble({
         {!isUser && message.proposal && onProposalResolved && (
           <FactApproval
             proposal={message.proposal}
-            onResolved={(remembered, journaled) => onProposalResolved(message.id, remembered, journaled)}
+            onResolved={(remembered, journaled, recorded) => onProposalResolved(message.id, remembered, journaled, recorded)}
             onAuthError={onAuthError}
           />
         )}

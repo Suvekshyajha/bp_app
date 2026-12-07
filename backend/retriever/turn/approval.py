@@ -159,7 +159,8 @@ async def _save_records(state: TurnState, approved: list[dict]) -> int:
             continue
 
         category = tracker_parse.clean_category(decision.get("category")) or change["category"]
-        unit = tracker_parse.clean_unit(decision.get("unit")) or change.get("unit", "")
+        typed = str(decision.get("unit") or "").strip()
+        unit = "" if typed == tracker_parse.NO_UNIT else tracker_parse.clean_unit(typed) or change.get("unit", "")
         day = _edited_day(decision.get("date"), change["date"])
 
         if change["op"] == "update":

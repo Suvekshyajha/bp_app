@@ -154,3 +154,21 @@ def test_the_service_carries_the_record_fields_both_ways(tracker):
     assert [(r["amount"], r["unit"], r["category"], r["date"]) for r in stored()] == [
         (Decimal("500"), "inr", "dinner", date(2026, 12, 5)),
     ]
+
+
+def test_clearing_a_proposed_unit_on_the_card_saves_no_unit(tracker):
+    tracker[1]["items"] = [item("5", "km", "ran")]
+    card = card_of(ask("Ran 5 km"))
+
+    decide(card.thread_id, [{"index": 0, "approve": True, "unit": "-"}])
+
+    assert [(r["amount"], r["unit"]) for r in stored()] == [(Decimal("5"), "")]
+
+
+def test_an_empty_unit_in_a_decision_keeps_the_proposed_unit(tracker):
+    tracker[1]["items"] = [item("5", "km", "ran")]
+    card = card_of(ask("Ran 5 km"))
+
+    decide(card.thread_id, [{"index": 0, "approve": True, "unit": ""}])
+
+    assert [r["unit"] for r in stored()] == ["km"]
