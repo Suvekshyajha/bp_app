@@ -64,12 +64,26 @@ def looks_like_log(message: str) -> bool:
     return not (text.endswith("?") or _QUESTION_START.match(text))
 
 
+_TOTAL_TOPIC = re.compile(
+    r"\b(?:spen[dt]|spending|paid|pay|cost|costs|earn(?:ed)?|ran|run|running|walk(?:ed)?|read|reading"
+    r"|log(?:ged)?|work(?:ed)?|train(?:ed|ing)?|exercis\w*|cycl\w*|swam|swim\w*|total|sum)\b"
+)
+_ABOUT_ME = re.compile(r"\b(?:i|my|i've|ive|we|our)\b")
+
+
 def asks_for_total(message: str) -> bool:
-    """"how much did I spend...", "total km...": decided by the words alone."""
+    """"how much did I spend...", "total km this month": a total question about
+    the user's own spending or activity. "how much?" and "how many days are in a
+    leap year" are ordinary questions and are left to the chat."""
 
     text = _squash(re.sub(r"[^\w\s'-]", " ", message or ""))
 
-    return 0 < len(text) <= MAX_MESSAGE_CHARS and _TOTAL_START.match(text) is not None
+    if not 0 < len(text) <= MAX_MESSAGE_CHARS or not _TOTAL_START.match(text):
+        return False
+
+    return _TOTAL_TOPIC.search(text) is not None and (
+        _ABOUT_ME.search(text) is not None or text.startswith(("total", "sum"))
+    )
 
 
 def is_correction(message: str) -> bool:

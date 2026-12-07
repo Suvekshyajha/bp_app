@@ -222,3 +222,20 @@ def test_describe_names_the_amount_unit_category_and_day():
     record = {"amount": Decimal("450.00"), "unit": "inr", "category": "lunch", "date": date(2026, 12, 9)}
 
     assert parse.describe(record) == "450 inr lunch on 2026-12-09"
+
+
+@pytest.mark.parametrize("message", [
+    "how much?", "How many days are in a leap year?", "how much does a car cost", "how long is the Nile",
+    "how many reports are there", "what is the total population of Nepal",
+])
+def test_a_general_how_much_question_is_not_a_question_about_the_users_records(message):
+    assert parse.asks_for_total(message) is False
+    assert parse.read_query(message, TODAY, ["food"]) is None
+
+
+@pytest.mark.parametrize("message", [
+    "How much did I spend on food this week?", "how many pages did I read last month",
+    "how far did I run this month", "total km this month", "what's my total spending",
+])
+def test_a_question_about_my_spending_or_activity_is_one(message):
+    assert parse.asks_for_total(message) is True
