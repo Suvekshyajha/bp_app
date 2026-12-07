@@ -644,6 +644,44 @@ async def delete_journal(user_id: str, entry_id: str) -> None:
     await _history_call("DeleteJournal", chat_pb2.JournalEntryRequest(user_id=user_id, id=entry_id))
 
 
+# ---------- Number records (the Expense Tracker) ----------
+
+def _record(r) -> dict:
+    return {"id": r.id, "amount": r.amount, "unit": r.unit, "category": r.category, "entry_date": r.entry_date}
+
+
+async def list_records(user_id: str, date_from: str, date_to: str, category: str, limit: int) -> dict:
+    response = await _history_call("ListRecords", chat_pb2.ListRecordsRequest(
+        user_id=user_id, date_from=date_from, date_to=date_to, category=category, limit=limit,
+    ))
+    return {"items": [_record(r) for r in response.items], "total": response.total, "matched": response.matched}
+
+
+async def save_record(
+    user_id: str, record_id: str, amount: str, unit: str, category: str, entry_date: str,
+) -> dict:
+    return _record(await _history_call("SaveRecord", chat_pb2.RecordItem(
+        user_id=user_id, id=record_id, amount=amount, unit=unit, category=category, entry_date=entry_date,
+    )))
+
+
+async def delete_record(user_id: str, record_id: str) -> bool:
+    response = await _history_call("DeleteRecord", chat_pb2.RecordIdRequest(user_id=user_id, id=record_id))
+    return response.deleted
+
+
+async def record_totals(user_id: str, date_from: str, date_to: str, category: str) -> list[dict]:
+    response = await _history_call("RecordTotals", chat_pb2.RecordTotalsRequest(
+        user_id=user_id, date_from=date_from, date_to=date_to, category=category,
+    ))
+    return [{"category": t.category, "unit": t.unit, "total": t.total, "count": t.count} for t in response.totals]
+
+
+async def record_units(user_id: str) -> list[str]:
+    response = await _history_call("RecordUnits", chat_pb2.RecordUnitsRequest(user_id=user_id))
+    return list(response.units)
+
+
 async def summarize_journal(
     user_id: str, entry_id: str = "", date_from: str = "", date_to: str = "", topic: str = "",
 ) -> dict:

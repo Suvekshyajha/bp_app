@@ -1,0 +1,119 @@
+"""The Expense Tracker endpoints. The records live in the chat service; these
+check who is asking (the session cookie) and pass the request on. The user id
+is always the session's. Totals are added up by the chat service, from the
+saved records."""
+
+import uuid
+from datetime import date
+
+import grpc
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, Field
+
+import chat_client
+from auth import get_current_user
+from chat_client import ChatServiceError
+from models import User
+from rate_limit import records_limiter, too_many
+
+router = APIRouter(prefix="/records", tags=["records"])
+
+
+class Record(BaseModel):
+    # A plain positive number as text, up to 2 decimals: the chat service checks it again
+    amount: str = Field(pattern=r"^\d{1,10}(\.\d{1,2})?$")
+    unit: str = Field("", max_length=20)
+    category: str = Field(min_length=1, max_length=40)
+    entry_date: date
+
+
+def records_user(user: User = Depends(get_current_user)) -> User:
+    allowed, retry_after = records_limiter.allow(user.id)
+
+    if not allowed:
+        raise too_many(retry_after, "record requests")
+
+    return user
+
+
+def _error(error: ChatServiceError) -> HTTPException:
+    if error.code == grpc.StatusCode.NOT_FOUND:
+        return HTTPException(status_code=404, detail="Record not found.")
+    if error.code == grpc.StatusCode.INVALID_ARGUMENT:
+        return HTTPException(status_code=400, detail="The record or its date is not valid.")
+    if error.code == grpc.StatusCode.RESOURCE_EXHAUSTED:
+        return HTTPException(status_code=409, detail=error.message or "The record list is full.")
+    return HTTPException(status_code=503, detail="Records are unavailable. Please try again.")
+
+
+def _range(date_from: date | None, date_to: date | None) -> None:
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(status_code=400, detail="The start date is after the end date.")
+
+
+@router.get("")
+async def list_records(
+    date_from: date | None = Query(None, alias="from"),
+    date_to: date | None = Query(None, alias="to"),
+    category: str = Query("", max_length=40),
+    limit: int = Query(50, ge=1, le=1000),
+    user: User = Depends(records_user),
+):
+    _range(date_from, date_to)
+
+    try:
+        return await chat_client.list_records(
+            user.id, date_from.isoformat() if date_from else "", date_to.isoformat() if date_to else "",
+            category, limit,
+        )
+    except ChatServiceError as error:
+        raise _error(error) from None
+
+
+@router.get("/totals")
+async def totals(
+    date_from: date = Query(..., alias="from"),
+    date_to: date = Query(..., alias="to"),
+    category: str = Query("", max_length=40),
+    user: User = Depends(records_user),
+):
+    _range(date_from, date_to)
+
+    try:
+        return {"totals": await chat_client.record_totals(user.id, date_from.isoformat(), date_to.isoformat(), category)}
+    except ChatServiceError as error:
+        raise _error(error) from None
+
+
+@router.get("/units")
+async def units(user: User = Depends(records_user)):
+    try:
+        return {"units": await chat_client.record_units(user.id)}
+    except ChatServiceError as error:
+        raise _error(error) from None
+
+
+@router.put("/{record_id}")
+async def save_record(record_id: uuid.UUID, record: Record, user: User = Depends(records_user)):
+    """Create or change a record. The browser chooses the id, so a repeated
+    save never makes a second one."""
+
+    try:
+        return await chat_client.save_record(
+            user.id, str(record_id), record.amount, record.unit, record.category, record.entry_date.isoformat(),
+        )
+    except ChatServiceError as error:
+        raise _error(error) from None
+
+
+@router.delete("/{record_id}", status_code=204)
+async def delete_record(record_id: uuid.UUID, user: User = Depends(records_user)):
+    try:
+        deleted = await chat_client.delete_record(user.id, str(record_id))
+    except ChatServiceError as error:
+        raise _error(error) from None
+
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Record not found.")
+
+    return Response(status_code=204)

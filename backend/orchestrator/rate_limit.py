@@ -278,3 +278,8 @@ API_LIMIT_EXEMPT_PATHS = {"/api/health"}
 journal_limiter = SlidingWindowRateLimiter(
     max_events=int(os.getenv("JOURNAL_RATE_LIMIT", "120")), window_seconds=60
 )
+
+# Expense Tracker reads and writes, per user. A list or total decrypts the user's records.
+records_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("RECORDS_RATE_LIMIT", "120")), window_seconds=60
+)

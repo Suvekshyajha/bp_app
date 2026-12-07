@@ -140,7 +140,7 @@ def _numbers_in(message: str) -> set[Decimal]:
 
 
 def _tidy(text: str, limit: int) -> str:
-    return _squash(str(text or "").lstrip("#"))[:limit]
+    return _squash(str(text or "").strip().lstrip("#"))[:limit]
 
 
 def _written_amount(item: dict, message: str) -> str:

@@ -14,6 +14,7 @@ import chat_client
 import documents
 import ingest_client
 import journal
+import records
 import routes
 import security_headers
 import websocket
@@ -180,6 +181,9 @@ app.include_router(documents.router, prefix="/api")
 
 # Journal: /api/journal ...
 app.include_router(journal.router, prefix="/api")
+
+# Expense Tracker: /api/records ...
+app.include_router(records.router, prefix="/api")
 
 # WebSocket: /ws/chat
 app.include_router(websocket.router)

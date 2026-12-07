@@ -4,7 +4,7 @@ import logging
 import os
 import uuid
 from contextlib import aclosing
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import grpc
 import groq
@@ -17,6 +17,7 @@ import facts
 import facts_repo
 import journal_repo
 import tracker_parse
+import tracker_repo
 import journal_search
 import repository
 import rerank
@@ -917,6 +918,98 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             matched=done["matched"],
         )
 
+    # ---------- Number records (the Expense Tracker) ----------
+
+    async def ListRecords(self, request, context):
+        if not request.user_id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required")
+
+        try:
+            first = date.fromisoformat(request.date_from) if request.date_from else None
+            last = date.fromisoformat(request.date_to) if request.date_to else None
+        except ValueError:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid date.")
+
+        found = await asyncio.to_thread(
+            tracker_repo.list_records, request.user_id, first, last,
+            _record_text(request.category, tracker_parse.MAX_CATEGORY_CHARS) or None,
+            max(1, min(request.limit or 50, 1000)),
+        )
+
+        return chat_pb2.ListRecordsResponse(
+            items=[_record_item(record) for record in found["items"]],
+            total=found["total"], matched=found["matched"],
+        )
+
+    async def SaveRecord(self, request, context):
+        """Create a record under the browser's id, or change the one the user already has."""
+
+        try:
+            record_id = str(uuid.UUID(request.id))
+        except ValueError:
+            record_id = ""
+
+        amount = tracker_parse.check_amount(request.amount)
+        category = _record_text(request.category, tracker_parse.MAX_CATEGORY_CHARS)
+        unit = _record_text(request.unit, tracker_parse.MAX_UNIT_CHARS)
+        day = _record_day(request.entry_date)
+
+        if not request.user_id or not record_id or amount is None or not category or unit is None or day is None:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The record is not valid.")
+
+        saved = await asyncio.to_thread(
+            tracker_repo.save_record, request.user_id, record_id, amount, unit, category, day, "", "",
+            replace=True,
+        )
+
+        if not saved:
+            held = await asyncio.to_thread(tracker_repo.list_records, request.user_id, None, None, None, 0)
+
+            if held["total"] >= tracker_repo.MAX_RECORDS_PER_USER:
+                await context.abort(
+                    grpc.StatusCode.RESOURCE_EXHAUSTED,
+                    f"You can keep at most {tracker_repo.MAX_RECORDS_PER_USER} records.",
+                )
+
+            # The id belongs to someone else: say the same as for an id that does not exist
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Record not found.")
+
+        return _record_item({"id": record_id, "amount": amount, "unit": unit, "category": category, "date": day})
+
+    async def DeleteRecord(self, request, context):
+        if not request.user_id or not request.id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id and id are required")
+
+        deleted = await asyncio.to_thread(tracker_repo.delete_record, request.user_id, request.id)
+
+        return chat_pb2.DeleteRecordResponse(deleted=deleted)
+
+    async def RecordTotals(self, request, context):
+        if not request.user_id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required")
+
+        try:
+            first = date.fromisoformat(request.date_from)
+            last = date.fromisoformat(request.date_to)
+        except ValueError:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid date.")
+
+        rows = await asyncio.to_thread(
+            tracker_repo.totals, request.user_id, first, last,
+            _record_text(request.category, tracker_parse.MAX_CATEGORY_CHARS) or None,
+        )
+
+        return chat_pb2.RecordTotalsResponse(totals=[
+            chat_pb2.RecordTotal(category=r["category"], unit=r["unit"], total=_plain_number(r["total"]), count=r["count"])
+            for r in rows
+        ])
+
+    async def RecordUnits(self, request, context):
+        if not request.user_id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required")
+
+        return chat_pb2.RecordUnitsResponse(units=await asyncio.to_thread(tracker_repo.units, request.user_id))
+
     async def CreateFact(self, request, context):
         content = _fact_text(request.content)
 
@@ -981,6 +1074,42 @@ def _fact_text(text: str) -> str:
     text = " ".join(strip_hidden_characters(text or "").split())
 
     return text if 0 < len(text) <= facts_repo.MAX_FACT_CHARS else ""
+
+
+def _plain_number(value) -> str:
+    """"450", "1250.5": a Decimal as plain text, without exponent or trailing zeros."""
+
+    return format(value.normalize(), "f")
+
+
+def _record_text(raw: str, limit: int) -> str | None:
+    """A unit or category as it will be saved (trimmed, lower case, one space
+    between words, no leading #), or None when it is too long."""
+
+    text = " ".join(strip_hidden_characters(raw or "").strip().lstrip("#").lower().split())
+
+    return text if len(text) <= limit else None
+
+
+def _record_day(text: str) -> date | None:
+    """The day, if it is a real one between 1970 and tomorrow (a day ahead of
+    UTC is still "today" east of it); else None."""
+
+    try:
+        day = date.fromisoformat(text)
+    except ValueError:
+        return None
+
+    latest = datetime.now(timezone.utc).date() + timedelta(days=1)
+
+    return day if journal_repo.EARLIEST_DATE <= day <= latest else None
+
+
+def _record_item(record: dict):
+    return chat_pb2.RecordItem(
+        id=record["id"], amount=_plain_number(record["amount"]), unit=record["unit"],
+        category=record["category"], entry_date=record["date"].isoformat(),
+    )
 
 
 def to_proposal(item: dict):

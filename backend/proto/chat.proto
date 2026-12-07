@@ -39,6 +39,12 @@ service HistoryService {
     rpc JournalDays (JournalDaysRequest) returns (JournalDaysResponse);
     // A short summary of some entries, written by the model from those entries only
     rpc SummarizeJournal (SummarizeJournalRequest) returns (SummarizeJournalResponse);
+    // The Expense Tracker: number records (amount, unit, category, day). Totals are added up by code.
+    rpc ListRecords (ListRecordsRequest) returns (ListRecordsResponse);
+    rpc SaveRecord (RecordItem) returns (RecordItem);
+    rpc DeleteRecord (RecordIdRequest) returns (DeleteRecordResponse);
+    rpc RecordTotals (RecordTotalsRequest) returns (RecordTotalsResponse);
+    rpc RecordUnits (RecordUnitsRequest) returns (RecordUnitsResponse);
 }
 
 enum Role {
@@ -401,4 +407,63 @@ message SummarizeJournalResponse {
     string text = 1;                 // empty when no entry matched (the model was not asked)
     repeated SummaryEntry used = 2;  // the entries the model read, in label order: J1, J2 ...
     int32 matched = 3;               // how many entries matched (more than `used` when capped)
+}
+
+// A number record. `amount` is a decimal number as text; `unit` is "" when there is none.
+message RecordItem {
+    string user_id = 1;
+    string id = 2;
+    string amount = 3;
+    string unit = 4;
+    string category = 5;
+    string entry_date = 6;   // YYYY-MM-DD
+}
+
+message ListRecordsRequest {
+    string user_id = 1;
+    string date_from = 2;    // YYYY-MM-DD, empty = no lower limit
+    string date_to = 3;      // YYYY-MM-DD, empty = no upper limit
+    string category = 4;     // empty = every category
+    int32 limit = 5;
+}
+
+message ListRecordsResponse {
+    repeated RecordItem items = 1;   // newest first
+    int32 total = 2;                 // all of the user's records
+    int32 matched = 3;               // the records that fit the filters (more than `items` when capped)
+}
+
+message RecordIdRequest {
+    string user_id = 1;
+    string id = 2;
+}
+
+message DeleteRecordResponse {
+    bool deleted = 1;
+}
+
+message RecordTotalsRequest {
+    string user_id = 1;
+    string date_from = 2;    // YYYY-MM-DD
+    string date_to = 3;      // YYYY-MM-DD
+    string category = 4;     // empty = every category
+}
+
+message RecordTotal {
+    string category = 1;
+    string unit = 2;
+    string total = 3;        // a decimal number as text, added up by code
+    int32 count = 4;
+}
+
+message RecordTotalsResponse {
+    repeated RecordTotal totals = 1;
+}
+
+message RecordUnitsRequest {
+    string user_id = 1;
+}
+
+message RecordUnitsResponse {
+    repeated string units = 1;   // the units the user has used, for suggestions
 }

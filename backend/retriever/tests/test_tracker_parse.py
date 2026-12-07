@@ -239,3 +239,11 @@ def test_a_general_how_much_question_is_not_a_question_about_the_users_records(m
 ])
 def test_a_question_about_my_spending_or_activity_is_one(message):
     assert parse.asks_for_total(message) is True
+
+
+@pytest.mark.parametrize("typed, expected", [
+    ("  #Dinner ", "dinner"), ("#Eating   Out", "eating out"), ("  KM ", "km"), ("##x", "x"),
+])
+def test_a_typed_category_or_unit_is_cleaned_the_same_way_as_in_the_browser(typed, expected):
+    assert parse.clean_category(typed) == expected
+    assert parse.clean_unit(typed) == expected
