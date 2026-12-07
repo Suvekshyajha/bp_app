@@ -12,6 +12,7 @@ from decimal import Decimal
 from sqlalchemy.exc import IntegrityError
 
 from database import SessionLocal
+import tracker_lists
 from models import TrackerRecord
 
 MAX_RECORDS_PER_USER = 5000
@@ -28,11 +29,17 @@ def _record(row: TrackerRecord) -> dict:
         "unit": row.unit or "",
         "category": row.category,
         "date": row.entry_date,
+        "list_id": row.list_id,
     }
 
 
-def _mine(db, user_id: str, date_from: date | None = None, date_to: date | None = None):
+def _mine(
+    db, user_id: str, date_from: date | None = None, date_to: date | None = None, list_id: str | None = None,
+):
     query = db.query(TrackerRecord).filter(TrackerRecord.user_id == user_id)
+
+    if list_id:
+        query = query.filter(TrackerRecord.list_id == list_id)
 
     if date_from:
         query = query.filter(TrackerRecord.entry_date >= date_from)
@@ -45,13 +52,17 @@ def _mine(db, user_id: str, date_from: date | None = None, date_to: date | None 
 
 def save_record(
     user_id: str, record_id: str, amount: Decimal, unit: str, category: str, day: date,
-    message_id: str, conversation_id: str, *, replace: bool = False,
+    message_id: str, conversation_id: str, *, replace: bool = False, list_id: str | None = None,
 ) -> bool:
     """Save a new record. False when the id already exists (nothing changes),
     or the user is at the cap. With replace, a record the user already has
-    under this id is edited instead (the Expense Tracker page)."""
+    under this id is edited instead (the Expense Tracker page). A list_id
+    must be one of the user's own lists, or nothing is saved."""
 
     with SessionLocal() as db:
+        if list_id and not tracker_lists.owns(db, user_id, list_id):
+            return False
+
         row = db.get(TrackerRecord, record_id)
 
         if row is not None:
@@ -59,6 +70,10 @@ def save_record(
                 return False
 
             row.amount, row.unit, row.category, row.entry_date = str(amount), unit, category, day
+
+            if list_id:
+                row.list_id = list_id
+
             row.updated_at = _now()
             db.commit()
             return True
@@ -69,6 +84,7 @@ def save_record(
         db.add(TrackerRecord(
             id=record_id, user_id=user_id, entry_date=day, amount=str(amount), unit=unit,
             category=category, message_id=message_id or None, conversation_id=conversation_id or None,
+            list_id=list_id or tracker_lists.default_id(db, user_id),
             created_at=_now(), updated_at=_now(),
         ))
 
@@ -171,13 +187,14 @@ def totals(user_id: str, date_from: date, date_to: date, category: str | None = 
 
 def list_records(
     user_id: str, date_from: date | None, date_to: date | None, category: str | None, limit: int,
+    *, list_id: str | None = None,
 ) -> dict:
     """The newest records first: {"items", "total" (all of the user's), "matched"}."""
 
     with SessionLocal() as db:
         total = _mine(db, user_id).count()
         rows = (
-            _mine(db, user_id, date_from, date_to)
+            _mine(db, user_id, date_from, date_to, list_id)
             .order_by(TrackerRecord.entry_date.desc(), TrackerRecord.created_at.desc())
             .all()
         )

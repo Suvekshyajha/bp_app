@@ -216,6 +216,20 @@ class JournalEntry(Base):
     __table_args__ = (Index("ix_journal_user_date", "user_id", "entry_date"),)
 
 
+class TrackerList(Base):
+    """A named list of the user's records (see tracker_lists.py): "Groceries"
+    (kind spending) or "Workouts" (kind workout). The name is encrypted."""
+
+    __tablename__ = "tracker_lists"
+
+    id = Column(String, primary_key=True)
+    user_id = Column(String, nullable=False, index=True)
+    name = Column(EncryptedText, nullable=False)
+    kind = Column(String, nullable=False)  # "spending" or "workout"
+    is_default = Column(Boolean, nullable=False, default=False)
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+
+
 class TrackerRecord(Base):
     """One number the user logged: an amount, a unit, a category and a day
     (see tracker_repo.py). Amount, unit, category and note are encrypted, so
@@ -230,6 +244,9 @@ class TrackerRecord(Base):
     unit = Column(EncryptedText, nullable=False, default="")
     category = Column(EncryptedText, nullable=False)
     note = Column(EncryptedText, nullable=True)
+    list_id = Column(String, nullable=True, index=True)  # the user's list (tracker_lists); NULL = the default list
+    done = Column(Boolean, nullable=True)  # a checklist item that has been ticked off
+    detail = Column(EncryptedText, nullable=True)  # workout details as JSON: sets, reps, weight, minutes
     # Where it was approved in a chat (empty = written on the Expense Tracker page)
     message_id = Column(String, nullable=True, index=True)
     conversation_id = Column(String, nullable=True)

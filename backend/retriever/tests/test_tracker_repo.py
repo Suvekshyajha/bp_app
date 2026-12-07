@@ -7,6 +7,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import text
 
+import tracker_lists as lists
 import tracker_repo as records
 from database import Base, SessionLocal, engine, migrate_schema
 from models import TrackerRecord
@@ -36,6 +37,7 @@ def test_a_saved_record_comes_back_with_its_decimal_amount():
     assert done is True
     assert found == {
         "id": record_id, "amount": Decimal("450.50"), "unit": "inr", "category": "food", "date": DAY,
+        "list_id": lists.default_list(USER)["id"],  # a record with no list goes into the default one
     }
 
 
@@ -98,6 +100,7 @@ def test_update_changes_only_the_given_fields_and_refuses_another_users_record()
 
     assert changed == {
         "id": record_id, "amount": Decimal("350"), "unit": "inr", "category": "food", "date": DAY,
+        "list_id": lists.default_list(USER)["id"],
     }
     assert records.update_record(OTHER, record_id, amount=Decimal("1")) is None
     assert records.update_record(USER, "missing", amount=Decimal("1")) is None

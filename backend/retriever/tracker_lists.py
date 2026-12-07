@@ -1,0 +1,180 @@
+"""The user's named lists ("Groceries", "Workouts") that hold their number records.
+
+Every user has one default spending list, "Expenses", made the first time it is
+needed; records saved before lists existed move into it. A list name is
+encrypted at rest, so names are compared here, never in SQL. Every query
+filters by user_id.
+"""
+
+import re
+import uuid
+from datetime import datetime, timezone
+
+from database import SessionLocal
+from models import TrackerList, TrackerRecord
+
+KINDS = ("spending", "workout")
+DEFAULT_NAME = "Expenses"
+MAX_LISTS_PER_USER = 30
+MAX_NAME_CHARS = 40
+
+
+def clean_name(text: str) -> str:
+    """The name as stored: no leading #, one space between words."""
+
+    return " ".join(str(text or "").lstrip("# \t").split())
+
+
+def _key(name: str) -> str:
+    return clean_name(name).casefold()
+
+
+def _dict(row: TrackerList, count: int = 0) -> dict:
+    return {"id": row.id, "name": row.name, "kind": row.kind, "is_default": bool(row.is_default), "count": count}
+
+
+def _mine(db, user_id: str):
+    return db.query(TrackerList).filter(TrackerList.user_id == user_id)
+
+
+def _ensure_default(db, user_id: str) -> TrackerList:
+    """The user's default list, made now if it does not exist, with every record
+    saved before lists existed moved into it."""
+
+    row = _mine(db, user_id).filter(TrackerList.is_default.is_(True)).first()
+
+    if row is None:
+        row = TrackerList(
+            id=str(uuid.uuid4()), user_id=user_id, name=DEFAULT_NAME, kind="spending", is_default=True,
+            created_at=datetime.now(timezone.utc),
+        )
+        db.add(row)
+        db.flush()
+
+    db.query(TrackerRecord).filter(
+        TrackerRecord.user_id == user_id, TrackerRecord.list_id.is_(None)
+    ).update({TrackerRecord.list_id: row.id}, synchronize_session=False)
+    db.commit()
+
+    return row
+
+
+def default_id(db, user_id: str) -> str:
+    return _ensure_default(db, user_id).id
+
+
+def owns(db, user_id: str, list_id: str) -> bool:
+    return _mine(db, user_id).filter(TrackerList.id == list_id).first() is not None
+
+
+def default_list(user_id: str) -> dict:
+    with SessionLocal() as db:
+        return _dict(_ensure_default(db, user_id))
+
+
+def all_lists(user_id: str) -> list[dict]:
+    """The user's lists, the default first and the rest oldest first, each with its record count."""
+
+    with SessionLocal() as db:
+        _ensure_default(db, user_id)
+        rows = _mine(db, user_id).order_by(TrackerList.is_default.desc(), TrackerList.created_at).all()
+        counts: dict[str, int] = {}
+
+        for (list_id,) in db.query(TrackerRecord.list_id).filter(TrackerRecord.user_id == user_id).all():
+            counts[list_id] = counts.get(list_id, 0) + 1
+
+        return [_dict(row, counts.get(row.id, 0)) for row in rows]
+
+
+def get_list(user_id: str, list_id: str) -> dict | None:
+    with SessionLocal() as db:
+        row = _mine(db, user_id).filter(TrackerList.id == list_id).first()
+
+        return _dict(row) if row else None
+
+
+def _taken(rows, name: str, except_id: str | None = None) -> bool:
+    return any(_key(row.name) == _key(name) and row.id != except_id for row in rows)
+
+
+def create_list(user_id: str, name: str, kind: str) -> dict | None:
+    """A new list, or None when the name or kind is not valid, the name is
+    already used (ignoring case), or the user is at the cap."""
+
+    name = clean_name(name)
+
+    if not name or len(name) > MAX_NAME_CHARS or kind not in KINDS:
+        return None
+
+    with SessionLocal() as db:
+        _ensure_default(db, user_id)
+        rows = _mine(db, user_id).all()
+
+        if len(rows) >= MAX_LISTS_PER_USER or _taken(rows, name):
+            return None
+
+        row = TrackerList(
+            id=str(uuid.uuid4()), user_id=user_id, name=name, kind=kind, is_default=False,
+            created_at=datetime.now(timezone.utc),
+        )
+        db.add(row)
+        db.commit()
+
+        return _dict(row)
+
+
+def rename_list(user_id: str, list_id: str, name: str) -> dict | None:
+    name = clean_name(name)
+
+    if not name or len(name) > MAX_NAME_CHARS:
+        return None
+
+    with SessionLocal() as db:
+        rows = _mine(db, user_id).all()
+        row = next((item for item in rows if item.id == list_id), None)
+
+        if row is None or _taken(rows, name, except_id=list_id):
+            return None
+
+        row.name = name
+        db.commit()
+
+        return _dict(row)
+
+
+def delete_list(user_id: str, list_id: str) -> bool:
+    """Delete a list and its records. The default list cannot be deleted."""
+
+    with SessionLocal() as db:
+        row = _mine(db, user_id).filter(TrackerList.id == list_id).first()
+
+        if row is None or row.is_default:
+            return False
+
+        db.query(TrackerRecord).filter(
+            TrackerRecord.user_id == user_id, TrackerRecord.list_id == list_id
+        ).delete(synchronize_session=False)
+        db.delete(row)
+        db.commit()
+
+        return True
+
+
+def find_in_text(user_id: str, message: str) -> dict | None:
+    """The list a message names ("add milk 60 to groceries"): a whole list name
+    in the user's own words, the longest if several. None when no name is
+    said; a near miss is never guessed."""
+
+    words = " ".join(str(message or "").casefold().split())
+    best: TrackerList | None = None
+
+    with SessionLocal() as db:
+        _ensure_default(db, user_id)
+
+        for row in _mine(db, user_id).all():
+            name = _key(row.name)
+
+            if re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", words) and (best is None or len(name) > len(_key(best.name))):
+                best = row
+
+        return _dict(best) if best else None
