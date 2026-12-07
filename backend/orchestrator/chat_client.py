@@ -475,7 +475,10 @@ def _proposed_item(f) -> dict:
         item.update(title=f.title, date=f.date, date_unsure=f.date_unsure)
 
     if item["kind"] == "record":
-        item.update(amount=f.amount, unit=f.unit, category=f.category, date=f.date, date_assumed=f.date_assumed)
+        item.update(
+            amount=f.amount, unit=f.unit, category=f.category, date=f.date, date_assumed=f.date_assumed,
+            list_id=f.list_id, list_name=f.list_name,
+        )
 
     return item
 

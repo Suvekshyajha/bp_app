@@ -1216,6 +1216,8 @@ def to_proposal(item: dict):
                 unit=str(entry.get("unit", "")),
                 category=str(entry.get("category", "")),
                 date_assumed=bool(entry.get("date_assumed")),
+                list_id=str(entry.get("list_id", "")),
+                list_name=str(entry.get("list_name", "")),
             )
             for entry in item["items"]
         ],

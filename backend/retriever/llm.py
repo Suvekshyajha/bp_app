@@ -898,7 +898,9 @@ def _tracker_items(reply: str) -> list[dict]:
     return items[:_MAX_TRACKER_ITEMS]
 
 
-async def extract_records(message: str, known_categories: list[str], last_record: dict | None) -> list[dict]:
+async def extract_records(
+    message: str, known_categories: list[str], last_record: dict | None, lists: list[str] | None = None,
+) -> list[dict]:
     """Copy [{"amount", "unit", "category", "date_words"}] out of a message, as
     text. Nothing here is trusted: tracker_parse.ground keeps only what the
     user's own words contain. A failed call or an unreadable reply gives []."""
@@ -914,6 +916,11 @@ async def extract_records(message: str, known_categories: list[str], last_record
     content = (
         f"Known categories (hints only; use one only if the user wrote that word): {hints}\n"
         + (f"Last record in this chat: {last}\n" if last else "")
+        + (
+            "The user's lists (a list the user names is where to save, never the category): "
+            + ", ".join(_safe(name) for name in lists[:30]) + "\n"
+            if lists else ""
+        )
         + f"<message>\n{_safe(message)}\n</message>"
     )
 

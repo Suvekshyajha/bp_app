@@ -107,7 +107,8 @@ def _card_item(index: int, change: dict) -> dict:
     if item["kind"] == "record":
         item.update(amount=change.get("amount", ""), unit=change.get("unit", ""),
                     category=change.get("category", ""), date=change.get("date", ""),
-                    date_assumed=bool(change.get("date_assumed")))
+                    date_assumed=bool(change.get("date_assumed")),
+                    list_id=change.get("list_id", ""), list_name=change.get("list_name", ""))
 
     return item
 
@@ -198,6 +199,7 @@ async def _save_records(state: TurnState, approved: list[dict]) -> int:
         if await asyncio.to_thread(
             tracker_repo.save_record, state["user_id"], record_id, r["amount"], r["unit"], r["category"],
             r["day"], state["user_message_id"], state["conversation_id"],
+            list_id=r["change"].get("list_id") or None,  # a list deleted since the card saves nothing
         ):
             saved += 1
 

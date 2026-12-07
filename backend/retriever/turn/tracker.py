@@ -29,6 +29,7 @@ import facts_repo
 import journal_dates
 import llm
 import repository
+import tracker_lists
 import tracker_parse
 import tracker_repo
 from turn import answer as answering
@@ -194,8 +195,12 @@ async def node_read_tracker(state: TurnState) -> dict:
         if last is None:
             return {"tracker": {"kind": "correct", "target": None}}
 
+    named = await asyncio.to_thread(tracker_lists.find_in_text, user_id, text)
+    options = await asyncio.to_thread(tracker_lists.all_lists, user_id)
+    extra = {"lists": [entry["name"] for entry in options]} if len(options) > 1 else {}  # only when it matters
+
     try:
-        items = await llm.extract_records(text, categories, last)
+        items = await llm.extract_records(text, categories, last, **extra)
     except Exception as error:  # a failed extra call must not break the chat
         logger.warning("Record extraction failed (%s)", type(error).__name__)
         items = []
@@ -214,6 +219,13 @@ async def node_read_tracker(state: TurnState) -> dict:
 
         return {"tracker": {"kind": "correct", "target": _plain(last), "changes": _plain(changes)}}
 
+    destination = named or next(entry for entry in options if entry["is_default"])
+
+    # "add 60 to groceries": the list's own name is not what the 60 was for
+    for entry in items:
+        if destination["name"].casefold() == " ".join(str(entry.get("category") or "").casefold().split()):
+            entry["category"] = ""
+
     unit_skipped = bool(followed and followed["unit_skipped"])
 
     # "inr" answered for the whole list: the items that had no unit get it (it is in the user's own words)
@@ -226,7 +238,11 @@ async def node_read_tracker(state: TurnState) -> dict:
     if not records and not missing:
         return {"tracker": None}
 
-    return {"tracker": {"kind": "log", "records": [_plain(r) for r in records], "missing": missing}}
+    where = {"list_id": destination["id"], "list_name": destination["name"]}
+
+    return {"tracker": {
+        "kind": "log", "records": [{**_plain(r), **where} for r in records], "missing": missing,
+    }}
 
 
 def route_after_read(state: TurnState) -> str:

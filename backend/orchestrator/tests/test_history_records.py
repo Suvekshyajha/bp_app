@@ -21,12 +21,13 @@ _spec.loader.exec_module(real)
 def test_a_record_card_item_keeps_its_fields():
     item = real._proposed_item(chat_pb2.ProposedFact(
         index=0, kind="record", op="add", amount="450", unit="", category="lunch",
-        date="2026-12-10", date_assumed=True, previous="",
+        date="2026-12-10", date_assumed=True, previous="", list_id="list-1", list_name="Groceries",
     ))
 
     assert item == {
         "index": 0, "kind": "record", "op": "add", "text": "", "previous": "",
         "amount": "450", "unit": "", "category": "lunch", "date": "2026-12-10", "date_assumed": True,
+        "list_id": "list-1", "list_name": "Groceries",
     }
 
 
