@@ -1164,8 +1164,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .cal-nav .doc-link { min-width: 32px; min-height: 32px; font-size: 18px; }
 .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .cal-weekday { padding-bottom: 4px; color: var(--text-muted); font-size: 11.5px; text-align: center; }
-.cal-day { position: relative; display: grid; min-height: 40px; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--text-muted); font-size: 13px; cursor: default; }
-.cal-day.has-entry { border-color: var(--border-soft); background: var(--surface); color: var(--text); font-weight: 650; cursor: pointer; }
+.cal-day { position: relative; display: grid; min-height: 40px; place-items: center; padding: 0; border: 1px solid var(--border-soft); border-radius: 10px; background: var(--surface); color: var(--text); font-size: 13px; opacity: 1; cursor: default; }
+.cal-day:disabled { color: var(--text); opacity: 1; }
+.cal-day.has-entry { border-color: var(--accent); background: var(--lavender-soft); font-weight: 700; cursor: pointer; }
 .cal-day.has-entry:hover { background: var(--lavender); }
 .cal-day.is-today { border-color: var(--primary); }
 .cal-day.is-selected { background: var(--lavender); border-color: var(--primary); }

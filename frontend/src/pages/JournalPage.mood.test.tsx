@@ -220,11 +220,13 @@ describe("JournalPage: the month", () => {
     expect(screen.getByText(/Average .*Okay|Average .*Good/)).toBeTruthy();
   });
 
-  it("asks for a mood when none was given", async () => {
+  it("leaves the mood chart out when no entry has a mood", async () => {
     vi.mocked(api.getJournalDays).mockResolvedValue([{ date: TODAY, count: 1, mood: null }]);
     open();
+    await screen.findByRole("button", { name: /1 entry/ });
 
-    expect(await screen.findByText(/Add a mood to your entries/)).toBeTruthy();
+    expect(screen.queryByText("How you felt")).toBeNull();
+    expect(screen.queryByText(/Add a mood/)).toBeNull();
   });
 
   it("moves to the previous month and asks for its days", async () => {

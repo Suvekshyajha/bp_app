@@ -102,9 +102,9 @@ export function JournalMonth({
             </span>
           </div>
 
-          <div className="mood-chart-wrap">
-            <h3>How you felt</h3>
-            {status === "ready" && moodDays.length > 0 ? (
+          {status === "ready" && moodDays.length > 0 && (
+            <div className="mood-chart-wrap">
+              <h3>How you felt</h3>
               <>
                 <svg
                   className="mood-chart"
@@ -132,12 +132,8 @@ export function JournalMonth({
                   Average {averageFace ? MOOD_FACES[averageFace.value] + " " + averageFace.label : ""} · {moodDays.length === 1 ? "1 day" : moodDays.length + " days"} with a mood
                 </p>
               </>
-            ) : (
-              <p className="doc-hint">
-                {status === "ready" ? "Add a mood to your entries to see how you felt." : " "}
-              </p>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
     </section>
