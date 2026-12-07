@@ -242,3 +242,20 @@ export interface JournalList {
   total: number; // all of the user's entries
   matched: number; // how many fit the search and dates
 }
+
+// A number record on the Expense Tracker page
+export interface ExpenseRecord {
+  id: string;
+  amount: string; // a decimal number as text
+  unit: string; // "" = no unit
+  category: string;
+  entryDate: string; // YYYY-MM-DD
+}
+
+// One line of the totals the server added up
+export interface ExpenseTotal {
+  category: string;
+  unit: string;
+  total: string;
+  count: number;
+}

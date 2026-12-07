@@ -1185,3 +1185,25 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .record-proposal .record-unit { width: 84px; }
 .record-proposal .record-category { min-width: 120px; flex: 1; }
 .record-proposal [aria-invalid="true"] { border-color: var(--error-ink, #c0392b); }
+
+/* Expense Tracker page */
+.expense-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; align-items: end; }
+.expense-field { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
+.expense-field label { color: var(--text-muted); font-size: 12px; font-weight: 600; }
+.expense-field input { min-height: 38px; padding: 0 10px; border: 1px solid var(--control-border, var(--border)); border-radius: var(--radius-sm); background: var(--surface, transparent); color: var(--text); font: inherit; font-size: 14px; }
+.expense-field input[aria-invalid="true"] { border-color: var(--error-ink, #c0392b); }
+.expense-hint { grid-column: 1 / -1; margin: 0; color: var(--text-muted); font-size: 12.5px; }
+.expense-form .memory-error { grid-column: 1 / -1; }
+.expense-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
+.expense-actions .lib-upload:disabled { cursor: not-allowed; opacity: 0.5; }
+.expense-cancel { min-height: 38px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: transparent; color: var(--text); cursor: pointer; font: inherit; font-size: 13.5px; }
+.expense-filter-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.expense-total-list, .expense-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.expense-total-list li, .expense-list li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 14px; padding: 9px 0; border-top: 1px solid var(--border); font-size: 14px; }
+.expense-total-list li:first-child, .expense-list li:first-child { border-top: 0; }
+.expense-total-list li span:last-child, .expense-list time { color: var(--text-muted); font-size: 12.5px; }
+.expense-list-main { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; overflow-wrap: anywhere; }
+.expense-list-actions { display: flex; gap: 4px; }
+.expense-list-actions button { padding: 4px 10px; border: 0; background: none; color: var(--primary); cursor: pointer; font: inherit; font-size: 13px; }
+.expense-list-actions button:last-child { color: var(--error-ink, #c0392b); }
+@media (pointer: coarse) { .expense-list-actions button, .expense-cancel { min-height: 44px; } }

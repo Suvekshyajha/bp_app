@@ -1,6 +1,8 @@
 import { API_BASE_URL } from "./config";
 import type {
   DocumentInfo,
+  ExpenseRecord,
+  ExpenseTotal,
   Fact,
   FactProposal,
   Memory,
@@ -462,4 +464,54 @@ export async function summarizeJournal(
 
 export async function deleteJournalEntry(id: string): Promise<void> {
   await sendJson("DELETE", journalPath(id));
+}
+
+// ---------- Expense Tracker ----------
+
+interface ServerRecord { id: string; amount: string; unit: string; category: string; entry_date: string }
+
+const toRecord = (r: ServerRecord): ExpenseRecord => ({
+  id: r.id, amount: r.amount, unit: r.unit, category: r.category, entryDate: r.entry_date,
+});
+
+function recordParams(options: { from?: string; to?: string; category?: string; limit?: number }): string {
+  const params = new URLSearchParams();
+  if (options.from) params.set("from", options.from);
+  if (options.to) params.set("to", options.to);
+  if (options.category) params.set("category", options.category);
+  if (options.limit) params.set("limit", String(options.limit));
+  return params.toString();
+}
+
+export async function getRecords(
+  options: { from?: string; to?: string; category?: string; limit?: number },
+): Promise<{ items: ExpenseRecord[]; total: number; matched: number }> {
+  const body = await getJson<{ items: ServerRecord[]; total: number; matched: number }>(
+    "/api/records?" + recordParams(options),
+  );
+  return { items: body.items.map(toRecord), total: body.total, matched: body.matched };
+}
+
+// Creates the record, or changes it if it exists: saving twice never adds two
+export async function saveRecord(id: string, record: Omit<ExpenseRecord, "id">): Promise<ExpenseRecord> {
+  const saved = await sendJson<ServerRecord>("PUT", "/api/records/" + encodeURIComponent(id), {
+    amount: record.amount, unit: record.unit, category: record.category, entry_date: record.entryDate,
+  });
+  return toRecord(saved as ServerRecord);
+}
+
+export async function deleteRecord(id: string): Promise<void> {
+  await sendJson("DELETE", "/api/records/" + encodeURIComponent(id));
+}
+
+// Totals per category and unit, added up by the server from the saved records
+export async function getRecordTotals(
+  options: { from: string; to: string; category?: string },
+): Promise<ExpenseTotal[]> {
+  const body = await getJson<{ totals: ExpenseTotal[] }>("/api/records/totals?" + recordParams(options));
+  return body.totals;
+}
+
+export async function getRecordUnits(): Promise<string[]> {
+  return (await getJson<{ units: string[] }>("/api/records/units")).units;
 }

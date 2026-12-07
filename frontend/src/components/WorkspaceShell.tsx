@@ -1,12 +1,13 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ChatIcon, FileIcon, JournalIcon, LogoutIcon, MenuIcon, PlusIcon } from "./Icons";
+import { ChatIcon, FileIcon, JournalIcon, LogoutIcon, MenuIcon, PlusIcon, WalletIcon } from "./Icons";
 import { ThemeToggle } from "./ThemeToggle";
 
 const LINKS = [
   { id: "chat", to: "/chat", label: "Back to chat", icon: <ChatIcon /> },
   { id: "library", to: "/library", label: "Library", icon: <FileIcon /> },
   { id: "journal", to: "/journal", label: "Journal", icon: <JournalIcon /> },
+  { id: "expenses", to: "/expenses", label: "Expense Tracker", icon: <WalletIcon /> },
 ] as const;
 
 // The frame of the pages beside the chat: sidebar, top bar and, on a phone,
@@ -19,7 +20,7 @@ export function WorkspaceShell({
   canLeave = () => true,
   children,
 }: {
-  current: "library" | "journal";
+  current: "library" | "journal" | "expenses";
   title: string;
   displayName: string;
   onLogout: () => void;
