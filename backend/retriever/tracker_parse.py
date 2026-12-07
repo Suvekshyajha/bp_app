@@ -1,0 +1,243 @@
+"""Reading number records from a user's message, by code.
+
+The model only copies words out of the message (see llm.extract_records).
+Nothing it returns is used unless it is also in the user's own words: an
+amount must be a number the message contains, a category and a unit must
+appear in the message, and a day comes only from date words the message
+contains. A value that fails these counts as missing, and the user is asked.
+Every reply sentence here is fixed text; none repeats what the model wrote.
+"""
+
+import re
+from datetime import date
+from decimal import Decimal, InvalidOperation
+
+import journal_dates
+
+MAX_RECORDS_PER_MESSAGE = 5
+MAX_AMOUNT = Decimal("1000000000")
+MAX_CATEGORY_CHARS = 40
+MAX_UNIT_CHARS = 20
+MAX_MESSAGE_CHARS = 200
+ALL_TIME_FROM = date(2000, 1, 1)
+
+_QUESTION_START = re.compile(
+    r"^(?:(?:please|hey|so|and|can you|could you) )*"
+    r"(?:what|when|which|why|where|who|how|did|do|does|have|has|is|are|was|were"
+    r"|show|list|summari[sz]e|tell me|give me|find)\b"
+)
+_TOTAL_START = re.compile(
+    r"^(?:(?:please|hey|so|and|can you|could you) )*"
+    r"(?:how (?:much|many|far|long)|what(?:'s| is| was| were)? (?:my |the )?(?:total|sum)|total|sum)\b"
+)
+# The new number must follow the trigger words directly ("sorry, it was 350"),
+# so "it was a lovely run of 5 km" stays an ordinary message
+_CORRECTION = re.compile(
+    r"^(?:sorry|oops|actually|wait|my bad|no|i meant|i mean|make (?:that|it)|correction"
+    r"|it was|that was|it should be|that should be|should be|change (?:that|it) to)\b"
+    r"[\s,:-]*(?:(?:it|that) (?:was|is|should be)|i meant|i mean|make (?:that|it)|should be|to)?"
+    r"[\s,:-]*(?:rs\.?|inr|usd)?\s*[₹$€£]?\s*\d"
+)
+_NUMBER = re.compile(
+    r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)(?![\w])"
+    # "1.5k", "2 lakh": a size word after the number changes its meaning
+    r"(?!\s*(?:k|m|b|cr|lakhs?|lacs?|crores?|thousand|million|billion)\b)",
+    re.IGNORECASE,
+)
+_PLAIN_AMOUNT = re.compile(r"^\d{1,10}(?:\.\d{1,2})?$")
+_CURRENCY = re.compile(r"[₹$€£\s]|^(?:rs\.?|inr|usd|eur|gbp)", re.IGNORECASE)
+
+
+def _squash(text: str) -> str:
+    return " ".join((text or "").lower().split())
+
+
+def looks_like_log(message: str) -> bool:
+    """A short statement with a number in it. Questions, long text and text
+    with no digit never reach the model."""
+
+    text = _squash(message)
+
+    if not text or len(text) > MAX_MESSAGE_CHARS or not re.search(r"\d", text):
+        return False
+
+    return not (text.endswith("?") or _QUESTION_START.match(text))
+
+
+def is_correction(message: str) -> bool:
+    """"sorry, it was 350", "actually 350", "make that 350"."""
+
+    text = _squash(re.sub(r"[^\w\s.'₹$€£-]", " ", message or ""))
+
+    return len(text) <= 60 and _CORRECTION.match(text) is not None
+
+
+# ---------- Values ----------
+
+def _parse_amount(text: str) -> Decimal | None:
+    """A plain positive number with up to two decimals, or None."""
+
+    plain = _CURRENCY.sub("", str(text or "")).replace(",", "")
+
+    if not _PLAIN_AMOUNT.match(plain):
+        return None
+
+    try:
+        amount = Decimal(plain)
+    except InvalidOperation:
+        return None
+
+    return amount if 0 < amount <= MAX_AMOUNT else None
+
+
+def _numbers_in(message: str) -> set[Decimal]:
+    found = set()
+
+    for token in _NUMBER.findall(message or ""):
+        try:
+            found.add(Decimal(token.replace(",", "")))
+        except InvalidOperation:
+            continue
+
+    return found
+
+
+def _tidy(text: str, limit: int) -> str:
+    return _squash(str(text or "").lstrip("#"))[:limit]
+
+
+def _written_amount(item: dict, message: str) -> str:
+    """The amount as the user wrote it, if it is a number in their message."""
+
+    amount = _parse_amount(item.get("amount"))
+
+    return str(item["amount"]).strip() if amount is not None and amount in _numbers_in(message) else ""
+
+
+def ground(items: list[dict], message: str, today: date) -> tuple[list[dict], list[dict]]:
+    """(complete records, what the first incomplete item lacks).
+
+    Each record: {"amount": Decimal, "unit", "category", "date": date,
+    "date_assumed": bool}. `missing` is [] or one {"field": "amount" |
+    "category", "amount": the amount as the user wrote it, or ""}."""
+
+    text = _squash(message)
+    records: list[dict] = []
+    missing: list[dict] = []
+
+    for raw in (items or [])[:MAX_RECORDS_PER_MESSAGE]:
+        if not isinstance(raw, dict):
+            continue
+
+        written = _written_amount(raw, message)
+        category = _tidy(raw.get("category"), MAX_CATEGORY_CHARS)
+        unit = _tidy(raw.get("unit"), MAX_UNIT_CHARS)
+
+        if not written or not category or category not in text:
+            if not missing:
+                missing.append({"field": "amount" if not written else "category", "amount": written})
+            continue
+
+        words = _squash(raw.get("date_words"))
+        day = journal_dates.resolve(words, today) if words and words in text else None
+
+        records.append({
+            "amount": _parse_amount(raw["amount"]),
+            "unit": unit if unit and unit in text else "",
+            "category": category,
+            "date": day or today,
+            "date_assumed": day is None,
+        })
+
+    return records, missing
+
+
+# ---------- Questions about totals ----------
+
+def read_query(
+    message: str, today: date, known_categories: list[str], known_units: list[str] | None = None,
+) -> dict | None:
+    """{"from", "to", "category", "unit", "label"} for "how much did I spend on
+    food this week?", else None. No period named means all time."""
+
+    text = _squash(re.sub(r"[^\w\s'-]", " ", message or ""))
+
+    if len(text) > MAX_MESSAGE_CHARS or not _TOTAL_START.match(text):
+        return None
+
+    days = journal_dates.period_in(text, today)
+    label = journal_dates.period_words(text) if days else ""
+    rest = text.replace(label, " ") if label else text
+
+    category = next(
+        (c for c in sorted(known_categories, key=len, reverse=True) if re.search(rf"\b{re.escape(c)}\b", rest)),
+        None,
+    )
+
+    if category is None and (named := re.search(r"\b(?:on|for|of)\s+(?:my |the |a )?([a-z][a-z -]{0,38})$", rest.strip())):
+        category = _tidy(named.group(1), MAX_CATEGORY_CHARS) or None
+
+    unit = next(
+        (u for u in sorted(known_units or [], key=len, reverse=True) if re.search(rf"\b{re.escape(u)}\b", rest)),
+        None,
+    )
+
+    return {
+        "from": days[0] if days else ALL_TIME_FROM,
+        "to": days[1] if days else today,
+        "category": category,
+        "unit": unit,
+        "label": label or "all time",
+    }
+
+
+# ---------- Fixed reply text ----------
+
+def _number(value: Decimal) -> str:
+    return f"{value:,.2f}".rstrip("0").rstrip(".")
+
+
+def _count(count: int) -> str:
+    return "1 record" if count == 1 else f"{count} records"
+
+
+def question_for(entry: dict) -> str:
+    """One short question about what is missing."""
+
+    if entry.get("field") == "category":
+        return f"What was the {entry['amount']} for?" if entry.get("amount") else "What was that for?"
+
+    return "How much was it?"
+
+
+def total_sentence(rows: list[dict], label: str) -> str:
+    lines = [
+        f"- {row['category']}: {(_number(row['total']) + ' ' + row['unit']).strip()} ({_count(row['count'])})"
+        for row in rows
+    ]
+
+    return f"Your totals for {label}:\n" + "\n".join(lines)
+
+
+def no_records(label: str) -> str:
+    return f"No records found for {label}."
+
+
+def card_intro(count: int) -> str:
+    if count == 1:
+        return "Here is what I will save. Please check it below and approve it."
+
+    return f"Here are the {count} records I will save. Please check them below and approve them."
+
+
+def nothing_to_correct() -> str:
+    return "I don't see an earlier record in this chat to correct, so nothing was saved."
+
+
+def already_saved(record: dict) -> str:
+    what = f"{_number(record['amount'])} {record['unit']} {record['category']}".replace("  ", " ")
+
+    return (
+        f"That looks like a repeat: {what} on {record['date'].isoformat()} is already saved, "
+        "so nothing new was saved."
+    )

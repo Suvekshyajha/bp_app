@@ -198,6 +198,28 @@ def _period(found: re.Match, today: date) -> tuple[date, date] | None:
     return when, when
 
 
+def _normalised(message: str) -> str:
+    return " ".join(re.sub(r"[^\w\s'-]", " ", (message or "").lower()).split())
+
+
+def period_in(text: str, today: date) -> tuple[date, date] | None:
+    """The days a message names ("this week", "last month", "in March",
+    "yesterday"), or None when it names none that can be read. Used by the
+    number trackers; the journal reads the same words in read_question."""
+
+    found = _PERIOD.search(_normalised(text))
+
+    return _period(found, today) if found else None
+
+
+def period_words(text: str) -> str:
+    """The words that named the days, for a reply to repeat ("this week")."""
+
+    found = _PERIOD.search(_normalised(text))
+
+    return found.group(0).strip() if found else ""
+
+
 def read_question(message: str, today: date) -> dict | None:
     """{"from", "to", "topic"} when the message asks about the journal, else
     None. Read by code, so an ordinary question costs nothing."""
