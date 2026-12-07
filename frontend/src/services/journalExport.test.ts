@@ -3,7 +3,7 @@ import type { JournalEntry } from "../types";
 import { toMarkdown, toPrintHtml } from "./journalExport";
 
 const entries: JournalEntry[] = [
-  { id: "b", title: "", content: "Second day <b>bold</b> & more", entryDate: "2026-03-06" },
+  { id: "b", title: "", content: "Second day <b>bold</b> & more", entryDate: "2026-03-06", mood: 4, tags: ["work", "<i>x</i>"] },
   { id: "a", title: "First day", content: "- one\n- two", entryDate: "2026-03-05" },
 ];
 
@@ -17,6 +17,13 @@ describe("journal export", () => {
     expect(text).toContain("- one\n- two");
   });
 
+  it("writes the mood and tags of an entry, and nothing for one without", () => {
+    const text = toMarkdown(entries, "x");
+
+    expect(text).toContain("Mood: 🙂 Good · Tags: #work #<i>x</i>");
+    expect(text.match(/Mood:/g)).toHaveLength(1);
+  });
+
   it("says 1 entry for one", () => {
     expect(toMarkdown([entries[1]], "x")).toContain("· 1 entry");
   });
@@ -26,5 +33,7 @@ describe("journal export", () => {
 
     expect(html).toContain("Second day &lt;b&gt;bold&lt;/b&gt; &amp; more");
     expect(html).not.toContain("<b>bold</b>");
+    expect(html).toContain("#&lt;i&gt;x&lt;/i&gt;");
+    expect(html).not.toContain("<i>x</i>");
   });
 });

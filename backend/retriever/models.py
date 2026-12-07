@@ -205,6 +205,9 @@ class JournalEntry(Base):
     message_id = Column(String, nullable=True, index=True)
     conversation_id = Column(String, nullable=True)
     user_edited = Column(Boolean, nullable=True, default=False)
+    # How the user felt (1 to 5) and their own labels: encrypted, like the text
+    mood = Column(EncryptedText, nullable=True)
+    tags = Column(EncryptedText, nullable=True)  # a JSON list
     # For topic search (journal_search). Large, so read only when asked for
     vector = deferred(Column(EncryptedText, nullable=True))
     created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))

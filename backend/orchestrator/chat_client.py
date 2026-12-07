@@ -582,19 +582,24 @@ def _journal_entry(item) -> dict:
         "title": item.title,
         "content": item.content,
         "entry_date": item.entry_date,
+        "mood": item.mood or None,
+        "tags": list(item.tags),
     }
 
 
 async def list_journal(
-    user_id: str, query: str, date_from: str, date_to: str, limit: int, topic: bool = False
+    user_id: str, query: str, date_from: str, date_to: str, limit: int, topic: bool = False,
+    mood: int = 0, tag: str = "",
 ) -> dict:
     response = await _history_call("ListJournal", chat_pb2.ListJournalRequest(
         user_id=user_id, query=query, date_from=date_from, date_to=date_to, limit=limit, topic=topic,
+        mood=mood, tag=tag,
     ))
     return {
         "items": [
             {
                 "id": e.id, "title": e.title, "entry_date": e.entry_date, "preview": e.preview,
+                "mood": e.mood or None, "tags": list(e.tags),
                 # Short lists carry the full text (the same limit as the chat service)
                 **({"content": e.content} if limit <= JOURNAL_FULL_TEXT_LIMIT else {}),
             }
@@ -610,11 +615,22 @@ async def get_journal(user_id: str, entry_id: str) -> dict:
     return _journal_entry(await _history_call("GetJournal", request))
 
 
-async def save_journal(user_id: str, entry_id: str, title: str, content: str, entry_date: str) -> dict:
+async def save_journal(
+    user_id: str, entry_id: str, title: str, content: str, entry_date: str,
+    mood: int = 0, tags: list[str] | None = None,
+) -> dict:
     request = chat_pb2.JournalEntry(
         user_id=user_id, id=entry_id, title=title, content=content, entry_date=entry_date,
+        mood=mood, tags=tags or [],
     )
     return _journal_entry(await _history_call("SaveJournal", request))
+
+
+async def journal_days(user_id: str, date_from: str, date_to: str) -> list[dict]:
+    response = await _history_call("JournalDays", chat_pb2.JournalDaysRequest(
+        user_id=user_id, date_from=date_from, date_to=date_to,
+    ))
+    return [{"date": d.entry_date, "count": d.count, "mood": d.mood or None} for d in response.days]
 
 
 async def delete_journal(user_id: str, entry_id: str) -> None:

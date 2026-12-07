@@ -8,6 +8,7 @@ import type {
   ServerConversation,
   ServerDocument,
   ServerMessage,
+  JournalDay,
   JournalEntry,
   JournalList,
   JournalSummaryResult,
@@ -363,16 +364,24 @@ interface ServerEntry {
   title: string;
   content: string;
   entry_date: string;
+  mood?: number | null;
+  tags?: string[];
 }
 
 function toEntry(item: ServerEntry): JournalEntry {
-  return { id: item.id, title: item.title, content: item.content, entryDate: item.entry_date };
+  return {
+    id: item.id, title: item.title, content: item.content, entryDate: item.entry_date,
+    mood: item.mood ?? null, tags: item.tags ?? [],
+  };
 }
 
 const journalPath = (id: string) => "/api/journal/" + encodeURIComponent(id);
 
 export async function getJournal(
-  options: { query?: string; mode?: "keyword" | "topic"; from?: string; to?: string; limit?: number },
+  options: {
+    query?: string; mode?: "keyword" | "topic"; from?: string; to?: string; limit?: number;
+    mood?: number; tag?: string;
+  },
 ): Promise<JournalList> {
   const params = new URLSearchParams();
   if (options.query) params.set("q", options.query);
@@ -380,9 +389,14 @@ export async function getJournal(
   if (options.to) params.set("to", options.to);
   if (options.limit) params.set("limit", String(options.limit));
   if (options.mode === "topic") params.set("mode", "topic");
+  if (options.mood) params.set("mood", String(options.mood));
+  if (options.tag) params.set("tag", options.tag);
 
   const body = await getJson<{
-    items: { id: string; title: string; entry_date: string; preview: string; content?: string }[];
+    items: {
+      id: string; title: string; entry_date: string; preview: string; content?: string;
+      mood?: number | null; tags?: string[];
+    }[];
     total: number;
     matched: number;
   }>("/api/journal?" + params.toString());
@@ -392,7 +406,7 @@ export async function getJournal(
     matched: body.matched,
     items: body.items.map((item) => ({
       id: item.id, title: item.title, entryDate: item.entry_date, preview: item.preview,
-      content: item.content,
+      content: item.content, mood: item.mood ?? null, tags: item.tags ?? [],
     })),
   };
 }
@@ -404,12 +418,21 @@ export async function getJournalEntry(id: string): Promise<JournalEntry> {
 // Creates the entry, or changes it if it exists: saving twice never adds two
 export async function saveJournalEntry(
   id: string,
-  entry: { title: string; content: string; entryDate: string },
+  entry: { title: string; content: string; entryDate: string; mood?: number | null; tags?: string[] },
 ): Promise<JournalEntry> {
   const saved = await sendJson<ServerEntry>("PUT", journalPath(id), {
     title: entry.title, content: entry.content, entry_date: entry.entryDate,
+    mood: entry.mood || null, tags: entry.tags ?? [],
   });
   return toEntry(saved as ServerEntry);
+}
+
+// Which days have entries, with how many and the day's average mood (no text)
+export async function getJournalDays(from: string, to: string): Promise<JournalDay[]> {
+  const body = await getJson<{ days: { date: string; count: number; mood?: number | null }[] }>(
+    "/api/journal/days?" + new URLSearchParams({ from, to }).toString(),
+  );
+  return body.days.map((d) => ({ date: d.date, count: d.count, mood: d.mood ?? null }));
 }
 
 // Asks for a summary of one entry, or of the entries in some dates and on a topic

@@ -186,3 +186,76 @@ def test_a_summary_that_cannot_be_written_is_a_503(logged_in, summaries, monkeyp
     monkeypatch.setattr(chat_client, "summarize_journal", down, raising=False)
 
     assert logged_in.post("/api/journal/summary", json={"date_from": "2026-11-01"}).status_code == 503
+
+
+# ---------- Mood, tags and days ----------
+
+def test_the_mood_and_tags_reach_the_service(logged_in, calls, monkeypatch, user):
+    seen = {}
+
+    async def save_journal(user_id, entry_id, title, content, entry_date, mood=0, tags=None):
+        seen.update(mood=mood, tags=tags)
+        return {"id": entry_id, "title": title, "content": content, "entry_date": entry_date, "mood": mood, "tags": tags}
+
+    monkeypatch.setattr(chat_client, "save_journal", save_journal, raising=False)
+
+    reply = logged_in.put(f"/api/journal/{ENTRY_ID}", json={**ENTRY, "mood": 4, "tags": ["work"]})
+
+    assert reply.status_code == 200 and seen == {"mood": 4, "tags": ["work"]}
+
+
+@pytest.mark.parametrize("change", [
+    {"mood": 0}, {"mood": 6}, {"tags": ["a"] * 6}, {"tags": ["x" * 31]}, {"tags": "work"},
+])
+def test_a_bad_mood_or_tags_are_refused_before_the_service(logged_in, calls, change):
+    assert logged_in.put(f"/api/journal/{ENTRY_ID}", json={**ENTRY, **change}).status_code == 422
+    assert calls == []
+
+
+def test_the_list_can_be_filtered_by_mood_and_tag(logged_in, calls, monkeypatch, user):
+    seen = []
+
+    async def list_journal(user_id, query, date_from, date_to, limit, topic=False, mood=0, tag=""):
+        seen.append((mood, tag))
+        return {"items": [], "total": 0, "matched": 0}
+
+    monkeypatch.setattr(chat_client, "list_journal", list_journal, raising=False)
+
+    assert logged_in.get("/api/journal?mood=4&tag=work").status_code == 200
+    assert logged_in.get("/api/journal").status_code == 200
+    assert seen == [(4, "work"), (0, "")]
+    assert logged_in.get("/api/journal?mood=9").status_code == 422
+    assert logged_in.get("/api/journal?tag=" + "x" * 31).status_code == 422
+
+
+@pytest.fixture
+def days_calls(calls, monkeypatch):
+    seen = []
+
+    async def journal_days(user_id, date_from, date_to):
+        seen.append((user_id, date_from, date_to))
+        return [{"date": "2026-11-20", "count": 2, "mood": 3.5}]
+
+    monkeypatch.setattr(chat_client, "journal_days", journal_days, raising=False)
+    return seen
+
+
+def test_days_need_a_login(client, days_calls):
+    assert client.get("/api/journal/days?from=2026-11-01&to=2026-11-30").status_code == 401
+    assert days_calls == []
+
+
+def test_days_pass_the_session_user_and_the_stretch(logged_in, days_calls, user):
+    reply = logged_in.get("/api/journal/days?from=2026-11-01&to=2026-11-30")
+
+    assert reply.status_code == 200
+    assert reply.json() == {"days": [{"date": "2026-11-20", "count": 2, "mood": 3.5}]}
+    assert days_calls == [(user.id, "2026-11-01", "2026-11-30")]
+
+
+@pytest.mark.parametrize("query", [
+    "from=2026-11-30&to=2026-11-01", "from=2020-01-01&to=2026-11-01", "from=2026-11-01", "from=x&to=y",
+])
+def test_a_bad_stretch_of_days_is_refused(logged_in, days_calls, query):
+    assert logged_in.get("/api/journal/days?" + query).status_code in (400, 422)
+    assert days_calls == []

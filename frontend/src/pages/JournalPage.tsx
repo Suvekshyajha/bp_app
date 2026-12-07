@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { UnauthorizedError, deleteJournalEntry, getJournal, getJournalEntry, saveJournalEntry, summarizeJournal } from "../api";
-import type { JournalList, JournalSummary, JournalSummaryResult } from "../types";
+import { UnauthorizedError, deleteJournalEntry, getJournal, getJournalDays, getJournalEntry, saveJournalEntry, summarizeJournal } from "../api";
+import type { JournalDay, JournalList, JournalSummary, JournalSummaryResult } from "../types";
 import { PlusIcon, SearchIcon } from "../components/Icons";
+import { JournalMonth } from "../components/JournalMonth";
+import { MoodPicker } from "../components/MoodPicker";
 import { RichEditor } from "../components/RichEditor";
+import { TagInput } from "../components/TagInput";
 import { SummaryText } from "../components/SummaryText";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { plainText } from "../services/richText";
 import { countWords, dateRange, localDate, readableDate, type DateFilter } from "../services/journalText";
 import { clearJournalDraft, loadJournalDraft, saveJournalDraft, type SavedDraft } from "../services/journalDraft";
+import { MOODS, addDays, monthBounds, monthOf, moodFor, type Month } from "../services/journalStats";
 import { downloadText, fetchAllEntries, printHtml, toMarkdown, toPrintHtml } from "../services/journalExport";
 
 const RECENT = 5;
@@ -28,12 +32,17 @@ const FILTERS: { id: DateFilter; label: string }[] = [
   { id: "month", label: "This month" },
 ];
 
-// While the server answers a keyword search: the matching ones already on screen
-function narrowedHere(list: JournalList, query: string): JournalList {
-  const words = query.toLowerCase().split(/\s+/);
+// While the server answers: what is already on screen that fits the new search
+function narrowedHere(list: JournalList, query: string, mood: number, tag: string, day: string | null): JournalList {
+  const words = query ? query.toLowerCase().split(/\s+/) : [];
   const items = list.items.filter((item) => {
     const text = (item.title + " " + (item.content ?? item.preview)).toLowerCase();
-    return words.every((word) => text.includes(word));
+    return (
+      words.every((word) => text.includes(word)) &&
+      (!mood || item.mood === mood) &&
+      (!tag || (item.tags ?? []).includes(tag)) &&
+      (!day || item.entryDate === day)
+    );
   });
   return { ...list, items, matched: items.length };
 }
@@ -53,10 +62,12 @@ interface Draft {
   content: string;
   entryDate: string;
   stored: boolean; // the server has this entry
+  mood: number; // 1 to 5, 0 = none given
+  tags: string[];
 }
 
 const freshDraft = (): Draft => ({
-  id: crypto.randomUUID(), title: "", content: "", entryDate: localDate(new Date()), stored: false,
+  id: crypto.randomUUID(), title: "", content: "", entryDate: localDate(new Date()), stored: false, mood: 0, tags: [],
 });
 
 // The server explains itself in words; a bare status code is not for the user
@@ -93,19 +104,29 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   const [results, setResults] = useState<Record<string, JournalList>>({});
   const [failedKey, setFailedKey] = useState<string | null>(null);
   const [version, setVersion] = useState(0); // raised to load the list again
+  const [moodFilter, setMoodFilter] = useState(0);
+  const [tagFilter, setTagFilter] = useState("");
+  const [selectedDay, setSelectedDay] = useState<string | null>(null); // chosen on the calendar
+  const [shownMonth, setShownMonth] = useState<Month>(() => monthOf(localDate(new Date())));
+  const [monthResult, setMonthResult] = useState<{ key: string; days: JournalDay[]; failed: boolean } | null>(null);
+  const [streakDays, setStreakDays] = useState<ReadonlySet<string> | null>(null);
 
-  const keyFor = (words: string) => JSON.stringify([words, words ? mode : "", filter, showAll]);
+  const keyFor = (words: string) => JSON.stringify([words, words ? mode : "", filter, showAll, moodFilter, tagFilter, selectedDay]);
   const typed = query.trim();
   const wantedKey = keyFor(typed);
   const known = results[wantedKey];
   const listError = failedKey === wantedKey;
   const waiting = !known && !listError;
-  const fetched = known ?? (waiting && latest && typed && mode === "keyword" ? narrowedHere(latest, typed) : latest);
+  const narrowing = (typed && mode === "keyword") || moodFilter || tagFilter || selectedDay;
+  const fetched =
+    known ?? (waiting && latest && narrowing ? narrowedHere(latest, mode === "keyword" ? typed : "", moodFilter, tagFilter, selectedDay) : latest);
   const most = showAll ? ALL : RECENT;
   // An entry being saved is listed at once, where the view would include it
-  const range = dateRange(filter, new Date());
+  const range = selectedDay ? { from: selectedDay, to: selectedDay } : dateRange(filter, new Date());
   const fits =
     sending && !typed &&
+    (!moodFilter || sending.item.mood === moodFilter) &&
+    (!tagFilter || (sending.item.tags ?? []).includes(tagFilter)) &&
     (!range.from || sending.item.entryDate >= range.from) &&
     (!range.to || sending.item.entryDate <= range.to);
   const list = fetched && fits ? withEntry(fetched, sending.item, sending.isNew, most) : fetched;
@@ -133,12 +154,14 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
 
   useEffect(() => {
     let current = true; // a slower, older answer must not replace a newer one
-    const key = JSON.stringify([search, search ? mode : "", filter, showAll]);
+    const key = JSON.stringify([search, search ? mode : "", filter, showAll, moodFilter, tagFilter, selectedDay]);
 
     getJournal({
       query: search,
       ...(search ? { mode } : {}),
-      ...dateRange(filter, new Date()),
+      ...(selectedDay ? { from: selectedDay, to: selectedDay } : dateRange(filter, new Date())),
+      ...(moodFilter ? { mood: moodFilter } : {}),
+      ...(tagFilter ? { tag: tagFilter } : {}),
       limit: showAll ? ALL : RECENT,
     })
       .then((found) => {
@@ -154,7 +177,41 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     return () => {
       current = false;
     };
-  }, [search, mode, filter, showAll, version, signedOut]);
+  }, [search, mode, filter, showAll, moodFilter, tagFilter, selectedDay, version, signedOut]);
+
+  // The days of the month on the calendar (dates and moods only, never text)
+  const monthKey = shownMonth.year + "-" + shownMonth.month + "-" + version;
+
+  useEffect(() => {
+    let current = true;
+    const { from, to } = monthBounds(shownMonth);
+
+    getJournalDays(from, to)
+      .then((days) => current && setMonthResult({ key: monthKey, days, failed: false }))
+      .catch((failure: unknown) => {
+        if (current && !signedOut(failure)) setMonthResult({ key: monthKey, days: [], failed: true });
+      });
+
+    return () => {
+      current = false;
+    };
+  }, [shownMonth, monthKey, signedOut]);
+
+  // Every day with an entry in the past year, for the count of days in a row
+  useEffect(() => {
+    let current = true;
+    const today = localDate(new Date());
+
+    getJournalDays(addDays(today, -400), today)
+      .then((days) => current && setStreakDays(new Set(days.map((day) => day.date))))
+      .catch((failure: unknown) => {
+        signedOut(failure); // otherwise the count is simply not shown
+      });
+
+    return () => {
+      current = false;
+    };
+  }, [version, signedOut]);
 
   // After a change to the journal every earlier answer is out of date
   const reload = () => {
@@ -262,6 +319,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     setDraft({
       id: pending.id, title: pending.title, content: pending.content,
       entryDate: pending.entryDate, stored: pending.stored,
+      mood: pending.mood ?? 0, tags: pending.tags ?? [],
     });
     setDirty(true);
     setSaved(false);
@@ -326,7 +384,10 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     // preview means the text was not sent: opening that, then saving, would
     // wipe the entry, so it is fetched instead
     if (item.content || (item.content === "" && !item.preview)) {
-      show({ id: item.id, title: item.title, content: item.content ?? "", entryDate: item.entryDate, stored: true });
+      show({
+        id: item.id, title: item.title, content: item.content ?? "", entryDate: item.entryDate, stored: true,
+        mood: item.mood ?? 0, tags: item.tags ?? [],
+      });
       return;
     }
 
@@ -336,7 +397,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
 
     try {
       const entry = await getJournalEntry(item.id);
-      if (turn === wanted.current) show({ ...entry, stored: true });
+      if (turn === wanted.current) show({ ...entry, stored: true, mood: entry.mood ?? 0, tags: entry.tags ?? [] });
     } catch (failure) {
       if (!signedOut(failure) && turn === wanted.current) {
         setOpening(false);
@@ -353,12 +414,14 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     setProblem(null);
     const item = {
       id: sent.id, title: sent.title.trim(), entryDate: sent.entryDate,
-      preview: plainText(sent.content), content: sent.content,
+      preview: plainText(sent.content), content: sent.content, mood: sent.mood || null, tags: sent.tags,
     };
     setSending({ item, isNew: !sent.stored });
 
     try {
-      await saveJournalEntry(sent.id, { title: sent.title, content: sent.content, entryDate: sent.entryDate });
+      await saveJournalEntry(sent.id, {
+        title: sent.title, content: sent.content, entryDate: sent.entryDate, mood: sent.mood, tags: sent.tags,
+      });
       // Ready for the next entry; the saved one is in the list
       setDraft(freshDraft());
       setDirty(false);
@@ -392,7 +455,9 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     }
   };
 
-  const narrowed = Boolean(typed) || filter !== "all";
+  const narrowed = Boolean(typed) || filter !== "all" || Boolean(moodFilter || tagFilter || selectedDay);
+  const tagsSeen = [...new Set([...(list?.items ?? []).flatMap((item) => item.tags ?? []), ...(tagFilter ? [tagFilter] : [])])];
+  const month = monthResult && monthResult.key === monthKey ? monthResult : null;
 
   return (
     <WorkspaceShell current="journal" title="Journal" displayName={displayName} onLogout={onLogout} canLeave={mayDiscard}>
@@ -455,6 +520,16 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                 onChange={(content) => change({ content })}
                 footer={<span>{tooLong ? "Too long to save: please shorten it" : words === 1 ? "1 word" : words + " words"}</span>}
               />
+              <div className="journal-meta">
+                <div className="journal-meta-row">
+                  <span>Mood</span>
+                  <MoodPicker value={draft.mood} disabled={saving || opening} onChange={(mood) => change({ mood })} />
+                </div>
+                <div className="journal-meta-row">
+                  <span>Tags</span>
+                  <TagInput value={draft.tags} disabled={saving || opening} onChange={(tags) => change({ tags })} />
+                </div>
+              </div>
               {problem && <p className="doc-error" role="alert"><span>{problem}</span></p>}
               <div className="journal-foot">
                 <span role="status">
@@ -512,11 +587,43 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
               <div className="journal-filters" role="group" aria-label="Filter by date">
                 <span aria-hidden="true">Date</span>
                 {FILTERS.map((item) => (
-                  <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>
+                  <button key={item.id} type="button" aria-pressed={filter === item.id && !selectedDay} onClick={() => { setFilter(item.id); setSelectedDay(null); }}>
                     {item.label}
                   </button>
                 ))}
               </div>
+
+              <div className="journal-filters" role="group" aria-label="Filter by mood">
+                <span aria-hidden="true">Mood</span>
+                {MOODS.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    aria-label={item.label}
+                    title={item.label}
+                    aria-pressed={moodFilter === item.value}
+                    onClick={() => setMoodFilter(moodFilter === item.value ? 0 : item.value)}
+                  >
+                    {item.emoji}
+                  </button>
+                ))}
+              </div>
+              {tagsSeen.length > 0 && (
+                <div className="journal-filters" role="group" aria-label="Filter by tag">
+                  <span aria-hidden="true">Tag</span>
+                  {tagsSeen.map((tag) => (
+                    <button key={tag} type="button" aria-pressed={tagFilter === tag} onClick={() => setTagFilter(tagFilter === tag ? "" : tag)}>
+                      #{tag}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {selectedDay && (
+                <p className="journal-active">
+                  <span>Showing {readableDate(selectedDay)}</span>
+                  <button type="button" className="doc-link" onClick={() => setSelectedDay(null)}>Show all</button>
+                </p>
+              )}
 
               <div className="journal-filters" role="group" aria-label="Summarize">
                 <span aria-hidden="true">AI summary</span>
@@ -591,9 +698,13 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                   {list.items.map((item) => (
                     <li key={item.id}>
                       <button type="button" aria-current={item.id === draft.id ? "true" : undefined} onClick={() => void openEntry(item)}>
-                        <strong>{item.title || "Untitled"}</strong>
+                        <strong>
+                          {item.title || "Untitled"}
+                          {moodFor(item.mood) && <span className="journal-item-mood" aria-label={"Mood " + moodFor(item.mood)?.label}>{moodFor(item.mood)?.emoji}</span>}
+                        </strong>
                         <time dateTime={item.entryDate}>{readableDate(item.entryDate)}</time>
                         <span>{sending?.item.id === item.id ? "Saving…" : item.preview}</span>
+                        {!!item.tags?.length && <span className="journal-item-tags">{item.tags.map((tag) => "#" + tag).join(" ")}</span>}
                       </button>
                     </li>
                   ))}
@@ -614,6 +725,23 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
               {exportProblem && <p className="doc-error" role="alert"><span>{exportProblem}</span></p>}
             </section>
           </div>
+
+          <JournalMonth
+            shown={shownMonth}
+            onShown={setShownMonth}
+            today={localDate(new Date())}
+            days={month?.days ?? []}
+            status={!month ? "loading" : month.failed ? "error" : "ready"}
+            streakDays={streakDays}
+            selectedDay={selectedDay}
+            onSelectDay={(day) => {
+              setSelectedDay(day);
+              if (day) {
+                setFilter("all");
+                setShowAll(false);
+              }
+            }}
+          />
         </div>
       </main>
     </WorkspaceShell>

@@ -50,6 +50,8 @@ NEW_COLUMNS = [
     ("journal_entries", "conversation_id", "VARCHAR"),
     ("journal_entries", "user_edited", "BOOLEAN"),
     ("journal_entries", "vector", "TEXT"),
+    ("journal_entries", "mood", "TEXT"),
+    ("journal_entries", "tags", "TEXT"),
 ]
 
 

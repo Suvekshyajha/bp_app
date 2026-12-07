@@ -35,6 +35,8 @@ service HistoryService {
     rpc GetJournal (JournalEntryRequest) returns (JournalEntry);
     rpc SaveJournal (JournalEntry) returns (JournalEntry);
     rpc DeleteJournal (JournalEntryRequest) returns (DeleteJournalResponse);
+    // Which days have entries, with the mood of each day (the calendar and the mood chart)
+    rpc JournalDays (JournalDaysRequest) returns (JournalDaysResponse);
     // A short summary of some entries, written by the model from those entries only
     rpc SummarizeJournal (SummarizeJournalRequest) returns (SummarizeJournalResponse);
 }
@@ -329,6 +331,8 @@ message JournalEntry {
     string content = 4;      // empty in lists
     string entry_date = 5;   // YYYY-MM-DD
     string preview = 6;      // set in lists only
+    int32 mood = 7;          // 1 to 5, 0 = none
+    repeated string tags = 8;
 }
 
 message ListJournalRequest {
@@ -338,6 +342,8 @@ message ListJournalRequest {
     string date_to = 4;
     int32 limit = 5;
     bool topic = 6;          // true = find the query by meaning, not by its words
+    int32 mood = 7;          // only entries with this mood, 0 = any
+    string tag = 8;          // only entries with this tag, empty = any
 }
 
 message ListJournalResponse {
@@ -352,6 +358,22 @@ message JournalEntryRequest {
 }
 
 message DeleteJournalResponse {}
+
+message JournalDaysRequest {
+    string user_id = 1;
+    string date_from = 2;    // YYYY-MM-DD
+    string date_to = 3;
+}
+
+message JournalDay {
+    string entry_date = 1;   // YYYY-MM-DD
+    int32 count = 2;         // entries written that day
+    float mood = 3;          // the average of the day's moods, 0 = none given
+}
+
+message JournalDaysResponse {
+    repeated JournalDay days = 1;
+}
 
 message SummarizeJournalRequest {
     string user_id = 1;

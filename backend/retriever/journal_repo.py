@@ -5,6 +5,7 @@ date range and matches them here. The number of entries per user is capped,
 which keeps that cheap. Every query filters by user_id.
 """
 
+import json
 import re
 from datetime import date, datetime, timedelta, timezone
 
@@ -18,6 +19,8 @@ MAX_ENTRIES_PER_USER = 1000
 MAX_TITLE_CHARS = 200
 MAX_CONTENT_CHARS = 10_000
 PREVIEW_CHARS = 160
+MAX_TAGS = 5
+MAX_TAG_CHARS = 30
 # Lists this short carry each entry's full text, so opening one is instant
 FULL_TEXT_LIMIT = 20
 # An entry offered from a chat message is shorter than one written on the page
@@ -47,6 +50,56 @@ def _preview(content: str) -> str:
     return " ".join(_MARKERS.sub("", content).split())[:PREVIEW_CHARS]
 
 
+def _read_mood(value) -> int:
+    """The stored mood, 0 when there is none."""
+
+    try:
+        mood = int(value)
+    except (TypeError, ValueError):
+        return 0
+
+    return mood if 1 <= mood <= 5 else 0
+
+
+def _read_tags(value) -> list[str]:
+    try:
+        tags = json.loads(value) if value else []
+    except ValueError:
+        return []
+
+    return [t for t in tags if isinstance(t, str)] if isinstance(tags, list) else []
+
+
+def clean_tags(tags) -> list[str]:
+    """Lower case, one space between words, no leading #, no repeats."""
+
+    clean: list[str] = []
+
+    for tag in tags or []:
+        tag = " ".join(strip_hidden_characters(str(tag)).split()).lstrip("#").strip().lower()
+
+        if not tag:
+            continue
+        if len(tag) > MAX_TAG_CHARS:
+            raise InvalidEntry("A tag is too long.")
+        if tag not in clean:
+            clean.append(tag)
+
+    if len(clean) > MAX_TAGS:
+        raise InvalidEntry("Too many tags.")
+
+    return clean
+
+
+def _checked_mood(mood) -> int:
+    mood = int(mood or 0)
+
+    if not 0 <= mood <= 5:
+        raise InvalidEntry("The mood is not possible.")
+
+    return mood
+
+
 def _entry(row: JournalEntry) -> dict:
     return {
         "id": row.id,
@@ -54,6 +107,8 @@ def _entry(row: JournalEntry) -> dict:
         "content": row.content,
         "entry_date": row.entry_date,
         "updated_at": row.updated_at,
+        "mood": _read_mood(row.mood),
+        "tags": _read_tags(row.tags),
     }
 
 
@@ -74,11 +129,16 @@ def _checked(title: str, content: str, day: date) -> tuple[str, str]:
     return title, content
 
 
-def save_entry(user_id: str, entry_id: str, title: str, content: str, day: date) -> dict:
+def save_entry(
+    user_id: str, entry_id: str, title: str, content: str, day: date,
+    mood: int = 0, tags: list[str] | None = None,
+) -> dict:
     """Add the entry, or change it when this user already has this id. The
     browser chooses the id, so repeating a save never makes a second entry."""
 
     title, content = _checked(title, content, day)
+    mood = _checked_mood(mood)
+    tags = clean_tags(tags)
 
     with SessionLocal() as db:
         row = db.get(JournalEntry, entry_id)
@@ -103,6 +163,8 @@ def save_entry(user_id: str, entry_id: str, title: str, content: str, day: date)
         row.title = title
         row.content = content
         row.entry_date = day
+        row.mood = str(mood) if mood else None
+        row.tags = json.dumps(tags) if tags else None
         row.vector = None  # the text changed: embed it again
         row.updated_at = _now()
         saved = _entry(row)  # read before commit, or it is fetched again
@@ -190,7 +252,7 @@ def delete_entry(user_id: str, entry_id: str) -> bool:
 
 def _list_item(row: JournalEntry, limit: int) -> dict:
     item = {"id": row.id, "title": row.title, "entry_date": row.entry_date,
-            "preview": _preview(row.content)}
+            "preview": _preview(row.content), "mood": _read_mood(row.mood), "tags": _read_tags(row.tags)}
 
     if limit <= FULL_TEXT_LIMIT:
         item["content"] = row.content
@@ -272,7 +334,7 @@ def _count(query) -> int:
 
 def list_entries(
     user_id: str, query: str = "", date_from: date | None = None,
-    date_to: date | None = None, limit: int = 5,
+    date_to: date | None = None, limit: int = 5, mood: int = 0, tag: str = "",
 ) -> dict:
     """{"items": previews, newest date first, "total": all of the user's
     entries, "matched": how many fit the search and dates}"""
@@ -292,10 +354,16 @@ def list_entries(
             JournalEntry.entry_date.desc(), JournalEntry.created_at.desc(), JournalEntry.id
         )
 
-        # Without a text search only the rows shown are read and decrypted
-        if words:
+        tag = " ".join((tag or "").split()).lstrip("#").lower()
+
+        # Without a text, mood or tag search only the rows shown are read and decrypted
+        if words or mood or tag:
             rows = []
             for row in mine.all():
+                if mood and _read_mood(row.mood) != mood:
+                    continue
+                if tag and tag not in _read_tags(row.tags):
+                    continue
                 text = f"{row.title}\n{row.content}".casefold()
                 if all(word in text for word in words):
                     rows.append(row)
@@ -308,3 +376,36 @@ def list_entries(
         items = [_list_item(row, limit) for row in rows]
 
     return {"items": items, "total": total, "matched": matched}
+
+
+def day_summaries(user_id: str, date_from: date, date_to: date) -> list[dict]:
+    """For each day with entries: how many, and the average mood (0 = none
+    given). Only dates and moods are read, never the text."""
+
+    with SessionLocal() as db:
+        rows = (
+            db.query(JournalEntry.entry_date, JournalEntry.mood)
+            .filter(
+                JournalEntry.user_id == user_id,
+                JournalEntry.entry_date >= date_from,
+                JournalEntry.entry_date <= date_to,
+            )
+            .all()
+        )
+
+    days: dict[date, list[int]] = {}
+
+    for day, mood in rows:
+        days.setdefault(day, []).append(_read_mood(mood))
+
+    summaries = []
+
+    for day in sorted(days):
+        given = [m for m in days[day] if m]
+        summaries.append({
+            "entry_date": day,
+            "count": len(days[day]),
+            "mood": round(sum(given) / len(given), 2) if given else 0.0,
+        })
+
+    return summaries

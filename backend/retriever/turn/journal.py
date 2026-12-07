@@ -98,7 +98,14 @@ def _block(entries: list[dict]) -> tuple[str, list[dict]]:
 
     for entry in entries:
         text = " ".join(clean_for_prompt(f"{entry['title']}. {entry['content']}").split())[:MAX_ENTRY_CHARS]
-        line = f"[J{len(used) + 1}] {_day(entry['entry_date'])} {entry['entry_date'].year}: {text}"
+        extra = ""
+
+        if entry.get("mood"):
+            extra += f" (mood {entry['mood']}/5)"
+        if entry.get("tags"):
+            extra += " (tags: " + ", ".join(clean_for_prompt(t) for t in entry["tags"]) + ")"
+
+        line = f"[J{len(used) + 1}] {_day(entry['entry_date'])} {entry['entry_date'].year}{extra}: {text}"
 
         if used and size + len(line) > MAX_BLOCK_CHARS:
             break

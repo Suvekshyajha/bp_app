@@ -4,11 +4,12 @@ the session's."""
 
 import uuid
 from datetime import date
-from typing import Literal
+from datetime import timedelta
+from typing import Annotated, Literal
 
 import grpc
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 import chat_client
 from auth import get_current_user
@@ -23,6 +24,11 @@ class Entry(BaseModel):
     title: str = Field("", max_length=200)
     content: str = Field("", max_length=10_000)
     entry_date: date
+    mood: int | None = Field(None, ge=1, le=5)  # how the user felt; none given = None
+    tags: list[Annotated[str, StringConstraints(max_length=30)]] = Field(default_factory=list, max_length=5)
+
+# The longest stretch the calendar and the mood chart may ask for
+MAX_DAYS_SPAN = 800
 
 
 class SummaryRequest(BaseModel):
@@ -67,6 +73,8 @@ async def list_entries(
     date_to: date | None = Query(None, alias="to"),
     limit: int = Query(5, ge=1, le=1000),
     mode: Literal["keyword", "topic"] = Query("keyword"),
+    mood: int | None = Query(None, ge=1, le=5),
+    tag: str = Query("", max_length=30),
     user: User = Depends(journal_user),
 ):
     """`mode=topic` finds entries by meaning; that asks the embedding service,
@@ -87,6 +95,8 @@ async def list_entries(
             date_to.isoformat() if date_to else "",
             limit,
             **({"topic": True} if topic else {}),
+            **({"mood": mood} if mood else {}),
+            **({"tag": tag.strip()} if tag.strip() else {}),
         )
     except ChatServiceError as error:
         raise _error(error) from None
@@ -119,6 +129,24 @@ async def summarize(request: SummaryRequest, user: User = Depends(journal_user))
         raise _error(error) from None
 
 
+@router.get("/days")
+async def days(
+    date_from: date = Query(alias="from"),
+    date_to: date = Query(alias="to"),
+    user: User = Depends(journal_user),
+):
+    """The days that have entries, with how many and the day's average mood:
+    for the calendar, the streak and the mood chart. No text is read."""
+
+    if date_to < date_from or date_to - date_from > timedelta(days=MAX_DAYS_SPAN):
+        raise HTTPException(status_code=400, detail="Choose a shorter stretch of days.")
+
+    try:
+        return {"days": await chat_client.journal_days(user.id, date_from.isoformat(), date_to.isoformat())}
+    except ChatServiceError as error:
+        raise _error(error) from None
+
+
 @router.get("/{entry_id}")
 async def get_entry(entry_id: str, user: User = Depends(journal_user)):
     entry_id = _checked_id(entry_id)
@@ -138,7 +166,9 @@ async def save_entry(entry_id: str, entry: Entry, user: User = Depends(journal_u
 
     try:
         return await chat_client.save_journal(
-            user.id, entry_id, entry.title, entry.content, entry.entry_date.isoformat()
+            user.id, entry_id, entry.title, entry.content, entry.entry_date.isoformat(),
+            **({"mood": entry.mood} if entry.mood else {}),
+            **({"tags": entry.tags} if entry.tags else {}),
         )
     except ChatServiceError as error:
         raise _error(error) from None

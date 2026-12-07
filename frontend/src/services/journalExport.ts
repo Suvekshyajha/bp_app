@@ -6,6 +6,7 @@
 import { UnauthorizedError, getJournal, getJournalEntry } from "../api";
 import type { JournalEntry } from "../types";
 import { readableDate } from "./journalText";
+import { moodFor } from "./journalStats";
 
 const ALL = 1000; // the most entries a user can keep
 const SIMULTANEOUS = 4;
@@ -55,13 +56,33 @@ function oldestFirst(entries: JournalEntry[]): JournalEntry[] {
   return [...entries].sort((a, b) => a.entryDate.localeCompare(b.entryDate));
 }
 
+// "Mood: 🙂 Good · Tags: #work #home", or nothing when the entry has neither
+function feelings(entry: JournalEntry): string {
+  const mood = moodFor(entry.mood);
+  const parts = [
+    ...(mood ? [`Mood: ${mood.emoji} ${mood.label}`] : []),
+    ...(entry.tags?.length ? ["Tags: " + entry.tags.map((tag) => "#" + tag).join(" ")] : []),
+  ];
+  return parts.join(" · ");
+}
+
 export function toMarkdown(entries: JournalEntry[], exportedOn: string): string {
   const count = entries.length === 1 ? "1 entry" : entries.length + " entries";
   const parts = [`# Journal\n\nExported ${exportedOn} · ${count}`];
 
   for (const entry of oldestFirst(entries)) {
     const title = entry.title.trim() || "Untitled";
-    parts.push(`## ${title}\n\n*${readableDate(entry.entryDate)}* (${entry.entryDate})\n\n${entry.content.trim()}`);
+    const extra = feelings(entry);
+    parts.push(
+      `## ${title}
+
+*${readableDate(entry.entryDate)}* (${entry.entryDate})` +
+        (extra ? `
+
+${extra}` : "") + `
+
+${entry.content.trim()}`,
+    );
   }
 
   return parts.join("\n\n---\n\n") + "\n";
@@ -78,6 +99,7 @@ export function toPrintHtml(entries: JournalEntry[], exportedOn: string): string
       (entry) =>
         `<article><h2>${escapeHtml(entry.title.trim() || "Untitled")}</h2>` +
         `<time>${escapeHtml(readableDate(entry.entryDate))}</time>` +
+        (feelings(entry) ? `<small>${escapeHtml(feelings(entry))}</small>` : "") +
         `<p>${escapeHtml(entry.content.trim())}</p></article>`,
     )
     .join("");
@@ -86,7 +108,7 @@ export function toPrintHtml(entries: JournalEntry[], exportedOn: string): string
     `<!doctype html><html><head><meta charset="utf-8"><title>Journal</title><style>` +
     `body{font:14px/1.6 Georgia,serif;margin:32px;color:#111}h1{font-size:24px}` +
     `article{break-inside:avoid;margin:0 0 28px;padding-top:18px;border-top:1px solid #ccc}` +
-    `h2{font-size:17px;margin:0}time{color:#666;font-size:12px}p{white-space:pre-wrap;margin:8px 0 0}` +
+    `h2{font-size:17px;margin:0}time,small{color:#666;font-size:12px}small{display:block}p{white-space:pre-wrap;margin:8px 0 0}` +
     `</style></head><body><h1>Journal</h1><small>Exported ${escapeHtml(exportedOn)}</small>${body}</body></html>`
   );
 }

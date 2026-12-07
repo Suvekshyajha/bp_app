@@ -120,7 +120,7 @@ describe("JournalPage", () => {
     fireEvent.click(saveButton());
 
     await screen.findByText("Saved");
-    expect(vi.mocked(api.saveJournalEntry).mock.calls[0]).toEqual(["e1", { title: "Proposal", content: "Finished it well.", entryDate: "2026-11-20" }]);
+    expect(vi.mocked(api.saveJournalEntry).mock.calls[0]).toEqual(["e1", { title: "Proposal", content: "Finished it well.", entryDate: "2026-11-20", mood: 0, tags: [] }]);
   });
 
   it("asks before throwing away unsaved writing", () => {

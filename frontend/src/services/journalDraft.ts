@@ -15,6 +15,8 @@ export interface SavedDraft {
   content: string;
   entryDate: string;
   stored: boolean; // the server already has this entry (an edit, not a new one)
+  mood?: number; // 1 to 5, 0 or missing = none
+  tags?: string[];
   savedAt: number; // milliseconds since 1970
 }
 
@@ -31,7 +33,9 @@ function isDraft(value: unknown): value is SavedDraft {
     typeof draft.content === "string" &&
     typeof draft.entryDate === "string" &&
     typeof draft.stored === "boolean" &&
-    typeof draft.savedAt === "number"
+    typeof draft.savedAt === "number" &&
+    (draft.mood === undefined || typeof draft.mood === "number") &&
+    (draft.tags === undefined || (Array.isArray(draft.tags) && draft.tags.every((t) => typeof t === "string")))
   );
 }
 

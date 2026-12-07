@@ -204,6 +204,8 @@ export interface JournalEntry {
   title: string;
   content: string;
   entryDate: string; // YYYY-MM-DD, the user's calendar day
+  mood?: number | null; // 1 to 5, how the user felt; none given = null
+  tags?: string[]; // the user's own labels
 }
 
 export interface JournalSummary {
@@ -212,6 +214,15 @@ export interface JournalSummary {
   entryDate: string;
   preview: string;
   content?: string; // short lists carry the full text
+  mood?: number | null;
+  tags?: string[];
+}
+
+// A day that has entries: how many, and the average of their moods
+export interface JournalDay {
+  date: string; // YYYY-MM-DD
+  count: number;
+  mood: number | null;
 }
 
 // A short summary of some entries, written from those entries only

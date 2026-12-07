@@ -1140,3 +1140,40 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .journal-summary-text { color: var(--text); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .journal-summary-text p { margin: 0 0 8px; }
 .journal-summary-used { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--border-soft); list-style: none; color: var(--text-muted); font-size: 12.5px; }
+
+/* Journal: mood, tags, the month card */
+.mood-1 { --mood: #e07a8a; } .mood-2 { --mood: #e8a27a; } .mood-3 { --mood: #d9c46a; } .mood-4 { --mood: #8cc08a; } .mood-5 { --mood: #4fae8a; }
+.journal-meta { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border-soft); }
+.journal-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.journal-meta-row > span { min-width: 44px; color: var(--text-muted); font-size: 12.5px; }
+.mood-picker { display: flex; gap: 6px; }
+.mood-btn { width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); font-size: 20px; line-height: 1; cursor: pointer; filter: grayscale(0.7); opacity: 0.8; transition: transform 0.15s var(--ease), filter 0.15s; }
+.mood-btn:hover:not(:disabled) { filter: none; opacity: 1; }
+.mood-btn.is-on { border-color: var(--mood); background: color-mix(in srgb, var(--mood), transparent 78%); filter: none; opacity: 1; transform: scale(1.08); }
+.tag-input { display: flex; min-width: 0; flex: 1; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tag-input input { min-width: 120px; flex: 1; min-height: 32px; padding: 0 6px; border: 0; background: transparent; color: var(--text); font-size: 13px; }
+.tag-input input:focus-visible { outline: 2px solid var(--accent); border-radius: 6px; }
+.tag-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: var(--radius-pill); background: var(--lavender); color: var(--primary); font-size: 12.5px; font-weight: 600; }
+.tag-chip button { display: grid; width: 20px; height: 20px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; font-size: 15px; line-height: 1; cursor: pointer; }
+.tag-chip button:hover { background: rgba(81, 70, 200, 0.14); }
+.journal-list .journal-item-tags { color: var(--primary); font-size: 11.5px; }
+.journal-list strong .journal-item-mood { margin-left: 6px; font-weight: 400; }
+.journal-active { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--lavender-soft); color: var(--text); font-size: 13px; font-weight: 600; }
+.journal-month-body { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.cal-nav { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.cal-nav .doc-link { min-width: 32px; min-height: 32px; font-size: 18px; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal-weekday { padding-bottom: 4px; color: var(--text-muted); font-size: 11.5px; text-align: center; }
+.cal-day { position: relative; display: grid; min-height: 40px; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--text-muted); font-size: 13px; cursor: default; }
+.cal-day.has-entry { border-color: var(--border-soft); background: var(--surface); color: var(--text); font-weight: 650; cursor: pointer; }
+.cal-day.has-entry:hover { background: var(--lavender); }
+.cal-day.is-today { border-color: var(--primary); }
+.cal-day.is-selected { background: var(--lavender); border-color: var(--primary); }
+.cal-dot { position: absolute; bottom: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--mood, var(--primary)); }
+.journal-month-side { display: flex; flex-direction: column; gap: 18px; }
+.rhythm { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 12px; background: var(--lavender-soft); font-size: 13.5px; }
+.rhythm span { color: var(--text-muted); font-size: 12.5px; }
+.mood-chart-wrap h3 { margin: 0 0 8px; font-size: 13.5px; }
+.mood-chart { width: 100%; height: 80px; }
+.mood-bar { fill: var(--mood, var(--primary)); }
+@media (max-width: 760px) { .journal-month-body { grid-template-columns: minmax(0, 1fr); } }

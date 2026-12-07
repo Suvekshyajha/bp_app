@@ -795,17 +795,31 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required")
 
         limit = max(1, min(request.limit or 5, journal_repo.MAX_ENTRIES_PER_USER))
+        mood = request.mood if 1 <= request.mood <= 5 else 0
+        tag = " ".join(strip_hidden_characters(request.tag or "").split())[: journal_repo.MAX_TAG_CHARS]
 
         if request.topic:
+            wide = journal_repo.MAX_ENTRIES_PER_USER if (mood or tag) else limit
+
             try:
                 found = await journal_search.search(
-                    request.user_id, request.query, date_from, date_to, limit
+                    request.user_id, request.query, date_from, date_to, wide
                 )
             except journal_search.SearchUnavailable:
                 await context.abort(grpc.StatusCode.UNAVAILABLE, "Topic search is unavailable.")
+
+            if mood or tag:
+                # A search by meaning, narrowed afterwards to the mood or tag
+                wanted = tag.lstrip("#").lower()
+                kept = [
+                    i for i in found["items"]
+                    if (not mood or i.get("mood") == mood) and (not wanted or wanted in i.get("tags", []))
+                ]
+                found = {"items": kept[:limit], "total": found["total"], "matched": len(kept)}
         else:
             found = await asyncio.to_thread(
-                journal_repo.list_entries, request.user_id, request.query, date_from, date_to, limit
+                journal_repo.list_entries, request.user_id, request.query, date_from, date_to, limit,
+                mood, tag,
             )
         return chat_pb2.ListJournalResponse(
             entries=[to_journal_entry(item) for item in found["items"]],
@@ -829,6 +843,7 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             item = await asyncio.to_thread(
                 journal_repo.save_entry, request.user_id, request.id, request.title,
                 request.content, date.fromisoformat(request.entry_date),
+                request.mood, list(request.tags),
             )
         except journal_repo.EntryNotFound:
             await context.abort(grpc.StatusCode.NOT_FOUND, "Entry not found.")
@@ -848,6 +863,22 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             await context.abort(grpc.StatusCode.NOT_FOUND, "Entry not found.")
 
         return chat_pb2.DeleteJournalResponse()
+
+    async def JournalDays(self, request, context):
+        if not request.user_id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required")
+
+        try:
+            first = date.fromisoformat(request.date_from)
+            last = date.fromisoformat(request.date_to)
+        except ValueError:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid date.")
+
+        days = await asyncio.to_thread(journal_repo.day_summaries, request.user_id, first, last)
+        return chat_pb2.JournalDaysResponse(days=[
+            chat_pb2.JournalDay(entry_date=d["entry_date"].isoformat(), count=d["count"], mood=d["mood"])
+            for d in days
+        ])
 
     async def SummarizeJournal(self, request, context):
         if not request.user_id:
@@ -978,6 +1009,8 @@ def to_journal_entry(item: dict):
         content=item.get("content", ""),
         preview=item.get("preview", ""),
         entry_date=item["entry_date"].isoformat(),
+        mood=item.get("mood", 0),
+        tags=item.get("tags", []),
     )
 
 
