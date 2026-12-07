@@ -3,6 +3,7 @@ import type {
   DocumentInfo,
   ExpenseRecord,
   ExpenseTotal,
+  TrackerList,
   Fact,
   FactProposal,
   Memory,
@@ -468,23 +469,27 @@ export async function deleteJournalEntry(id: string): Promise<void> {
 
 // ---------- Expense Tracker ----------
 
-interface ServerRecord { id: string; amount: string; unit: string; category: string; entry_date: string }
+interface ServerRecord { id: string; amount: string; unit: string; category: string; entry_date: string; list_id?: string }
 
 const toRecord = (r: ServerRecord): ExpenseRecord => ({
   id: r.id, amount: r.amount, unit: r.unit, category: r.category, entryDate: r.entry_date,
+  ...(r.list_id ? { listId: r.list_id } : {}),
 });
 
-function recordParams(options: { from?: string; to?: string; category?: string; limit?: number }): string {
+function recordParams(
+  options: { from?: string; to?: string; category?: string; limit?: number; listId?: string },
+): string {
   const params = new URLSearchParams();
   if (options.from) params.set("from", options.from);
   if (options.to) params.set("to", options.to);
   if (options.category) params.set("category", options.category);
   if (options.limit) params.set("limit", String(options.limit));
+  if (options.listId) params.set("list_id", options.listId);
   return params.toString();
 }
 
 export async function getRecords(
-  options: { from?: string; to?: string; category?: string; limit?: number },
+  options: { from?: string; to?: string; category?: string; limit?: number; listId?: string },
 ): Promise<{ items: ExpenseRecord[]; total: number; matched: number }> {
   const body = await getJson<{ items: ServerRecord[]; total: number; matched: number }>(
     "/api/records?" + recordParams(options),
@@ -496,6 +501,7 @@ export async function getRecords(
 export async function saveRecord(id: string, record: Omit<ExpenseRecord, "id">): Promise<ExpenseRecord> {
   const saved = await sendJson<ServerRecord>("PUT", "/api/records/" + encodeURIComponent(id), {
     amount: record.amount, unit: record.unit, category: record.category, entry_date: record.entryDate,
+    ...(record.listId ? { list_id: record.listId } : {}),
   });
   return toRecord(saved as ServerRecord);
 }
@@ -506,10 +512,35 @@ export async function deleteRecord(id: string): Promise<void> {
 
 // Totals per category and unit, added up by the server from the saved records
 export async function getRecordTotals(
-  options: { from: string; to: string; category?: string },
+  options: { from: string; to: string; category?: string; listId?: string },
 ): Promise<ExpenseTotal[]> {
   const body = await getJson<{ totals: ExpenseTotal[] }>("/api/records/totals?" + recordParams(options));
   return body.totals;
+}
+
+// ---------- Tracker lists (Groceries, Workouts, ...) ----------
+
+interface ServerList { id: string; name: string; kind: "spending" | "workout"; is_default: boolean; count: number }
+
+const toList = (l: ServerList): TrackerList => ({
+  id: l.id, name: l.name, kind: l.kind, isDefault: l.is_default, count: l.count,
+});
+
+export async function getTrackerLists(): Promise<TrackerList[]> {
+  return (await getJson<{ lists: ServerList[] }>("/api/records/lists")).lists.map(toList);
+}
+
+export async function createTrackerList(name: string, kind: TrackerList["kind"]): Promise<TrackerList> {
+  return toList((await sendJson<ServerList>("POST", "/api/records/lists", { name, kind }))!);
+}
+
+export async function renameTrackerList(id: string, name: string): Promise<TrackerList> {
+  return toList((await sendJson<ServerList>("PATCH", "/api/records/lists/" + encodeURIComponent(id), { name }))!);
+}
+
+// Deletes the list and its records
+export async function deleteTrackerList(id: string): Promise<void> {
+  await sendJson("DELETE", "/api/records/lists/" + encodeURIComponent(id));
 }
 
 export async function getRecordUnits(): Promise<string[]> {

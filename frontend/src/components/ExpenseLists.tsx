@@ -1,0 +1,122 @@
+import { useState, type FormEvent } from "react";
+import type { TrackerList } from "../types";
+
+const MAX_NAME = 40;
+
+// The user's lists as tabs, a form to make a new one, and the open list's
+// title with rename and delete. The default list can be renamed, not deleted.
+// Creating and renaming report back an error message (or null), so a failure
+// keeps what was typed.
+export function ExpenseLists({
+  lists,
+  selected,
+  onSelect,
+  onCreate,
+  onRename,
+  onDelete,
+}: {
+  lists: TrackerList[];
+  selected: TrackerList;
+  onSelect: (id: string) => void;
+  onCreate: (name: string, kind: TrackerList["kind"]) => Promise<string | null>;
+  onRename: (name: string) => Promise<string | null>;
+  onDelete: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<TrackerList["kind"]>("spending");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [renameError, setRenameError] = useState("");
+
+  const create = async (event: FormEvent) => {
+    event.preventDefault();
+    const tidy = name.trim().replace(/\s+/g, " ");
+
+    if (!tidy || busy) return;
+
+    setBusy(true);
+    setError("");
+    const failed = await onCreate(tidy, kind);
+    setBusy(false);
+
+    if (failed) {
+      setError(failed);
+      return;
+    }
+
+    setName("");
+  };
+
+  const rename = async (event: FormEvent) => {
+    event.preventDefault();
+    const tidy = newName.trim().replace(/\s+/g, " ");
+
+    if (!tidy || busy) return;
+
+    setBusy(true);
+    setRenameError("");
+    const failed = await onRename(tidy);
+    setBusy(false);
+
+    if (failed) setRenameError(failed);
+    else setRenaming(false);
+  };
+
+  return (
+    <section className="journal-card expense-lists" aria-label="Your lists">
+      <div className="expense-tabs" role="group" aria-label="Lists">
+        {lists.map((item) => (
+          <button key={item.id} type="button" aria-pressed={item.id === selected.id} onClick={() => onSelect(item.id)}>
+            {item.name} ({item.count})
+          </button>
+        ))}
+      </div>
+
+      <form className="expense-newlist" onSubmit={(event) => void create(event)}>
+        <div className="expense-field">
+          <label htmlFor="expense-newlist-name">New list name</label>
+          <input id="expense-newlist-name" type="text" maxLength={MAX_NAME} autoComplete="off" placeholder="Groceries, Workouts…"
+            value={name} disabled={busy} onChange={(event) => setName(event.target.value)} />
+        </div>
+        <div className="expense-field">
+          <label htmlFor="expense-newlist-kind">List type</label>
+          <select id="expense-newlist-kind" value={kind} disabled={busy}
+            onChange={(event) => setKind(event.target.value as TrackerList["kind"])}>
+            <option value="spending">Spending (money, with totals)</option>
+            <option value="workout">Workout (with streaks)</option>
+          </select>
+        </div>
+        <button type="submit" className="lib-upload" disabled={busy || name.trim() === ""}>Create list</button>
+        {error && <p className="memory-error" role="alert">{error}</p>}
+      </form>
+
+      <div className="expense-list-head">
+        {renaming ? (
+          <form className="expense-rename" onSubmit={(event) => void rename(event)}>
+            <div className="expense-field">
+              <label htmlFor="expense-rename-name">List name</label>
+              <input id="expense-rename-name" type="text" maxLength={MAX_NAME} autoComplete="off" autoFocus
+                value={newName} disabled={busy} onChange={(event) => setNewName(event.target.value)} />
+            </div>
+            <button type="submit" className="lib-upload" disabled={busy || newName.trim() === ""}>Save name</button>
+            <button type="button" className="expense-cancel" onClick={() => { setRenaming(false); setRenameError(""); }}>Cancel</button>
+            {renameError && <p className="memory-error" role="alert">{renameError}</p>}
+          </form>
+        ) : (
+          <>
+            <div>
+              <h2>{selected.name}</h2>
+              <span className="expense-kind">{selected.kind === "workout" ? "Workout list" : "Spending list"}</span>
+            </div>
+            <div className="expense-list-actions">
+              <button type="button" onClick={() => { setNewName(selected.name); setRenaming(true); }}>Rename list</button>
+              {!selected.isDefault && <button type="button" onClick={onDelete}>Delete list</button>}
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

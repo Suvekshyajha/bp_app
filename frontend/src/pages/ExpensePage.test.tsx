@@ -12,7 +12,15 @@ vi.mock("../api", async (original) => ({
   deleteRecord: vi.fn(),
   getRecordTotals: vi.fn(),
   getRecordUnits: vi.fn(),
+  getTrackerLists: vi.fn(),
+  createTrackerList: vi.fn(),
+  renameTrackerList: vi.fn(),
+  deleteTrackerList: vi.fn(),
 }));
+
+const EXPENSES = { id: "d1", name: "Expenses", kind: "spending" as const, isDefault: true, count: 1 };
+const GROCERIES = { id: "g1", name: "Groceries", kind: "spending" as const, isDefault: false, count: 3 };
+const GYM = { id: "w1", name: "Gym", kind: "workout" as const, isDefault: false, count: 2 };
 
 const row = { id: "r1", amount: "450", unit: "", category: "lunch", entryDate: "2026-12-05" };
 const listOf = (...items: (typeof row)[]) => ({ items, total: items.length, matched: items.length });
@@ -37,6 +45,10 @@ async function ready() {
 }
 
 beforeEach(() => {
+  vi.mocked(api.getTrackerLists).mockResolvedValue([EXPENSES, GROCERIES, GYM]);
+  vi.mocked(api.createTrackerList).mockImplementation(async (name, kind) => ({ id: "n1", name, kind, isDefault: false, count: 0 }));
+  vi.mocked(api.renameTrackerList).mockImplementation(async (id, name) => ({ ...GROCERIES, id, name }));
+  vi.mocked(api.deleteTrackerList).mockResolvedValue(undefined);
   vi.mocked(api.getRecords).mockResolvedValue(listOf(row));
   vi.mocked(api.getRecordTotals).mockResolvedValue([{ category: "lunch", unit: "", total: "450", count: 1 }]);
   vi.mocked(api.getRecordUnits).mockResolvedValue(["km", "inr"]);
@@ -87,7 +99,7 @@ describe("ExpensePage", () => {
     const [id, record] = vi.mocked(api.saveRecord).mock.calls[0];
 
     expect(id).toMatch(UUID);
-    expect(record).toEqual({ amount: "1200", unit: "pages", category: "reading", entryDate: localDate(new Date()) });
+    expect(record).toEqual({ amount: "1200", unit: "pages", category: "reading", entryDate: localDate(new Date()), listId: "d1" });
   });
 
   it("save is disabled without a valid amount and a category", async () => {
@@ -124,11 +136,14 @@ describe("ExpensePage", () => {
   });
 
   it("totals shown are the server's numbers", async () => {
-    vi.mocked(api.getRecords).mockResolvedValue(listOf(row, { ...row, id: "r2", amount: "200" }));
+    // the month breakdown (limit 1000) adds its own records; the Totals card never does
+    vi.mocked(api.getRecords).mockImplementation(async (options) =>
+      options.limit === 1000 ? listOf() : listOf(row, { ...row, id: "r2", amount: "200" }),
+    );
     vi.mocked(api.getRecordTotals).mockResolvedValue([{ category: "food", unit: "inr", total: "1250.50", count: 3 }]);
     open();
 
-    expect(await screen.findByText(/1,250\.5/)).toBeTruthy();
+    expect((await screen.findAllByText(/1,250\.5/)).length).toBeGreaterThan(0); // in Total and in the category line
     expect(screen.queryByText(/650/)).toBeNull(); // 450 + 200 is not worked out in the browser
   });
 
@@ -144,7 +159,7 @@ describe("ExpensePage", () => {
 
     await waitFor(() => expect(api.getRecordTotals).toHaveBeenCalled());
     expect(vi.mocked(api.getRecordTotals).mock.calls.at(-1)![0]).toMatchObject({ from, to });
-    expect(vi.mocked(api.getRecords).mock.calls.at(-1)![0]).toMatchObject({ from, to });
+    expect(vi.mocked(api.getRecords).mock.calls.filter(([options]) => options.limit === 200).at(-1)![0]).toMatchObject({ from, to });
   });
 
   it("editing fills the form and saves the same id", async () => {
@@ -162,7 +177,7 @@ describe("ExpensePage", () => {
 
     await waitFor(() => expect(api.saveRecord).toHaveBeenCalled());
     expect(api.saveRecord).toHaveBeenCalledWith("r1", {
-      amount: "500", unit: "", category: "lunch", entryDate: "2026-12-05",
+      amount: "500", unit: "", category: "lunch", entryDate: "2026-12-05", listId: "d1",
     });
   });
 
@@ -200,5 +215,163 @@ describe("ExpensePage", () => {
     const onLogout = open();
 
     await waitFor(() => expect(onLogout).toHaveBeenCalled());
+  });
+
+  // ---------- Lists ----------
+
+  it("shows every list as a tab with its record count and starts on the default one", async () => {
+    open();
+    await ready();
+
+    const tabs = screen.getAllByRole("button", { name: /\(\d+\)$/ });
+
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["Expenses (1)", "Groceries (3)", "Gym (2)"]);
+    expect(tabs[0].getAttribute("aria-pressed")).toBe("true");
+    expect(vi.mocked(api.getRecords).mock.calls[0][0]).toMatchObject({ listId: "d1" });
+    expect(screen.getByRole("heading", { level: 2, name: "Expenses" })).toBeTruthy();
+  });
+
+  it("choosing a list loads its records and totals and shows its title", async () => {
+    open();
+    await ready();
+    vi.mocked(api.getRecords).mockClear();
+    vi.mocked(api.getRecordTotals).mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: "Groceries (3)" }));
+
+    await waitFor(() => expect(api.getRecordTotals).toHaveBeenCalled());
+    expect(vi.mocked(api.getRecordTotals).mock.calls.at(-1)![0]).toMatchObject({ listId: "g1" });
+    expect(vi.mocked(api.getRecords).mock.calls.at(-1)![0]).toMatchObject({ listId: "g1" });
+    expect(screen.getByRole("heading", { level: 2, name: "Groceries" })).toBeTruthy();
+  });
+
+  it("a new record is saved into the chosen list", async () => {
+    open();
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Groceries (3)" }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Groceries" })).toBeTruthy());
+
+    type("Amount", "60");
+    type("Category", "milk");
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(api.saveRecord).toHaveBeenCalled());
+    expect(vi.mocked(api.saveRecord).mock.calls[0][1]).toMatchObject({ category: "milk", listId: "g1" });
+  });
+
+  it("creating a list sends its name and kind and opens it", async () => {
+    open();
+    await ready();
+
+    fireEvent.change(screen.getByLabelText("New list name"), { target: { value: "  Books " } });
+    fireEvent.change(screen.getByLabelText("List type"), { target: { value: "workout" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create list" }));
+
+    await waitFor(() => expect(api.createTrackerList).toHaveBeenCalledWith("Books", "workout"));
+    expect(await screen.findByRole("heading", { level: 2, name: "Books" })).toBeTruthy();
+    expect((screen.getByLabelText("New list name") as HTMLInputElement).value).toBe("");
+  });
+
+  it("create needs a name and shows the server's reason when it fails", async () => {
+    vi.mocked(api.createTrackerList).mockRejectedValue(new Error("You already have a list with that name."));
+    open();
+    await ready();
+
+    expect((screen.getByRole("button", { name: "Create list" }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText("New list name"), { target: { value: "Groceries" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create list" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("You already have a list with that name.");
+    expect((screen.getByLabelText("New list name") as HTMLInputElement).value).toBe("Groceries");
+  });
+
+  it("renames the open list", async () => {
+    open();
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Groceries (3)" }));
+    await screen.findByRole("heading", { level: 2, name: "Groceries" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename list" }));
+    fireEvent.change(screen.getByLabelText("List name"), { target: { value: "Food shop" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+
+    await waitFor(() => expect(api.renameTrackerList).toHaveBeenCalledWith("g1", "Food shop"));
+    expect(await screen.findByRole("heading", { level: 2, name: "Food shop" })).toBeTruthy();
+  });
+
+  it("deleting a list asks first, says its records go too, and goes back to the default list", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    open();
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Groceries (3)" }));
+    await screen.findByRole("heading", { level: 2, name: "Groceries" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete list" }));
+    expect(api.deleteTrackerList).not.toHaveBeenCalled();
+    expect(confirm.mock.calls[0][0]).toMatch(/Groceries/);
+    expect(confirm.mock.calls[0][0]).toMatch(/records/);
+
+    confirm.mockReturnValue(true);
+    vi.mocked(api.getTrackerLists).mockResolvedValue([EXPENSES, GYM]);
+    fireEvent.click(screen.getByRole("button", { name: "Delete list" }));
+
+    await waitFor(() => expect(api.deleteTrackerList).toHaveBeenCalledWith("g1"));
+    expect(await screen.findByRole("heading", { level: 2, name: "Expenses" })).toBeTruthy();
+  });
+
+  it("the default list cannot be deleted", async () => {
+    open();
+    await ready();
+
+    expect(screen.queryByRole("button", { name: "Delete list" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Rename list" })).toBeTruthy();
+  });
+
+  it("the headline total adds the server's totals per unit", async () => {
+    vi.mocked(api.getRecordTotals).mockResolvedValue([
+      { category: "lunch", unit: "inr", total: "450", count: 1 },
+      { category: "coffee", unit: "inr", total: "50.5", count: 2 },
+      { category: "ran", unit: "km", total: "5", count: 1 },
+    ]);
+    open();
+    await ready();
+
+    const headline = await screen.findByLabelText("Total of this list");
+
+    expect(headline.textContent).toContain("500.5 inr");
+    expect(headline.textContent).toContain("5 km");
+  });
+
+  it("a spending list shows a breakdown by month from its last twelve months", async () => {
+    vi.mocked(api.getRecords).mockImplementation(async (options) =>
+      options.limit === 1000
+        ? listOf(
+            { ...row, id: "a", amount: "450", entryDate: "2026-12-05", unit: "inr" },
+            { ...row, id: "b", amount: "300.5", entryDate: "2026-12-20", unit: "inr" },
+            { ...row, id: "c", amount: "60", entryDate: "2026-11-02", unit: "inr" },
+          )
+        : listOf(row),
+    );
+    open();
+    await ready();
+
+    const months = await screen.findByLabelText("By month");
+
+    expect(months.textContent).toContain("750.5 inr");
+    expect(months.textContent).toContain("60 inr");
+    const call = vi.mocked(api.getRecords).mock.calls.find(([options]) => options.limit === 1000)![0];
+    expect(call).toMatchObject({ listId: "d1" });
+    expect(call.from).toMatch(/^\d{4}-\d{2}-01$/);
+  });
+
+  it("a workout list has no month breakdown of money", async () => {
+    open();
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Gym (2)" }));
+    await screen.findByRole("heading", { level: 2, name: "Gym" });
+
+    expect(screen.queryByLabelText("By month")).toBeNull();
+    expect(screen.getByText("Workout list")).toBeTruthy();
   });
 });

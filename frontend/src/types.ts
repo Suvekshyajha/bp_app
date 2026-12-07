@@ -250,6 +250,16 @@ export interface ExpenseRecord {
   unit: string; // "" = no unit
   category: string;
   entryDate: string; // YYYY-MM-DD
+  listId?: string; // the list it belongs to (none = the default list when saving)
+}
+
+// A named list of records: "Groceries" (spending) or "Workouts" (workout)
+export interface TrackerList {
+  id: string;
+  name: string;
+  kind: "spending" | "workout";
+  isDefault: boolean;
+  count: number;
 }
 
 // One line of the totals the server added up

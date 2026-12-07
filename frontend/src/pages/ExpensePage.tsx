@@ -1,9 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { UnauthorizedError, deleteRecord, getRecordTotals, getRecordUnits, getRecords, saveRecord } from "../api";
-import type { ExpenseRecord, ExpenseTotal } from "../types";
+import {
+  UnauthorizedError,
+  createTrackerList,
+  deleteRecord,
+  deleteTrackerList,
+  getRecordTotals,
+  getRecordUnits,
+  getRecords,
+  getTrackerLists,
+  renameTrackerList,
+  saveRecord,
+} from "../api";
+import type { ExpenseRecord, ExpenseTotal, TrackerList } from "../types";
 import { ExpenseForm } from "../components/ExpenseForm";
+import { ExpenseLists } from "../components/ExpenseLists";
+import { ExpenseMonths } from "../components/ExpenseMonths";
 import { ExpenseTotals } from "../components/ExpenseTotals";
 import { WorkspaceShell } from "../components/WorkspaceShell";
+import { addAmounts, monthlyTotals, monthsBack, type MonthTotal } from "../services/expenseMonths";
 import { cleanCategory, formatAmount } from "../services/expenseText";
 import { dateRange, localDate, readableDate, type DateFilter } from "../services/journalText";
 
@@ -11,6 +25,7 @@ const SHOWN = 200; // the newest records listed; the totals always cover all of 
 const ALL_FROM = "1970-01-01";
 const ALL_TO = "9999-12-31";
 const CATEGORY_DELAY_MS = 250;
+const MONTH_RECORDS = 1000; // the most the server returns; the month breakdown counts these
 
 const FILTERS: { id: DateFilter; label: string }[] = [
   { id: "all", label: "All" },
@@ -26,6 +41,9 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   const [to, setTo] = useState("");
   const [categoryText, setCategoryText] = useState("");
   const [category, setCategory] = useState("");
+  const [lists, setLists] = useState<TrackerList[] | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [months, setMonths] = useState<{ rows: MonthTotal[]; capped: boolean } | null>(null);
   const [list, setList] = useState<Listed | null>(null);
   const [totals, setTotals] = useState<ExpenseTotal[] | null>(null);
   const [units, setUnits] = useState<string[]>([]);
@@ -57,25 +75,52 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   const rangeTo = range.to;
   const rangeLabel = custom ? "your dates" : filter === "all" ? "all time" : filter === "week" ? "this week" : "this month";
 
+  const selected = lists?.find((item) => item.id === selectedId) ?? null;
+  const kind = selected?.kind ?? null;
+
+  // The lists, and which one is open: the one that was open, or else the default
+  const loadLists = useCallback(() => {
+    getTrackerLists()
+      .then((found) => {
+        setLists(found);
+        setSelectedId((current) =>
+          current && found.some((item) => item.id === current) ? current : (found.find((item) => item.isDefault) ?? found[0])?.id ?? null);
+      })
+      .catch((failure: unknown) => {
+        if (!signedOut(failure)) setLoadError("Could not load your lists. Please try again.");
+      });
+  }, [signedOut]);
+
+  useEffect(() => {
+    loadLists();
+  }, [loadLists]);
+
   const load = useCallback(() => {
+    if (!selectedId) return;
+
     const turn = ++wanted.current;
 
     Promise.all([
-      getRecords({ from: rangeFrom, to: rangeTo, category: category || undefined, limit: SHOWN }),
-      getRecordTotals({ from: rangeFrom ?? ALL_FROM, to: rangeTo ?? ALL_TO, category: category || undefined }),
+      getRecords({ from: rangeFrom, to: rangeTo, category: category || undefined, limit: SHOWN, listId: selectedId }),
+      getRecordTotals({ from: rangeFrom ?? ALL_FROM, to: rangeTo ?? ALL_TO, category: category || undefined, listId: selectedId }),
+      // The month breakdown is for money lists, over the last twelve months whatever the date filter is
+      kind === "spending"
+        ? getRecords({ from: monthsBack(new Date(), 11), limit: MONTH_RECORDS, listId: selectedId })
+        : Promise.resolve(null),
     ])
-      .then(([records, sums]) => {
+      .then(([records, sums, recent]) => {
         if (turn !== wanted.current) return;
 
         setList(records);
         setTotals(sums);
+        setMonths(recent ? { rows: monthlyTotals(recent.items), capped: recent.matched > recent.items.length } : null);
         setLoadError("");
       })
       .catch((failure: unknown) => {
         if (signedOut(failure) || turn !== wanted.current) return;
         setLoadError("Could not load your records. Please try again.");
       });
-  }, [rangeFrom, rangeTo, category, signedOut]);
+  }, [rangeFrom, rangeTo, category, selectedId, kind, signedOut]);
 
   useEffect(() => {
     load();
@@ -105,12 +150,13 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     setNotice("");
 
     try {
-      await saveRecord(id, record);
+      await saveRecord(id, { ...record, listId: editing?.listId ?? selectedId ?? undefined });
       setEditing(null);
       setFormKey((key) => key + 1);
       setNotice(editing ? "Changes saved." : "Record saved.");
       load();
       loadUnits();
+      loadLists(); // the tab counts
     } catch (failure) {
       if (!signedOut(failure)) setError(failure instanceof Error ? failure.message : "Could not save the record.");
     } finally {
@@ -135,10 +181,80 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
 
       setNotice("Record deleted.");
       load();
+      loadLists();
     } catch (failure) {
       if (!signedOut(failure)) setError(failure instanceof Error ? failure.message : "Could not delete the record.");
     }
   };
+
+  const choose = (id: string) => {
+    if (id === selectedId) return;
+
+    setSelectedId(id);
+    setList(null);
+    setTotals(null);
+    setMonths(null);
+    setEditing(null);
+    setFormKey((key) => key + 1);
+    setError("");
+    setNotice("");
+  };
+
+  const createList = async (name: string, newKind: TrackerList["kind"]): Promise<string | null> => {
+    try {
+      const made = await createTrackerList(name, newKind);
+
+      setLists((current) => [...(current ?? []), made]);
+      choose(made.id);
+
+      return null;
+    } catch (failure) {
+      if (signedOut(failure)) return null;
+
+      return failure instanceof Error ? failure.message : "Could not create the list.";
+    }
+  };
+
+  const renameList = async (name: string): Promise<string | null> => {
+    if (!selected) return null;
+
+    try {
+      const renamed = await renameTrackerList(selected.id, name);
+
+      setLists((current) => (current ?? []).map((item) => (item.id === renamed.id ? { ...item, name: renamed.name } : item)));
+
+      return null;
+    } catch (failure) {
+      if (signedOut(failure)) return null;
+
+      return failure instanceof Error ? failure.message : "Could not rename the list.";
+    }
+  };
+
+  const removeList = async () => {
+    if (!selected || selected.isDefault) return;
+    if (!window.confirm(`Delete the list "${selected.name}" and all its records? This cannot be undone.`)) return;
+
+    setError("");
+    setNotice("");
+
+    try {
+      await deleteTrackerList(selected.id);
+
+      const rest = (lists ?? []).filter((item) => item.id !== selected.id);
+
+      setLists(rest);
+      choose((rest.find((item) => item.isDefault) ?? rest[0])?.id ?? "");
+      setNotice("List deleted.");
+    } catch (failure) {
+      if (!signedOut(failure)) setError(failure instanceof Error ? failure.message : "Could not delete the list.");
+    }
+  };
+
+  const headline = (totals ?? []).reduce<Map<string, string[]>>((sums, line) => {
+    sums.set(line.unit, [...(sums.get(line.unit) ?? []), line.total]);
+    return sums;
+  }, new Map());
 
   const edit = (record: ExpenseRecord) => {
     setEditing(record);
@@ -155,9 +271,35 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
             <div>
               <span className="journal-kicker">YOUR NUMBERS</span>
               <h1>Expense Tracker</h1>
-              <p>Log what you spend, do or read, and see the totals. You can also log in chat, for example "Spent 450 on lunch".</p>
+              <p>Keep a list for each thing you track, such as Expenses, Groceries or Workouts, and see its totals. You can also log in chat, for example "Add milk 60 to groceries".</p>
             </div>
           </header>
+
+          {lists !== null && selected !== null && (
+            <ExpenseLists
+              lists={lists}
+              selected={selected}
+              onSelect={choose}
+              onCreate={createList}
+              onRename={renameList}
+              onDelete={() => void removeList()}
+            />
+          )}
+
+          <section className="journal-card expense-headline" aria-label="Total of this list">
+            <div className="journal-card-head"><h2>Total</h2><span>{rangeLabel}</span></div>
+            {totals === null ? (
+              <p className="journal-empty">Loading…</p>
+            ) : headline.size === 0 ? (
+              <p className="journal-empty">Nothing recorded in this range.</p>
+            ) : (
+              <p className="expense-headline-numbers">
+                {[...headline.keys()].sort().map((unit) => (
+                  <strong key={unit}>{formatAmount(addAmounts(headline.get(unit)!)) + (unit ? " " + unit : "")}</strong>
+                ))}
+              </p>
+            )}
+          </section>
 
           <section className="journal-card" aria-label={editing ? "Change record" : "Add a record"}>
             <div className="journal-card-head"><h2>{editing ? "Change record" : "Add a record"}</h2></div>
@@ -200,6 +342,8 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
           </div>
 
           <ExpenseTotals totals={totals} label={rangeLabel} />
+
+          {kind === "spending" && <ExpenseMonths months={months?.rows ?? null} capped={months?.capped ?? false} />}
 
           <section className="journal-card" aria-label="Records">
             <div className="journal-card-head">
