@@ -13,10 +13,10 @@ _SCALES = {
     "k": 10**3, "thousand": 10**3, "lakh": 10**5, "lakhs": 10**5, "lac": 10**5, "lacs": 10**5,
     "million": 10**6, "cr": 10**7, "crore": 10**7, "crores": 10**7, "billion": 10**9,
 }
-# Digits glued to letters ("5km", "mp3") are not amounts, except "5k" and money ("150rs", "Rs.150")
+# Digits glued to letters ("mp3") are not amounts, except "5k", money ("150rs") and "5km", "40kg", "25min"
 _TOKEN = re.compile(
     r"(?:(?<![\w.])|(?<=\brs)|(?<=\brs\.)|(?<=\binr))"
-    r"(?P<digits>\d[\d,]*(?:\.\d+)?)(?:(?=(?:k|rs|inr|usd|rupees)(?!\w))|(?!\w))"
+    r"(?P<digits>\d[\d,]*(?:\.\d+)?)(?:(?=(?:k|rs|inr|usd|rupees|km|kms|kg|min|mins)(?!\w))|(?!\w))"
     r"|(?P<word>[a-z]+)"
 )
 # "5 m" may be metres and "5 b" anything: such a number is left out
