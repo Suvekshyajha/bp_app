@@ -75,19 +75,14 @@ describe("ExpensePage", () => {
     expect(field("Date").max).toBe(localDate(new Date()));
   });
 
-  it("the unit field is free text and suggests past units", async () => {
+  it("a unit that is not in the dropdown can still be typed", async () => {
     open();
     await ready();
 
-    const unit = field("Unit");
-    const options = [...document.querySelectorAll("datalist#expense-units option")].map((o) => o.getAttribute("value"));
+    type("Unit", "other");
+    type("Other unit", "pages");
 
-    expect(unit.type).toBe("text");
-    expect(unit.getAttribute("list")).toBe("expense-units");
-    expect(options).toEqual(["km", "inr"]);
-
-    type("Unit", "pages");
-    expect(unit.value).toBe("pages");
+    expect(field("Other unit").value).toBe("pages");
   });
 
   it("saving sends the typed unit and a browser-made uuid", async () => {
@@ -95,7 +90,8 @@ describe("ExpensePage", () => {
     await ready();
 
     type("Amount", "1,200");
-    type("Unit", "Pages");
+    type("Unit", "other");
+    type("Other unit", "Pages");
     type("Category", "Reading");
     fireEvent.click(saveButton());
 
@@ -714,5 +710,45 @@ describe("ExpensePage: finding your way back", () => {
     fireEvent.click(retry);
 
     expect(await screen.findByRole("button", { name: "Edit" })).toBeTruthy();
+  });
+});
+
+describe("ExpensePage: currency dropdown", () => {
+  const values = () => [...(screen.getByLabelText("Unit") as HTMLSelectElement).options].map((o) => o.value);
+
+  it("offers no unit, past units and the world's currencies on a spending list", async () => {
+    open();
+    await ready();
+
+    const unit = screen.getByLabelText("Unit") as HTMLSelectElement;
+
+    expect(unit.tagName).toBe("SELECT");
+    expect(unit.value).toBe("");
+    expect(unit.options[0].textContent).toBe("No unit");
+    expect(values()).toEqual(expect.arrayContaining(["km", "rs", "inr", "npr", "usd", "eur", "gbp", "jpy", "zar", "brl"]));
+    expect(values().length).toBeGreaterThan(100);
+    expect(new Set(values()).size).toBe(values().length);
+  });
+
+  it("saves the chosen currency", async () => {
+    open();
+    await ready();
+    type("Amount", "20");
+    type("Category", "tea");
+    type("Unit", "npr");
+
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(api.saveRecord).toHaveBeenCalled());
+    expect(vi.mocked(api.saveRecord).mock.calls[0][1].unit).toBe("npr");
+  });
+
+  it("keeps free text on a workout list", async () => {
+    open();
+    await ready();
+
+    fireEvent.click(screen.getByRole("button", { name: "Gym (2)" }));
+
+    expect(field("Unit").tagName).toBe("INPUT");
   });
 });

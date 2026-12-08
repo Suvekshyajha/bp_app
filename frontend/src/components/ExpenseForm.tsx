@@ -1,6 +1,11 @@
 import { useRef, useState, type FormEvent } from "react";
 import type { ExpenseRecord } from "../types";
+import { currencyOptions } from "../services/currencies";
 import { MAX_CATEGORY_CHARS, MAX_UNIT_CHARS, cleanCategory, cleanUnit, parseAmount } from "../services/expenseText";
+
+const CURRENCIES = currencyOptions();
+const CURRENCY_CODES = new Set(CURRENCIES.map((item) => item.value));
+const OTHER = "other"; // the dropdown choice that opens a box for any other unit
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const WEIGHT = /^\d{1,4}(\.\d{1,2})?$/;
@@ -45,6 +50,7 @@ export function ExpenseForm({
   const [amount, setAmount] = useState((priceOptional || workout) && editing?.amount === "0" ? "" : (editing?.amount ?? ""));
   const [unit, setUnit] = useState(editing?.unit ?? "");
   const [category, setCategory] = useState(editing?.category ?? "");
+  const [otherUnit, setOtherUnit] = useState(false);
   const [day, setDay] = useState(editing?.entryDate ?? today);
   const [sets, setSets] = useState(editing?.sets ? String(editing.sets) : "");
   const [reps, setReps] = useState(editing?.reps ? String(editing.reps) : "");
@@ -52,6 +58,9 @@ export function ExpenseForm({
   const [weightUnit, setWeightUnit] = useState(editing?.weightUnit ?? "");
   const [minutes, setMinutes] = useState(editing?.minutes ? String(editing.minutes) : "");
   const id = useRef(editing?.id ?? crypto.randomUUID());
+
+  // Units used before (or on the record being changed) that are not currencies
+  const ownUnits = [...new Set([...units, editing?.unit ?? ""])].filter((item) => item && !CURRENCY_CODES.has(item));
 
   const optionalAmount = priceOptional || workout;
   const checked = optionalAmount && amount.trim() === "" ? "0" : parseAmount(amount, optionalAmount);
@@ -97,12 +106,41 @@ export function ExpenseForm({
       </div>
       <div className="expense-field">
         <label htmlFor="expense-unit">Unit</label>
-        <input id="expense-unit" name="expense-unit" type="text" list="expense-units" autoComplete="off"
-          placeholder="no unit" maxLength={MAX_UNIT_CHARS} value={unit} disabled={saving}
-          onChange={(event) => setUnit(event.target.value)} />
-        <datalist id="expense-units">
-          {units.map((item) => <option key={item} value={item} />)}
-        </datalist>
+        {workout ? (
+          <>
+            <input id="expense-unit" name="expense-unit" type="text" list="expense-units" autoComplete="off"
+              placeholder="no unit" maxLength={MAX_UNIT_CHARS} value={unit} disabled={saving}
+              onChange={(event) => setUnit(event.target.value)} />
+            <datalist id="expense-units">
+              {units.map((item) => <option key={item} value={item} />)}
+            </datalist>
+          </>
+        ) : (
+          <>
+            <select id="expense-unit" name="expense-unit" value={otherUnit ? OTHER : unit} disabled={saving}
+              onChange={(event) => {
+                const chosen = event.target.value;
+                setOtherUnit(chosen === OTHER);
+                setUnit(chosen === OTHER ? "" : chosen);
+              }}>
+              <option value="">No unit</option>
+              {ownUnits.length > 0 && (
+                <optgroup label="Your units">
+                  {ownUnits.map((item) => <option key={item} value={item}>{item}</option>)}
+                </optgroup>
+              )}
+              <optgroup label="Currencies">
+                {CURRENCIES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+              </optgroup>
+              <option value={OTHER}>Other…</option>
+            </select>
+            {otherUnit && (
+              <input type="text" aria-label="Other unit" name="expense-other-unit" autoComplete="off" autoFocus
+                maxLength={MAX_UNIT_CHARS} value={unit} disabled={saving}
+                onChange={(event) => setUnit(event.target.value)} />
+            )}
+          </>
+        )}
       </div>
       <div className="expense-field">
         <label htmlFor="expense-category">Category</label>
