@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { InfoIcon } from "./Icons";
 
 // A chat this long no longer fits in the AI's memory: all messages, yours and
 // the assistant's (20 exchanges)
@@ -45,17 +46,19 @@ export function ContinueBanner({
 
   return (
     <div className="continue-banner">
-      <span>
-        This chat is getting long, so the assistant may forget its earliest
-        messages. Continue in a new chat to carry on with a summary.
+      <span className="continue-banner-mark" aria-hidden="true"><InfoIcon /></span>
+
+      <span className="continue-banner-text">
+        <strong>This chat is getting long</strong>
+        The assistant may forget its earliest messages. Continue in a new chat to carry on with a summary.
       </span>
 
       {continuedTo ? (
-        <button type="button" onClick={() => onOpen(continuedTo)}>
+        <button type="button" className="continue-banner-go" onClick={() => onOpen(continuedTo)}>
           Open the continued chat
         </button>
       ) : (
-        <button type="button" disabled={pending} onClick={start}>
+        <button type="button" className="continue-banner-go" disabled={pending} onClick={start}>
           Continue in a new chat
         </button>
       )}
