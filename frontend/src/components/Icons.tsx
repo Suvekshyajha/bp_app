@@ -32,6 +32,14 @@ export const ChatIcon = () => (
   <Icon><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.7A8.4 8.4 0 1 1 21 11.5z" /></Icon>
 );
 
+// A chat in the list: a bubble with two lines of talk
+export const ThreadIcon = () => (
+  <Icon>
+    <path d="M6 4h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-7l-5 3.5V17a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z" />
+    <path d="M8 9h8M8 12.5h5" />
+  </Icon>
+);
+
 export const TrashIcon = () => (
   <Icon><path d="M4 7h16M10 11v6M14 11v6M5.5 7l1 12a2 2 0 0 0 2 1.8h7a2 2 0 0 0 2-1.8l1-12M9 7V5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5v2" /></Icon>
 );

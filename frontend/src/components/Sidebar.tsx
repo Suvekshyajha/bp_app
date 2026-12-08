@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import type { Conversation } from "../types";
 import type { ListStatus } from "../hooks/useConversations";
-import { ChatIcon, FileIcon, InfoIcon, JournalIcon, LogoutIcon, PlusIcon, TrashIcon, WalletIcon } from "./Icons";
+import { FileIcon, InfoIcon, JournalIcon, LogoutIcon, PlusIcon, ThreadIcon, TrashIcon, WalletIcon } from "./Icons";
 
 export function Sidebar({
   conversations,
@@ -67,7 +67,7 @@ export function Sidebar({
               onClick={() => onSelect(conversation.id)}
               disabled={locked}
             >
-              <span className="conversation-icon" aria-hidden="true"><ChatIcon /></span>
+              <span className="conversation-icon" aria-hidden="true"><ThreadIcon /></span>
               <span className="conversation-title">{conversation.title}</span>
             </button>
             <button
