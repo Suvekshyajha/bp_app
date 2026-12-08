@@ -1,6 +1,6 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ChatIcon, FileIcon, JournalIcon, LogoutIcon, MenuIcon, PlusIcon, WalletIcon } from "./Icons";
+import { ChatIcon, FileIcon, JournalIcon, LogoIcon, LogoutIcon, MenuIcon, PlusIcon, WalletIcon } from "./Icons";
 import { ThemeToggle } from "./ThemeToggle";
 
 const LINKS = [
@@ -46,7 +46,7 @@ export function WorkspaceShell({
       />
       <div className={"sidebar-shell " + (open ? "is-open" : "")}>
         <aside className="sidebar" aria-label="Workspace">
-          <div className="sidebar-brand"><div className="brand-mark">I</div><span className="brand-name">Info<strong>Mate</strong></span></div>
+          <div className="sidebar-brand"><div className="brand-mark"><LogoIcon /></div><span className="brand-name">Info<strong>Mate</strong></span></div>
           <button
             type="button"
             className="new-chat-button"

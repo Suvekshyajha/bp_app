@@ -5,6 +5,7 @@ import { API_BASE_URL } from "../config";
 import {
   ArrowRightIcon,
   ChatIcon,
+  LogoIcon,
   EyeIcon,
   EyeOffIcon,
   FileIcon,
@@ -92,9 +93,7 @@ export function LoginPage({
       <ThemeToggle className="theme-toggle--corner" />
       <aside className="login-aside">
         <div className="login-brand">
-          <div className="brand-mark brand-mark--large" aria-hidden="true">
-            I
-          </div>
+          <div className="brand-mark brand-mark--large" aria-hidden="true"><LogoIcon /></div>
           <span className="brand-name">
             Info<strong>Mate</strong>
           </span>

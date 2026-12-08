@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import type { Conversation } from "../types";
 import type { ListStatus } from "../hooks/useConversations";
-import { FileIcon, InfoIcon, JournalIcon, LogoutIcon, PlusIcon, ThreadIcon, TrashIcon, WalletIcon } from "./Icons";
+import { FileIcon, InfoIcon, LogoIcon, JournalIcon, LogoutIcon, PlusIcon, ThreadIcon, TrashIcon, WalletIcon } from "./Icons";
 
 export function Sidebar({
   conversations,
@@ -38,7 +38,7 @@ export function Sidebar({
 }) {
   return (
     <aside className="sidebar" aria-label="Conversations">
-      <div className="sidebar-brand"><div className="brand-mark">I</div><span className="brand-name">Info<strong>Mate</strong></span></div>
+      <div className="sidebar-brand"><div className="brand-mark"><LogoIcon /></div><span className="brand-name">Info<strong>Mate</strong></span></div>
       <button type="button" className="new-chat-button" onClick={onNew} disabled={locked}>
         <PlusIcon /> New chat
       </button>

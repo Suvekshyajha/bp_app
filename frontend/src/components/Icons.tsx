@@ -32,12 +32,22 @@ export const ChatIcon = () => (
   <Icon><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.7A8.4 8.4 0 1 1 21 11.5z" /></Icon>
 );
 
-// A chat in the list: a bubble with two lines of talk
+// A chat in the list: two bubbles talking
 export const ThreadIcon = () => (
   <Icon>
-    <path d="M6 4h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-7l-5 3.5V17a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z" />
-    <path d="M8 9h8M8 12.5h5" />
+    <path d="M15 11a5.5 5.5 0 0 1-8 4.9L3.5 17l1.1-3A5.5 5.5 0 1 1 15 11z" />
+    <path d="M16.5 9.2a5 5 0 0 1 3 8l.9 2.6-3-1a5 5 0 0 1-6-.8" />
   </Icon>
+);
+
+// The InfoMate mark: three linked points, for things remembered and connected
+export const LogoIcon = () => (
+  <svg className="logo-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+    <path d="M12 6.5 6.5 17h11z" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" />
+    <circle cx="12" cy="6.5" r="2.8" />
+    <circle cx="6.5" cy="17" r="2.8" />
+    <circle cx="17.5" cy="17" r="2.8" />
+  </svg>
 );
 
 export const TrashIcon = () => (
