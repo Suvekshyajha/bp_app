@@ -10,6 +10,8 @@ import citations
 import doc_retrieval
 import repository
 import summary
+import tracker_lists
+import tracker_parse
 from llm import stream_response
 from turn import care, shared
 from turn.jobs import _jobs, _spawn
@@ -222,6 +224,24 @@ def _checked(answer: str, excerpts: list[dict]) -> str:
     return answer
 
 
+async def _workout_offer(state: TurnState) -> str:
+    """The fixed offer to log a workout, or "" when this message is not one."""
+
+    if state.get("document_ids") or not tracker_parse.is_workout_visit(state["query"]):
+        return ""
+
+    try:
+        names = await asyncio.to_thread(tracker_lists.workout_names, state["user_id"])
+    except Exception as error:  # the offer must never break the answer
+        logger.warning("Could not read the workout lists (%s)", type(error).__name__)
+        return ""
+
+    words = state["query"].casefold()
+    name = next((n for n in names if n.casefold() in words), names[0] if names else "")
+
+    return tracker_parse.workout_offer(name) if name else ""
+
+
 @_logged("generate")
 async def node_generate(state: TurnState) -> dict:
     """Stream the answer, save it, send Done.
@@ -300,6 +320,14 @@ async def node_generate(state: TurnState) -> dict:
 
             parts.append(text)
             sender.add(text)
+
+        # Added by the app after a complete answer, for a normal message only
+        offer = await _workout_offer(state) if care_level == "normal" else ""
+
+        if offer:
+            extra = f"\n\n{offer}" if parts else offer
+            parts.append(extra)
+            sender.add(extra)
 
     except Exception as error:
         # The model or the network failed: nothing half-written is saved

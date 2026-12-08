@@ -65,7 +65,7 @@ async def _followed(state: TurnState, message: str) -> dict | None:
 
     answer = " ".join(message.split())
 
-    if not answer or len(answer) > FOLLOW_UP_MAX_CHARS or tracker_parse.is_question(answer):
+    if not answer or len(answer) > tracker_parse.MAX_MESSAGE_CHARS or tracker_parse.is_question(answer):
         return None
 
     history = await asyncio.to_thread(repository.recent_messages, state["conversation_id"], 2 * MAX_CHAIN + 2)
@@ -86,6 +86,14 @@ async def _followed(state: TurnState, message: str) -> dict | None:
         return None
 
     ordered = chain[::-1]  # oldest first
+    offered = next((tracker_parse.offered_list(question) for kind, question, _ in ordered if kind == "offer"), "")
+
+    # A workout described after our offer can be longer than other answers
+    if len(answer) > FOLLOW_UP_MAX_CHARS and ordered[-1][0] != "offer":
+        return None
+
+    if ordered[-1][0] == "offer" and tracker_parse.declines(answer):
+        return None
 
     # A number in the answer to "what unit?" or "what for?" is a new message, not an answer
     if ordered[-1][0] in ("unit", "unit_all", "category") and tracker_parse.looks_like_log(answer):
@@ -109,7 +117,7 @@ async def _followed(state: TurnState, message: str) -> dict | None:
         if kind == "unit_all":
             default_unit = tracker_parse.clean_unit(reply)
 
-    return {"texts": texts, "unit_skipped": unit_skipped, "default_unit": default_unit}
+    return {"texts": texts, "unit_skipped": unit_skipped, "default_unit": default_unit, "offered": offered}
 
 
 def _names(text: str, categories: list[str]) -> bool:
@@ -167,7 +175,10 @@ async def node_read_tracker(state: TurnState) -> dict:
     shaped = tracker_parse.looks_like_log(message) or tracker_parse.looks_like_list(message)
 
     # "did bench press in gym" has no number, but it names a workout list
-    if not shaped and followed is None and not changing and not asks and tracker_parse.could_be_short_log(message):
+    # "I went to the gym" is answered as chat, with the offer after it (turn.answer)
+    visit = tracker_parse.is_workout_visit(message)
+
+    if not shaped and followed is None and not changing and not asks and not visit and tracker_parse.could_be_short_log(message):
         shaped = _names(message, [name.casefold() for name in await asyncio.to_thread(tracker_lists.workout_names, state["user_id"])])
 
     if followed is None and not asks and not changing and not shaped:
@@ -200,6 +211,9 @@ async def node_read_tracker(state: TurnState) -> dict:
             return {"tracker": {"kind": "correct", "target": None}}
 
     named = await asyncio.to_thread(tracker_lists.find_in_text, user_id, text)
+
+    if named is None and followed and followed["offered"]:
+        named = await asyncio.to_thread(tracker_lists.find_in_text, user_id, followed["offered"])
     options = await asyncio.to_thread(tracker_lists.all_lists, user_id)
     extra = {"lists": [entry["name"] for entry in options]} if len(options) > 1 else {}  # only when it matters
     destination = named or next(entry for entry in options if entry["is_default"])
@@ -243,6 +257,10 @@ async def node_read_tracker(state: TurnState) -> dict:
     records, missing = tracker_parse.ground(items, text, today, need_unit=not unit_skipped, workout=workout)
 
     if not records and not missing:
+        return {"tracker": None}
+
+    # Talk after the offer that names no exercise ("it was crowded") is just chat
+    if followed and followed["offered"] and not records and missing[0]["field"] == "category":
         return {"tracker": None}
 
     where = {"list_id": destination["id"], "list_name": destination["name"]}

@@ -379,6 +379,37 @@ def question_for(entry: dict) -> str:
     return "How much was it?"
 
 
+# The whole message says only that they exercised: anything more is ordinary talk
+_WORKOUT_VISIT = re.compile(
+    r"^(?:(?:hey|so|and) )?(?:i )?(?:just )?"
+    r"(?:(?:went to|hit|was at|got back from|came back from|am back from) (?:the )?gym"
+    r"|worked out|did (?:a |my )?workout|exercised)"
+    r"(?: (?:today|yesterday|this (?:morning|evening|afternoon)|tonight|just now))?[.!]*$"
+)
+_DECLINE = re.compile(r"^(?:no|nope|not now|no thanks|no thank you|skip|later|nothing)[.!]*$")
+_OFFER = re.compile(r"Log a workout in (.{1,40})[?] Tell me what you did [(]for example [^()]*[)][.]$")
+
+
+def is_workout_visit(message: str) -> bool:
+    return _WORKOUT_VISIT.match(_squash(message)) is not None
+
+
+def declines(answer: str) -> bool:
+    return _DECLINE.match(_squash(answer)) is not None
+
+
+def workout_offer(name: str) -> str:
+    return f"Log a workout in {name}? Tell me what you did (for example bench press 3x10 at 40 kg)."
+
+
+def offered_list(reply: str) -> str:
+    """The list our offer at the end of an answer named, or ""."""
+
+    found = _OFFER.search((reply or "").strip())
+
+    return found.group(1) if found else ""
+
+
 _NO_UNIT_ANSWER = re.compile(r"^(?:no units?|none|no|nothing|skip|n/?a|-)[.!]?$")
 
 
@@ -406,6 +437,9 @@ def question_kind(text: str) -> str | None:
     the message before it."""
 
     reply = (text or "").strip()
+
+    if offered_list(reply):  # it ends a normal answer, so it is not at the start
+        return "offer"
 
     return next((kind for kind, pattern in _QUESTIONS if pattern.match(reply)), None)
 
