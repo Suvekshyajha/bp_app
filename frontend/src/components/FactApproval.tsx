@@ -301,6 +301,7 @@ export function FactApproval({
                       />
                       {choice.date && <span>{readableDate(choice.date)}</span>}
                     </span>
+                    {item.previous && <span className="fact-approval-previous">Was: {item.previous}</span>}
                     {item.date_unsure && choice.date === item.date && (
                       <span className="fact-approval-previous">No clear day in your message: please check the date.</span>
                     )}

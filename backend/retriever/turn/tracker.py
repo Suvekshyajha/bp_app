@@ -27,6 +27,7 @@ from decimal import Decimal
 
 import facts_repo
 import journal_dates
+import journal_update
 import llm
 import repository
 import tracker_browse
@@ -170,6 +171,11 @@ async def node_read_tracker(state: TurnState) -> dict:
 
     if state.get("document_ids") or care.looks_at_risk(message):
         return {"tracker": None}
+
+    if journal_update.asks_to_change(message):
+        today = journal_dates.local_today(state.get("time_zone") or "")
+
+        return {"tracker": await journal_update.propose(state["user_id"], state["conversation_id"], message, today)}
 
     # "add a new list" and the answers to the questions that follow it
     if len(message) <= 2 * tracker_newlist.MAX_ANSWER_CHARS:
@@ -499,6 +505,8 @@ async def node_answer_tracker(state: TurnState) -> dict:
         reply = await _totals_reply(state["user_id"], found)
     elif found.get("kind") == "say":
         reply = found["text"]
+    elif found.get("kind") == "journal_update":
+        reply, changes = journal_update.INTRO, [found["change"]]
     elif found.get("kind") == "correct" and found.get("target"):
         reply, changes = _correction(found)
     elif found.get("kind") == "correct":

@@ -238,6 +238,32 @@ def get_entry(user_id: str, entry_id: str) -> dict:
         return _entry(row)
 
 
+def latest_for_change(user_id: str, conversation_id: str, day: date | None, wanted=None) -> dict | None:
+    """The entry a chat means by "my journal entry": of the day given, else the
+    newest one saved from this chat, else the newest. {"id", "title",
+    "content", "date" (ISO)}. With `wanted`, only text it accepts counts."""
+
+    with SessionLocal() as db:
+        mine = db.query(JournalEntry).filter(JournalEntry.user_id == user_id)
+
+        if day:
+            mine = mine.filter(JournalEntry.entry_date == day)
+
+        newest = (JournalEntry.entry_date.desc(), JournalEntry.created_at.desc())
+        here = mine.filter(JournalEntry.conversation_id == conversation_id).order_by(JournalEntry.created_at.desc())
+
+        if wanted:  # content is encrypted, so it is looked at here
+            rows = here.limit(50).all() + mine.order_by(*newest).limit(200).all()
+            row = next((item for item in rows if wanted(item.content or "")), None)
+        else:
+            row = here.first() or mine.order_by(*newest).first()
+
+        if row is None:
+            return None
+
+        return {"id": row.id, "title": row.title or "", "content": row.content or "", "date": row.entry_date.isoformat()}
+
+
 def delete_entry(user_id: str, entry_id: str) -> bool:
     with SessionLocal() as db:
         row = _owned(db, user_id, entry_id)

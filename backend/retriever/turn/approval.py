@@ -135,12 +135,32 @@ def _edited_day(value, proposed: str) -> date:
     return day if journal_repo.EARLIEST_DATE <= day <= latest else date.fromisoformat(proposed)
 
 
+def _change_entry(user_id: str, entry: dict) -> int:
+    """Rewrite an existing entry, keeping its mood and tags. 0 when it was
+    deleted since the card was shown: it is not brought back."""
+
+    try:
+        old = journal_repo.get_entry(user_id, entry["entry_id"])
+        journal_repo.save_entry(
+            user_id, entry["entry_id"], entry["title"], entry["text"], entry["day"],
+            old.get("mood", 0), old.get("tags"),
+        )
+    except (journal_repo.EntryNotFound, journal_repo.InvalidEntry):
+        return 0
+
+    return 1
+
+
 async def _save_journal(state: TurnState, approved: list[dict]) -> int:
     """Save the approved journal entries. Returns how many were saved."""
 
     saved = 0
 
     for entry in approved:
+        if entry.get("entry_id"):
+            saved += await asyncio.to_thread(_change_entry, state["user_id"], entry)
+            continue
+
         # One id per message and item: approving again cannot add a second
         entry_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"journal:{state['user_message_id']}:{entry['index']}"))
 
@@ -273,6 +293,7 @@ async def node_save_facts(state: TurnState) -> dict:
                 "title": title[: journal_repo.MAX_TITLE_CHARS] or change.get("title", ""),
                 "text": text if 0 < len(text) <= journal_repo.MAX_CHAT_ENTRY_CHARS else change["text"],
                 "day": _edited_day(decision.get("date"), change["date"]),
+                "entry_id": change.get("entry_id", "") if change["op"] == "update" else "",
             })
             continue
 
