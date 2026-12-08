@@ -25,12 +25,20 @@ def numbered(user_id, wanted):
         return repository.unique_title(db, user_id, wanted)
 
 
-def test_a_new_chat_with_the_same_first_message_keeps_its_plain_title():
+def test_a_new_chat_with_the_same_first_message_is_numbered():
     start("u1", "chat-1", "Explain REST API")
     start("u1", "chat-2", "Explain REST API")
 
     with SessionLocal() as db:
-        assert db.get(Conversation, "chat-2").title == "Explain REST API"
+        assert db.get(Conversation, "chat-2").title == "Explain REST API (2)"
+
+
+def test_capital_letters_do_not_make_a_title_different():
+    start("u1", "chat-1", "Hello")
+    start("u1", "chat-2", "hello")
+
+    with SessionLocal() as db:
+        assert db.get(Conversation, "chat-2").title == "hello (2)"
 
 
 def test_continuing_gets_2_then_3():

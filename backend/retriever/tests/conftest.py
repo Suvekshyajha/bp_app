@@ -18,6 +18,7 @@ os.environ.setdefault("QDRANT_URL", "http://localhost:6333")
 os.environ.setdefault("GROQ_API_KEY", "test-key")
 # Fact extraction calls the embedding API: off unless a test turns it on
 os.environ["FACTS_ENABLED"] = "false"
+os.environ["CHAT_TITLES_ENABLED"] = "false"  # another model call: off unless a test turns it on
 # The cross-encoder downloads a model: off unless a test turns it on
 os.environ["RERANK_ENABLED"] = "false"
 os.environ["CARE_GROQ_API_KEY"] = ""  # the care step uses the faked main client

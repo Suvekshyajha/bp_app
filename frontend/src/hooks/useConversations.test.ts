@@ -217,6 +217,24 @@ describe("touchConversation", () => {
     expect(title).toHaveLength(40);
   });
 
+  it("takes the title the server gives a new chat", async () => {
+    getConversationsMock.mockResolvedValue(page([]));
+    const { result } = loaded();
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    const id = result.current.selectedId;
+    act(() => result.current.touchConversation(id, "can you help me plan a trip"));
+    getConversationsMock.mockResolvedValue({ items: [chat(id, "Trip plan")], next_cursor: null });
+
+    vi.useFakeTimers();
+    await act(async () => {
+      result.current.markSynced(id);
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    vi.useRealTimers();
+
+    expect(result.current.conversations.find((c) => c.id === id)?.title).toBe("Trip plan");
+  });
+
   it("does not rename a chat that already has a real title", async () => {
     getConversationsMock.mockResolvedValue(page(["s1"]));
     const { result } = loaded();

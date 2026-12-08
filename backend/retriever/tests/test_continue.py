@@ -72,7 +72,12 @@ def test_continue_creates_titled_chat(summarizer):
     assert row(OLD)["to"] == "chat-new"
     assert row("chat-new")["carried"].startswith("SUMMARY")
 
-    make_chat("chat-x", "Explain REST API (2)")
+    make_chat("chat-x", "another chat")
+
+    with SessionLocal() as db:  # as a chat that was itself numbered
+        db.get(Conversation, "chat-x").title = "Explain REST API (2)"
+        db.commit()
+
     new_id, title = repository.continue_conversation(USER, "chat-x", "chat-third", "s")
 
     assert title == "Explain REST API (3)"

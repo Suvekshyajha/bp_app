@@ -77,8 +77,9 @@ def base_title(title: str) -> str:
 def unique_title(db, user_id: str, wanted: str) -> str:
     """`wanted`, or `wanted (n)` when this user already has that title.
 
-    Used for a chat continued from a full one ("abc" -> "abc (2)" -> "abc (3)").
-    A new chat that merely starts with the same words keeps its plain title.
+    No two of a user's chats share a title, ignoring capitals: a new chat that
+    starts with the same words, or one continued from a full chat, is numbered
+    ("abc" -> "abc (2)" -> "abc (3)").
 
     Titles are encrypted, so SQL cannot compare them: the user's titles are
     decrypted here. n is one more than the highest number in use, so a number
@@ -89,13 +90,13 @@ def unique_title(db, user_id: str, wanted: str) -> str:
     highest = 0
 
     for (title,) in db.query(Conversation.title).filter(Conversation.user_id == user_id):
-        if title == wanted:
+        if (title or "").casefold() == wanted.casefold():
             highest = max(highest, 1)
             continue
 
         match = _NUMBERED.match(title or "")
 
-        if match and match.group(1) == wanted:
+        if match and match.group(1).casefold() == wanted.casefold():
             highest = max(highest, int(match.group(2)))
 
     return wanted if highest == 0 else f"{wanted} ({highest + 1})"
@@ -117,7 +118,7 @@ def get_or_create_conversation(
         db.add(Conversation(
             id=conversation_id,
             user_id=user_id,
-            title=" ".join(first_query.split())[:TITLE_CHARS],
+            title=unique_title(db, user_id, " ".join(first_query.split())[:TITLE_CHARS]),
         ))
 
         try:
@@ -129,6 +130,43 @@ def get_or_create_conversation(
             db.rollback()
             conversation = db.get(Conversation, conversation_id)
             return conversation is not None and conversation.user_id == user_id
+
+
+def title_state(user_id: str, conversation_id: str) -> tuple[str, list[str]] | None:
+    """(title, the user's messages oldest first) while the chat still carries
+    its first message as its title, else None. A continued chat is never
+    renamed."""
+
+    with SessionLocal() as db:
+        conversation = db.get(Conversation, conversation_id)
+
+        if conversation is None or conversation.user_id != user_id or conversation.continued_from:
+            return None
+
+        questions = [
+            row.content
+            for row in db.query(Message)
+            .filter(Message.conversation_id == conversation_id, Message.role == "user", _REMEMBERED)
+            .order_by(Message.created_at, Message.id)
+        ]
+        title = conversation.title or ""
+
+    first = " ".join(questions[0].split())[:TITLE_CHARS] if questions else ""
+
+    return (title, questions) if title and base_title(title) == base_title(first) else None
+
+
+def rename_conversation(user_id: str, conversation_id: str, old: str, wanted: str) -> None:
+    """Give the chat a new title, numbered if taken, unless it changed meanwhile."""
+
+    with SessionLocal() as db:
+        conversation = db.get(Conversation, conversation_id)
+
+        if conversation is None or conversation.user_id != user_id or conversation.title != old:
+            return
+
+        conversation.title = unique_title(db, user_id, wanted)
+        db.commit()
 
 
 # SQL condition: the message has not been forgotten

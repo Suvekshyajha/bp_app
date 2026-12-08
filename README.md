@@ -17,6 +17,7 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Live answers:** the answer is streamed token by token, and you can stop it halfway (the part already written is kept). Up to 3 different chats can answer at the same time.
 
+- **Chat titles:** a new chat first shows your first message, then the AI replaces it with a few words saying what it is about (one small extra model call; a greeting waits for your first real question; set `CHAT_TITLES_ENABLED=false` to turn it off). No two of your chats share a title: a repeat is numbered (`abc`, then `abc (2)`).
 - **Continue a long chat:** when a chat reaches 40 messages (yours and the assistant's together) a banner offers **Continue in a new chat**. The new chat gets the same title with a number (`abc` becomes `abc (2)`, then `abc (3)`), starts from a summary of the old one, and links back to it. Pressing the button again opens the same new chat. If you forget or delete a message in the old chat, the new chat's summary is cleared at once and rebuilt without it; if the old chat is deleted the summary is dropped. A new chat that only starts with the same words keeps its plain title.
 
 - **Edit, regenerate and retry:** edit a question you already sent, ask for a new answer to it, or press **Retry** if it failed or got no answer. Sending the same message id again returns the saved answer instead of asking the model a second time.

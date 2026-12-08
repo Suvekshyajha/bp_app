@@ -37,6 +37,21 @@ function isDefaultTitle(title: string): boolean {
   return title === DEFAULT_TITLE || title === "My Chat";
 }
 
+// "abc", or "abc (n)" when another chat has it: the same rule as the server's
+// unique_title, so the list does not change when it is next loaded
+function uniqueTitle(wanted: string, others: Conversation[]): string {
+  const key = wanted.toLowerCase();
+  let highest = 0;
+
+  for (const { title } of others) {
+    const numbered = /^(.*) \((\d+)\)$/.exec(title);
+    if (title.toLowerCase() === key) highest = Math.max(highest, 1);
+    else if (numbered && numbered[1].toLowerCase() === key) highest = Math.max(highest, Number(numbered[2]));
+  }
+
+  return highest === 0 ? wanted : `${wanted} (${highest + 1})`;
+}
+
 // Made in this browser and never sent a message: touchConversation renames a
 // chat and moves its updatedAt the moment its first message is sent, so a
 // chat whose message is still on its way is NOT blank.
@@ -63,6 +78,8 @@ export function useConversations(onAuthError?: () => void, startFresh = false) {
   const [selectedId, setSelectedId] = useState<string>(initial.id);
   // The open chat, for the list loader (which must not depend on it)
   const selectedRef = useRef(selectedId);
+  // New chats whose title the server may still rewrite: chat id -> tries left
+  const naming = useRef(new Map<string, number>());
 
   useEffect(() => {
     selectedRef.current = selectedId;
@@ -171,6 +188,7 @@ export function useConversations(onAuthError?: () => void, startFresh = false) {
   // The first message becomes the title; every message moves the chat to the top
   const touchConversation = useCallback((id: string, firstMessage?: string) => {
     const title = firstMessage?.replace(/\s+/g, " ").trim().slice(0, 40);
+    if (title && selectedRef.current === id && !naming.current.has(id)) naming.current.set(id, 0);
 
     setConversations((current) => {
       const target = current.find((c) => c.id === id);
@@ -178,7 +196,10 @@ export function useConversations(onAuthError?: () => void, startFresh = false) {
 
       const updated: Conversation = {
         ...target,
-        title: isDefaultTitle(target.title) && title ? title : target.title,
+        title:
+          isDefaultTitle(target.title) && title
+            ? uniqueTitle(title, current.filter((c) => c.id !== id))
+            : target.title,
         updatedAt: new Date().toISOString(),
       };
 
@@ -186,12 +207,31 @@ export function useConversations(onAuthError?: () => void, startFresh = false) {
     });
   }, []);
 
+  // The server names a new chat shortly after its first answers: fetch that name
+  const fetchTitle = useCallback((id: string) => {
+    window.setTimeout(() => {
+      getConversations()
+        .then((page) => {
+          const title = page.items.find((item) => item.id === id)?.title?.trim();
+          if (title) setConversations((current) => current.map((c) => (c.id === id ? { ...c, title } : c)));
+        })
+        .catch(() => {}); // the first message stays as the title
+    }, 4000);
+  }, []);
+
   // The server has now stored a message for this chat
   const markSynced = useCallback((id: string) => {
+    const tries = naming.current.get(id);
+
+    if (tries !== undefined && tries < 3) {
+      naming.current.set(id, tries + 1);
+      fetchTitle(id);
+    }
+
     setConversations((current) =>
       current.map((c) => (c.id === id && c.isLocal ? { ...c, isLocal: false } : c)),
     );
-  }, []);
+  }, [fetchTitle]);
 
   // A long chat was continued: the new chat joins the list, both chats point at
   // each other, and the new chat opens.

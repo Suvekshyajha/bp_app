@@ -6,6 +6,7 @@ import logging
 import os
 import time
 
+import chat_title
 import citations
 import doc_retrieval
 import repository
@@ -379,6 +380,7 @@ async def node_generate(state: TurnState) -> dict:
     # Fold old turns into the chat summary, in the background (no latency)
     if assistant_message_id:
         _spawn(summary.update_summary(conversation_id))
+        _spawn(chat_title.update(state["user_id"], conversation_id))
 
     write(
         Done(
