@@ -62,3 +62,27 @@ def test_other_talk_is_ordinary_chat(lists, message):
 ])
 def test_other_ways_of_asking_for_one_list(lists, message):
     assert "Total: 1900 rs" in say(message)
+
+
+@pytest.mark.parametrize("message", [
+    "list names in my tracker", "what are my list names", "tell me the names of my lists", "my tracker lists",
+    "can u show all the lists in tracker", "which lists have i made",
+])
+def test_many_ways_of_asking_for_the_lists(lists, message):
+    assert "2 lists" in say(message)
+
+
+@pytest.mark.parametrize("message", [
+    "whats in my groceries list", "what's inside groceries list", "display groceries list", "groceries list items",
+    "tell me what is on my grocery list", "check my groceries",
+])
+def test_many_ways_of_asking_for_a_list(lists, message):
+    assert "Total: 1900 rs" in say(message)
+
+
+@pytest.mark.parametrize("message", [
+    "what should i buy for my groceries list", "whats in my groceries bag", "how do lists work in python",
+    "give me ideas for a grocery list", "show me a list of movies",
+])
+def test_talk_that_only_mentions_a_list_is_left_alone(lists, message):
+    assert say(message) == "ok"

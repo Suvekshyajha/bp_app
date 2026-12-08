@@ -11,15 +11,12 @@ import tracker_workout
 MAX_SHOWN = 50
 _WHICH = "Which one would you like to see? Reply with its name or number."
 
-_PREFIX = r"(?:(?:please|can you|can yo|could you|i want to)\s+)*"
-_ALL = re.compile(
-    rf"^{_PREFIX}(?:how many|what|which|show(?: me)?|list)\s+(?:all\s+)?(?:(?:of\s+)?(?:my|the)\s+)?(?:tracker\s+)?lists?"
-    r"(?:\s+(?:do\s+)?i\s+have|\s+are\s+there)?(?:\s+(?:on|in)\s+(?:the\s+|my\s+)?tracker)?$"
-)
-_ALL_OF = r"(?:all\s+(?:of\s+)?)?(?:(?:the\s+)?items?\s+(?:in|on|of)\s+)?(?:the\s+|my\s+)?"
-_ONE = re.compile(
-    rf"^{_PREFIX}(?:(?:show|open|see|view)(?: me)?|what(?:'s| is| do i have)\s+(?:in|on))\s+{_ALL_OF}(?P<name>.+?)(?P<list>\s+list)?$"
-)
+# Matched on words, not on whole sentences: people ask in many ways
+_LOOK = {"show", "see", "view", "open", "display", "check", "tell", "what", "whats", "which", "items", "names", "many", "list"}
+# Anything else being asked: leave it to the rest of the chat
+_OTHER = {"add", "create", "make", "new", "delete", "remove", "rename", "clear", "spent", "spend", "paid", "bought",
+          "much", "should", "ideas", "suggest", "write", "how's", "python", "work"}
+_MAX_WORDS = 12
 _CHOICE = re.compile(r"^(?:(?:show|open|see|view)(?: me)?\s+)?(?:the\s+|my\s+)?(?P<name>.+?)(?:\s+(?:list|one))?$")
 
 
@@ -74,28 +71,76 @@ def _contents(user_id: str, chosen: dict) -> str:
     return text
 
 
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", text.replace("'", "").replace("’", ""))
+
+
+def _asks_for_all(words: list[str]) -> bool:
+    """"list names in my tracker", "how many lists do I have"."""
+
+    plural = "lists" in words or ("list" in words and ("names" in words or "many" in words))
+    mine = "my" in words or "tracker" in words or "i" in words
+
+    return plural and mine
+
+
+def _named(words: list[str], lists: list[dict]) -> dict | None:
+    """The list a request to look at one names: "whats in my groceries list".
+    Without the word "list" the name has to end the message ("my groceries",
+    not "my groceries bag")."""
+
+    singles = [_single(word) for word in words]
+
+    for entry in sorted(lists, key=lambda item: -len(item["name"])):
+        name = [_single(word) for word in _words(entry["name"].casefold())]
+
+        for start in range(len(singles) - len(name) + 1):
+            if singles[start:start + len(name)] != name:
+                continue
+
+            after = words[start + len(name):]
+
+            if after[:1] == ["list"] or (not after and "my" in words):
+                return entry
+
+    return None
+
+
 def reply(user_id: str, message: str, history: list[dict]) -> str | None:
     """The fixed reply when this message asks about the lists, else None.
     `history` is the last messages before this one."""
 
     text = _clean(message)
+    words = _words(text)
 
-    if _ALL.match(text):
-        return _every_list(user_id)
+    if not words or len(words) > _MAX_WORDS or set(words) & _OTHER:
+        return None
 
     asked = bool(history) and history[-1]["role"] == "assistant" and history[-1]["content"].endswith(_WHICH)
-    found = _ONE.match(text) or (_CHOICE.match(text) if asked else None)
+    looking = bool(set(words) & (_LOOK | {"lists"}))
 
-    if not found:
+    # Reading the lists makes the main one, so an unrelated message must not get that far
+    if not asked and not (looking and {"list", "lists", "my"} & set(words)):
         return None
 
     lists = tracker_lists.all_lists(user_id)
-    name = found["name"]
+    chosen = _named(words, lists) if looking else None
 
-    if asked and name.isdigit() and 0 < int(name) <= len(lists):
+    if chosen:
+        return _contents(user_id, chosen)
+
+    if looking and _asks_for_all(words):
+        return _every_list(user_id)
+
+    if not asked:
+        return None
+
+    found = _CHOICE.match(text)
+    name = found["name"] if found else ""
+
+    if name.isdigit() and 0 < int(name) <= len(lists):
         return _contents(user_id, lists[int(name) - 1])
 
-    wanted = {_single(name), _single(f"{name} list")}
-    chosen = next((entry for entry in lists if _single(entry["name"].casefold()) in wanted), None)
+    chosen = next((entry for entry in lists if _single(entry["name"].casefold()) == _single(name)), None)
 
     return _contents(user_id, chosen) if chosen else None
