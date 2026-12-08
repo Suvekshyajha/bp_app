@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 import facts
 import facts_repo
 import journal_repo
+import tracker_lists
 import tracker_parse
 import tracker_workout
 import tracker_repo
@@ -161,7 +162,12 @@ async def _save_records(state: TurnState, approved: list[dict]) -> int:
 
     for entry in approved:
         change, decision = entry["change"], entry["decision"]
-        zero = bool(change.get("detail"))  # a workout may have no amount
+        # The card can move a new record to another of the user's lists
+        picked = str(decision.get("list_id") or "") if change["op"] != "update" else ""
+        list_id = picked or change.get("list_id") or ""
+        target = await asyncio.to_thread(tracker_lists.get_list, state["user_id"], list_id) if list_id else None
+        # a workout, and an item on a checklist, may have no amount
+        zero = bool(change.get("detail")) or bool(target and target.get("checklist"))
         amount = (
             tracker_parse.check_amount(decision.get("amount"), allow_zero=zero)
             or tracker_parse.check_amount(change["amount"], allow_zero=zero)
@@ -173,7 +179,7 @@ async def _save_records(state: TurnState, approved: list[dict]) -> int:
         typed = str(decision.get("unit") or "").strip()
 
         ready.append({
-            "index": entry["index"], "change": change, "amount": amount,
+            "index": entry["index"], "change": change, "amount": amount, "list_id": list_id,
             "category": tracker_parse.clean_category(decision.get("category")) or change["category"],
             "unit": "" if typed == tracker_parse.NO_UNIT else tracker_parse.clean_unit(typed) or change.get("unit", ""),
             "day": _edited_day(decision.get("date"), change["date"]),
@@ -210,7 +216,7 @@ async def _save_records(state: TurnState, approved: list[dict]) -> int:
         if await asyncio.to_thread(
             tracker_repo.save_record, state["user_id"], record_id, r["amount"], r["unit"], r["category"],
             r["day"], state["user_message_id"], state["conversation_id"],
-            list_id=r["change"].get("list_id") or None,  # a list deleted since the card saves nothing
+            list_id=r["list_id"] or None,  # a list deleted since the card saves nothing
             detail=r["change"].get("detail") or None,
         ):
             saved += 1

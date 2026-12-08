@@ -67,14 +67,14 @@ def test_the_route_passes_record_fields_on_and_returns_recorded(logged_in, user,
         return {"remembered": [], "journaled": 0, "recorded": 1}
 
     monkeypatch.setattr(chat_client, "resolve_fact_proposal", resolve, raising=False)
-    body = {"decisions": [{"index": 0, "approve": True, "amount": "500.5", "unit": "inr", "category": "dinner", "date": "2026-12-05"}]}
+    body = {"decisions": [{"index": 0, "approve": True, "amount": "500.5", "unit": "inr", "category": "dinner", "list_id": None, "date": "2026-12-05"}]}
 
     response = logged_in.post(f"/api/facts/proposals/{FACT_ID}", json=body)
 
     assert response.status_code == 200 and response.json() == {"remembered": [], "journaled": 0, "recorded": 1}
     assert seen == [(user.id, FACT_ID, [{
         "index": 0, "approve": True, "text": None, "title": None, "date": "2026-12-05",
-        "amount": "500.5", "unit": "inr", "category": "dinner",
+        "amount": "500.5", "unit": "inr", "category": "dinner", "list_id": None,
     }])]
 
 

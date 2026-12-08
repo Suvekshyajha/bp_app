@@ -1442,3 +1442,5 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .assistant-avatar .logo-icon { width: 70%; height: 70%; }
 .empty-mark .logo-icon { width: 62%; height: 62%; }
 :root[data-theme="dark"] .assistant-avatar, :root[data-theme="dark"] .empty-mark { background: linear-gradient(135deg, #9887ef, #5146c8); box-shadow: 0 0 0 1px rgba(179, 170, 255, 0.35), 0 0 14px rgba(152, 135, 239, 0.45); }
+
+.record-list select { width: auto; max-width: 220px; margin-left: 4px; padding: 3px 8px; }

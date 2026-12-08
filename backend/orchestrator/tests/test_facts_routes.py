@@ -85,7 +85,7 @@ def test_resolve_passes_the_decisions_on(logged_in, user, calls):
     assert calls[-1] == (
         "resolve", user.id, FACT_ID,
         [{"index": 0, "approve": True, "text": "Likes green tea", "title": None, "date": None,
-          "amount": None, "unit": None, "category": None}],
+          "amount": None, "unit": None, "category": None, "list_id": None}],
     )
 
 
@@ -94,7 +94,7 @@ def test_resolve_passes_a_journal_title_and_date_on(logged_in, user, calls):
 
     assert logged_in.post(f"/api/facts/proposals/{FACT_ID}", json=body).status_code == 200
     assert calls[-1][3] == [{"index": 1, "approve": True, "text": None, "title": "Big day", "date": "2026-12-03",
-                             "amount": None, "unit": None, "category": None}]
+                             "amount": None, "unit": None, "category": None, "list_id": None}]
 
 
 def test_resolve_refuses_a_date_that_is_not_a_date(logged_in, calls):

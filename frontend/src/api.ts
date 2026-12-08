@@ -335,6 +335,7 @@ export async function getFacts(): Promise<{ items: Fact[]; proposals: FactPropos
 export async function resolveFactProposal(
   threadId: string,
   decisions: {
+    list_id?: string;
     index: number; approve: boolean; text?: string; title?: string; date?: string;
     amount?: string; unit?: string; category?: string; // number records only
   }[],

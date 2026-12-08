@@ -1,6 +1,6 @@
-import { useState } from "react";
-import type { FactProposal, ProposedFact } from "../types";
-import { UnauthorizedError, resolveFactProposal } from "../api";
+import { useEffect, useState } from "react";
+import type { FactProposal, ProposedFact, TrackerList } from "../types";
+import { UnauthorizedError, getTrackerLists, resolveFactProposal } from "../api";
 import { NO_UNIT, MAX_CATEGORY_CHARS, MAX_UNIT_CHARS, cleanCategory, cleanUnit, parseAmount } from "../services/expenseText";
 import { localDate, readableDate } from "../services/journalText";
 
@@ -16,6 +16,7 @@ interface Choice {
   amount: string; // number records only
   unit: string;
   category: string;
+  listId: string;
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -39,13 +40,23 @@ export function FactApproval({
     proposal.items.map((item) => ({
       approve: true, text: item.text, title: item.title ?? "", date: item.date ?? "",
       amount: item.detail_text && Number(item.amount) === 0 ? "" : (item.amount ?? ""), // a workout may have none
-      unit: item.unit ?? "", category: item.category ?? "",
+      unit: item.unit ?? "", category: item.category ?? "", listId: item.list_id ?? "",
     })),
   );
   const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [today] = useState(() => localDate(new Date()));
+
+  // The user's lists, so a record can be moved before it is saved
+  const [lists, setLists] = useState<TrackerList[]>([]);
+  const needsLists = proposal.items.some((item) => isRecord(item) && item.list_id);
+
+  useEffect(() => {
+    if (needsLists) getTrackerLists().then(setLists).catch(() => {}); // the card then just names the list
+  }, [needsLists]);
+
+  const onChecklist = (choice: Choice) => lists.some((list) => list.id === choice.listId && list.checklist);
 
   const change = (position: number, update: Partial<Choice>) =>
     setChoices((current) =>
@@ -64,7 +75,10 @@ export function FactApproval({
 
   // A workout may have no amount (the details are what is logged); any other record needs one
   const amountOk = (item: ProposedFact, choice: Choice) =>
-    parseAmount(choice.amount) !== null || (!!item.detail_text && choice.amount.trim() === "");
+    parseAmount(choice.amount) !== null ||
+    (!!item.detail_text && choice.amount.trim() === "") ||
+    // an item on a checklist needs no price
+    (onChecklist(choice) && (choice.amount.trim() === "" || Number(choice.amount) === 0));
 
   // Only what the user changed on a record is sent; a cleared unit is sent as NO_UNIT
   const recordEdits = (item: ProposedFact, choice: Choice) => {
@@ -77,6 +91,7 @@ export function FactApproval({
       ...(unit !== (item.unit ?? "") ? { unit: unit || NO_UNIT } : {}),
       ...(category !== item.category ? { category } : {}),
       ...(choice.date !== item.date ? { date: choice.date } : {}),
+      ...(choice.listId !== (item.list_id ?? "") ? { list_id: choice.listId } : {}),
     };
   };
 
@@ -105,7 +120,8 @@ export function FactApproval({
 
     // The list the saved records went to, when they all went to one
     const savedLists = [...new Set(
-      proposal.items.filter((item, position) => isRecord(item) && decisions[position].approve).map((item) => item.list_id),
+      proposal.items.flatMap((item, position) =>
+        isRecord(item) && decisions[position].approve ? [choices[position].listId || item.list_id] : []),
     )];
     const listId = savedLists.length === 1 ? savedLists[0] : undefined;
 
@@ -207,7 +223,23 @@ export function FactApproval({
                         </span>
                       )}
                     </span>
-                    {item.list_name && <span className="fact-approval-previous">Saving to {item.list_name}</span>}
+                    {item.list_name && (lists.length > 1 && item.op !== "update" ? (
+                      <label className="fact-approval-previous record-list">
+                        Save to{" "}
+                        <select
+                          name="record-list"
+                          className="fact-approval-input"
+                          value={choice.listId}
+                          aria-label="List"
+                          disabled={busy || !choice.approve}
+                          onChange={(event) => change(position, { listId: event.target.value })}
+                        >
+                          {lists.map((list) => <option key={list.id} value={list.id}>{list.name}</option>)}
+                        </select>
+                      </label>
+                    ) : (
+                      <span className="fact-approval-previous">Saving to {item.list_name}</span>
+                    ))}
                     {item.detail_text && <span className="fact-approval-previous">{item.detail_text}</span>}
                     {item.previous && <span className="fact-approval-previous">Was: {item.previous}</span>}
                     {badAmount && (

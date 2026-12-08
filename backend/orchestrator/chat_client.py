@@ -526,6 +526,7 @@ async def resolve_fact_proposal(user_id: str, thread_id: str, decisions: list[di
                     index=d["index"], approve=d["approve"], text=d.get("text") or "",
                     title=d.get("title") or "", date=d.get("date") or "",
                     amount=d.get("amount") or "", unit=d.get("unit") or "", category=d.get("category") or "",
+                    list_id=d.get("list_id") or "",
                 )
                 for d in decisions
             ],

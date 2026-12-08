@@ -311,6 +311,7 @@ message FactDecision {
     string amount = 6;          // record only (empty = as proposed)
     string unit = 7;            // record only (empty = as proposed)
     string category = 8;        // record only (empty = as proposed)
+    string list_id = 9;         // record only: another list to save into (empty = as proposed)
 }
 
 message ResolveFactProposalRequest {

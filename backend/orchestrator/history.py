@@ -318,6 +318,7 @@ class FactDecision(BaseModel):
     amount: str | None = Field(default=None, max_length=20)
     unit: str | None = Field(default=None, max_length=20)
     category: str | None = Field(default=None, max_length=40)
+    list_id: str | None = Field(default=None, max_length=36)
 
 
 class ResolveRequest(BaseModel):
