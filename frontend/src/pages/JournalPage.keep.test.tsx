@@ -268,3 +268,27 @@ describe("JournalPage: leaving with the Back button", () => {
     expect(JSON.parse(window.localStorage.getItem(JOURNAL_DRAFT_KEY) as string).content).toBe("Typed a moment ago");
   });
 });
+
+describe("JournalPage: reaching entries and tags", () => {
+  const many = { items: [{ ...row, tags: ["work"] }], total: 8, matched: 8 };
+
+  it("goes back to the recent entries after View all", async () => {
+    vi.mocked(api.getJournal).mockResolvedValue(many);
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "View all entries" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show fewer" }));
+
+    expect(screen.queryByRole("button", { name: "Show fewer" })).toBeNull();
+  });
+
+  it("can offer the tags of older entries", async () => {
+    vi.mocked(api.getJournal).mockImplementation(async (options) =>
+      options.limit === 1000 ? { ...many, items: [...many.items, { ...row, id: "e2", tags: ["family"] }] } : many);
+    open();
+
+    fireEvent.click(await screen.findByRole("button", { name: "All tags" }));
+
+    expect(await screen.findByRole("button", { name: "#family" })).toBeTruthy();
+  });
+});

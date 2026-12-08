@@ -40,6 +40,7 @@ export interface ChatMessage {
   remembered?: string[]; // facts about the user saved after approval
   journaled?: number; // journal entries saved after approval
   recorded?: number; // number records saved after approval
+  recordedList?: string; // the one list they went into
   attachments?: Attachment[]; // documents sent with a question
   proposal?: FactProposal; // answers only: facts waiting for the user's approval
 }

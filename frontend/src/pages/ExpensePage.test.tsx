@@ -61,6 +61,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.localStorage.clear(); // the open list is remembered
   vi.restoreAllMocks();
   vi.resetAllMocks();
 });
@@ -492,6 +493,7 @@ describe("ExpensePage", () => {
     expect(window.localStorage.getItem("workout-goal:w1")).toBe("5");
 
     cleanup();
+    window.localStorage.removeItem("expense-list"); // start from the default list again
     await openGym();
 
     expect((screen.getByLabelText("Weekly goal (days)") as HTMLSelectElement).value).toBe("5");
@@ -665,5 +667,52 @@ describe("ExpensePage: switching lists and editing", () => {
 
     expect(document.activeElement).toBe(field("Amount"));
     expect(scrolled).toHaveBeenCalled();
+  });
+});
+
+describe("ExpensePage: finding your way back", () => {
+  const openAt = (url: string) =>
+    render(
+      <MemoryRouter initialEntries={[url]}>
+        <ExpensePage displayName="Asha" onLogout={vi.fn()} />
+      </MemoryRouter>,
+    );
+  const heading = (name: string) => screen.findByRole("heading", { name });
+
+  it("reopens the list that was open last", async () => {
+    open();
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: (label) => label.startsWith("Groceries (") }));
+    cleanup();
+
+    open();
+
+    expect(await heading("Groceries")).toBeTruthy();
+  });
+
+  it("opens the list named in the link", async () => {
+    openAt("/expenses?list=g1");
+
+    expect(await heading("Groceries")).toBeTruthy();
+  });
+
+  it("falls back to the default when that list is gone", async () => {
+    openAt("/expenses?list=deleted");
+
+    expect(await heading("Expenses")).toBeTruthy();
+  });
+
+  it("offers to try again after a failed load", async () => {
+    vi.mocked(api.getRecords).mockRejectedValue(new Error("down"));
+    vi.mocked(api.getRecordTotals).mockRejectedValue(new Error("down"));
+    open();
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByText("Loading…")).toBeNull();
+
+    vi.mocked(api.getRecords).mockResolvedValue(listOf(row));
+    vi.mocked(api.getRecordTotals).mockResolvedValue([]);
+    fireEvent.click(retry);
+
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeTruthy();
   });
 });

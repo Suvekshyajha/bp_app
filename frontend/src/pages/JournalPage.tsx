@@ -111,6 +111,9 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   const [monthResult, setMonthResult] = useState<{ key: string; days: JournalDay[]; failed: boolean } | null>(null);
   const [streakDays, setStreakDays] = useState<ReadonlySet<string> | null>(null);
 
+  // Tags of older entries, fetched only when asked for
+  const [olderTags, setOlderTags] = useState<string[]>([]);
+
   const keyFor = (words: string) => JSON.stringify([words, words ? mode : "", filter, showAll, moodFilter, tagFilter, selectedDay]);
   const typed = query.trim();
   const wantedKey = keyFor(typed);
@@ -216,8 +219,17 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   // After a change to the journal every earlier answer is out of date
   const reload = () => {
     setResults({});
+    setOlderTags([]);
     setFailedKey(null);
     setVersion((value) => value + 1);
+  };
+
+  const loadAllTags = () => {
+    getJournal({ limit: ALL })
+      .then((found) => setOlderTags([...new Set(found.items.flatMap((item) => item.tags ?? []))]))
+      .catch((failure: unknown) => {
+        signedOut(failure); // the tags on screen stay as they are
+      });
   };
 
   // Closing or reloading the tab would lose unsaved writing
@@ -457,7 +469,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   };
 
   const narrowed = Boolean(typed) || filter !== "all" || Boolean(moodFilter || tagFilter || selectedDay);
-  const tagsSeen = [...new Set([...(list?.items ?? []).flatMap((item) => item.tags ?? []), ...(tagFilter ? [tagFilter] : [])])];
+  const tagsSeen = [...new Set([...(list?.items ?? []).flatMap((item) => item.tags ?? []), ...olderTags, ...(tagFilter ? [tagFilter] : [])])];
   const month = monthResult && monthResult.key === monthKey ? monthResult : null;
 
   return (
@@ -609,7 +621,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                   </button>
                 ))}
               </div>
-              {tagsSeen.length > 0 && (
+              {(tagsSeen.length > 0 || (!!list && list.total > list.items.length)) && (
                 <div className="journal-filters" role="group" aria-label="Filter by tag">
                   <span aria-hidden="true">Tag</span>
                   {tagsSeen.map((tag) => (
@@ -617,6 +629,9 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                       #{tag}
                     </button>
                   ))}
+                  {!!list && list.total > list.items.length && olderTags.length === 0 && (
+                    <button type="button" onClick={loadAllTags}>All tags</button>
+                  )}
                 </div>
               )}
               {selectedDay && (
@@ -714,6 +729,9 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
               {!waiting && list && !showAll && list.matched > list.items.length && (
                 <button type="button" className="doc-link" onClick={() => setShowAll(true)}>View all entries</button>
               )}
+              {showAll && (
+                <button type="button" className="doc-link" onClick={() => setShowAll(false)}>Show fewer</button>
+              )}
               <div className="journal-export">
                 <span role="status">
                   {exporting
@@ -740,6 +758,8 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
               if (day) {
                 setFilter("all");
                 setShowAll(false);
+                // The filtered list is above the calendar
+                document.getElementById("journal-recent-title")?.scrollIntoView?.({ block: "start" });
               }
             }}
           />

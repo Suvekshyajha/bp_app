@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   UnauthorizedError,
   createTrackerList,
@@ -50,6 +51,16 @@ function readGoal(listId: string): number {
   }
 }
 
+const LAST_LIST = "expense-list"; // the list open last, kept in the browser
+
+function readLastList(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_LIST);
+  } catch {
+    return null;
+  }
+}
+
 export function ExpensePage({ displayName, onLogout }: { displayName: string; onLogout: () => void }) {
   const [filter, setFilter] = useState<DateFilter>("all");
   const [from, setFrom] = useState("");
@@ -73,6 +84,9 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   const [notice, setNotice] = useState("");
   const [today] = useState(() => localDate(new Date()));
   const savingRef = useRef(false);
+  const [params] = useSearchParams();
+  // A link from the chat names its list; otherwise the one open last
+  const [firstList] = useState(() => params.get("list") ?? readLastList());
   const wanted = useRef(0); // the latest range the user chose to see
   const logoutRef = useRef(onLogout);
 
@@ -101,13 +115,27 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     getTrackerLists()
       .then((found) => {
         setLists(found);
-        setSelectedId((current) =>
-          current && found.some((item) => item.id === current) ? current : (found.find((item) => item.isDefault) ?? found[0])?.id ?? null);
+        setSelectedId((current) => {
+          const wantedId = current ?? firstList;
+          return wantedId && found.some((item) => item.id === wantedId)
+            ? wantedId
+            : (found.find((item) => item.isDefault) ?? found[0])?.id ?? null;
+        });
       })
       .catch((failure: unknown) => {
         if (!signedOut(failure)) setLoadError("Could not load your lists. Please try again.");
       });
-  }, [signedOut]);
+  }, [signedOut, firstList]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+
+    try {
+      window.localStorage.setItem(LAST_LIST, selectedId);
+    } catch {
+      // a browser that will not keep it opens the default list next time
+    }
+  }, [selectedId]);
 
   useEffect(() => {
     loadLists();
@@ -311,6 +339,12 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     }
   };
 
+  const retry = () => {
+    setLoadError("");
+    loadLists();
+    load();
+  };
+
   const checklist = selected?.checklist ?? false;
   const workout = kind === "workout";
   const goal = selectedId ? (goals[selectedId] ?? readGoal(selectedId)) : DEFAULT_GOAL;
@@ -361,7 +395,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
             />
           )}
 
-          {workout && (
+          {workout && !(loadError && !training) && (
             <WorkoutOverview
               records={training?.items ?? null}
               capped={training?.capped ?? false}
@@ -369,7 +403,11 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
               since={training?.since ?? monthsBack(new Date(), 11)}
               goal={goal}
               onGoal={chooseGoal}
-              onPickDay={(day) => { setFrom(day); setTo(day); }}
+              onPickDay={(day) => {
+                setFrom(day);
+                setTo(day);
+                document.getElementById("expense-records")?.scrollIntoView?.({ block: "start" });
+              }}
             />
           )}
 
@@ -377,7 +415,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
             <section className="journal-card expense-headline" aria-label="Total of this list">
               <div className="journal-card-head"><h2>Total</h2><span>{rangeLabel}</span></div>
               {totals === null ? (
-                <p className="journal-empty">Loading…</p>
+                <p className="journal-empty">{loadError ? "Not loaded." : "Loading…"}</p>
               ) : headline.size === 0 ? (
                 <p className="journal-empty">Nothing recorded in this range.</p>
               ) : (
@@ -432,16 +470,20 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
             </div>
           </div>
 
-          {!workout && <ExpenseTotals totals={totals} label={rangeLabel} />}
+          {!workout && !(loadError && !totals) && <ExpenseTotals totals={totals} label={rangeLabel} />}
 
-          {kind === "spending" && <ExpenseMonths months={months?.rows ?? null} capped={months?.capped ?? false} />}
+          {kind === "spending" && !(loadError && !months) && <ExpenseMonths months={months?.rows ?? null} capped={months?.capped ?? false} />}
 
-          <section className="journal-card" aria-label="Records">
+          <section id="expense-records" className="journal-card" aria-label="Records">
             <div className="journal-card-head">
               <h2>Records</h2>
               {list && <span>{list.matched === 1 ? "1 record" : list.matched + " records"}</span>}
             </div>
-            {loadError && <p className="memory-error" role="status">{loadError}</p>}
+            {loadError && (
+              <p className="memory-error" role="status">
+                {loadError} <button type="button" className="doc-link" onClick={retry}>Try again</button>
+              </p>
+            )}
             {tickError && <p className="memory-error" role="alert">{tickError}</p>}
             {checklist && list && list.items.length > 0 && (
               <p className="expense-bought">Bought {list.items.filter((item) => item.done).length} of {list.items.length}</p>

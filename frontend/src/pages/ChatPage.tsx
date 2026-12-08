@@ -105,13 +105,14 @@ export function ChatPage({
 
   // The user decided: the card goes, and what was kept is noted on the answer
   const handleProposalResolved = useCallback(
-    (messageId: string, remembered: string[], journaled: number, recorded: number) => {
+    (messageId: string, remembered: string[], journaled: number, recorded: number, listId?: string) => {
       updateMessage(selectedId, messageId, (message) => ({
         ...message,
         proposal: undefined,
         remembered: remembered.length > 0 ? remembered : undefined,
         journaled: journaled > 0 ? journaled : undefined,
         recorded: recorded > 0 ? recorded : undefined,
+        recordedList: listId,
       }));
     },
     [selectedId, updateMessage],

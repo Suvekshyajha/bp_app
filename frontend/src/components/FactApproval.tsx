@@ -32,7 +32,7 @@ export function FactApproval({
   onAuthError,
 }: {
   proposal: FactProposal;
-  onResolved: (remembered: string[], journaled: number, recorded: number) => void;
+  onResolved: (remembered: string[], journaled: number, recorded: number, listId?: string) => void;
   onAuthError?: () => void;
 }) {
   const [choices, setChoices] = useState<Choice[]>(() =>
@@ -103,8 +103,14 @@ export function FactApproval({
       };
     });
 
+    // The list the saved records went to, when they all went to one
+    const savedLists = [...new Set(
+      proposal.items.filter((item, position) => isRecord(item) && decisions[position].approve).map((item) => item.list_id),
+    )];
+    const listId = savedLists.length === 1 ? savedLists[0] : undefined;
+
     resolveFactProposal(proposal.thread_id, decisions)
-      .then((result) => onResolved(result.remembered, result.journaled, result.recorded))
+      .then((result) => onResolved(result.remembered, result.journaled, result.recorded, ...(listId ? [listId] as const : [])))
       .catch((problem: unknown) => {
         if (problem instanceof UnauthorizedError) onAuthError?.();
         else setError("Could not save your choice. Please try again.");
