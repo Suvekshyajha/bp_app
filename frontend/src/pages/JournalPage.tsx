@@ -263,6 +263,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     window.addEventListener("pagehide", keepNow);
     document.addEventListener("visibilitychange", hidden);
     return () => {
+      keepNow(); // Back and Forward leave without any of the events above
       window.removeEventListener("pagehide", keepNow);
       document.removeEventListener("visibilitychange", hidden);
     };

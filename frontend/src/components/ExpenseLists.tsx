@@ -27,9 +27,16 @@ export function ExpenseLists({
   const [checklist, setChecklist] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [renaming, setRenaming] = useState(false);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [renameError, setRenameError] = useState("");
+
+  // The rename form belongs to the list it was opened on, never to the next one
+  const renaming = renamingId === selected.id;
+  if (renamingId !== null && !renaming) {
+    setRenamingId(null);
+    setRenameError("");
+  }
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
@@ -63,7 +70,7 @@ export function ExpenseLists({
     setBusy(false);
 
     if (failed) setRenameError(failed);
-    else setRenaming(false);
+    else setRenamingId(null);
   };
 
   return (
@@ -110,7 +117,7 @@ export function ExpenseLists({
                 value={newName} disabled={busy} onChange={(event) => setNewName(event.target.value)} />
             </div>
             <button type="submit" className="lib-upload" disabled={busy || newName.trim() === ""}>Save name</button>
-            <button type="button" className="expense-cancel" onClick={() => { setRenaming(false); setRenameError(""); }}>Cancel</button>
+            <button type="button" className="expense-cancel" onClick={() => { setRenamingId(null); setRenameError(""); }}>Cancel</button>
             {renameError && <p className="memory-error" role="alert">{renameError}</p>}
           </form>
         ) : (
@@ -120,7 +127,7 @@ export function ExpenseLists({
               <span className="expense-kind">{selected.kind === "workout" ? "Workout list" : "Spending list"}</span>
             </div>
             <div className="expense-list-actions">
-              <button type="button" onClick={() => { setNewName(selected.name); setRenaming(true); }}>Rename list</button>
+              <button type="button" onClick={() => { setNewName(selected.name); setRenamingId(selected.id); }}>Rename list</button>
               {!selected.isDefault && <button type="button" onClick={onDelete}>Delete list</button>}
             </div>
           </>

@@ -623,3 +623,47 @@ describe("ExpensePage", () => {
     expect(tick()).toBeNull();
   });
 });
+
+describe("ExpensePage: switching lists and editing", () => {
+  const openList = (name: string) => fireEvent.click(screen.getByRole("button", { name: (label) => label.startsWith(name + " (") }));
+
+  it("closes an unfinished rename when another list is opened", async () => {
+    open();
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Rename list" }));
+    type("List name", "Food");
+
+    openList("Groceries");
+
+    expect(screen.queryByLabelText("List name")).toBeNull();
+    expect(api.renameTrackerList).not.toHaveBeenCalled();
+  });
+
+  it("starts another list with no filters", async () => {
+    open();
+    await ready();
+    type("Filter by category", "lunch");
+    type("From", "2026-12-01");
+    type("To", "2026-12-02");
+
+    openList("Groceries");
+
+    expect(field("Filter by category").value).toBe("");
+    expect(field("From").value).toBe("");
+    expect(field("To").value).toBe("");
+    await waitFor(() =>
+      expect(api.getRecords).toHaveBeenCalledWith({ from: undefined, to: undefined, category: undefined, limit: 200, listId: "g1" }));
+  });
+
+  it("Edit brings the form into view and focuses it", async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    open();
+    await ready();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+
+    expect(document.activeElement).toBe(field("Amount"));
+    expect(scrolled).toHaveBeenCalled();
+  });
+});

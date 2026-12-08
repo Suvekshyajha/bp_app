@@ -256,3 +256,15 @@ describe("JournalPage: download the journal", () => {
     vi.useRealTimers();
   });
 });
+
+describe("JournalPage: leaving with the Back button", () => {
+  it("keeps writing typed just before the page is left", async () => {
+    open();
+    await screen.findByText(/write your first entry/i);
+    write("Typed a moment ago");
+
+    cleanup(); // the page unmounts, as on Back, before the autosave delay passes
+
+    expect(JSON.parse(window.localStorage.getItem(JOURNAL_DRAFT_KEY) as string).content).toBe("Typed a moment ago");
+  });
+});

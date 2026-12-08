@@ -165,6 +165,15 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     return () => window.clearTimeout(timer);
   }, [categoryText]);
 
+  // The form is far above the record list: bring it to the user
+  useEffect(() => {
+    if (!editing) return;
+
+    const input = document.getElementById("expense-amount");
+    input?.focus({ preventScroll: true });
+    input?.scrollIntoView?.({ block: "center" });
+  }, [editing]);
+
   const save = async (id: string, record: Omit<ExpenseRecord, "id">) => {
     if (savingRef.current) return;
 
@@ -215,6 +224,12 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     if (id === selectedId) return;
 
     setSelectedId(id);
+    // The filters were for the list being left
+    setFilter("all");
+    setFrom("");
+    setTo("");
+    setCategoryText("");
+    setCategory("");
     setList(null);
     setTotals(null);
     setMonths(null);
