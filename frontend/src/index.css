@@ -1408,3 +1408,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 }
 .tracker-menu-items button:disabled { cursor: not-allowed; opacity: 0.45; }
 .tracker-menu-items { min-width: 190px; }
+
+/* Category colours, checked for colour-blind separation in both themes */
+:root { --cat-1: #6a4ce2; --cat-2: #f47230; --cat-3: #00b894; --cat-4: #f2a600; --cat-5: #ee7fac; --cat-6: #008a17; --cat-7: #257de0; --cat-8: #ec4647; --cat-rest: #a5a2b0; }
+:root[data-theme="dark"] { --cat-1: #9887ef; --cat-2: #e76624; --cat-3: #00a888; --cat-4: #d28e05; --cat-5: #e24d8b; --cat-6: #0aac23; --cat-7: #338ced; --cat-8: #eb6263; --cat-rest: #6f6c7c; }

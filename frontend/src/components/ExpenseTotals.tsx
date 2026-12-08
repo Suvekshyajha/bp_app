@@ -4,8 +4,9 @@ import { addAmounts } from "../services/expenseMonths";
 import { formatAmount } from "../services/expenseText";
 import { UnitSwitch } from "./UnitSwitch";
 
-const SHADES = [1, 0.76, 0.56, 0.4, 0.28]; // the largest categories; the rest share the last
-const REST = 0.15;
+// One colour for each of the eight largest categories (--cat-1 … --cat-8 in
+// index.css); any beyond that are grey, never a repeat of an earlier colour.
+const COLOURS = 8;
 
 // The totals as the server added them up from the saved records: a donut of one
 // unit, and every category in the legend.
@@ -15,9 +16,10 @@ export function ExpenseTotals({ totals, label }: { totals: ExpenseTotal[] | null
   const unit = chosen !== null && units.includes(chosen) ? chosen : (units[0] ?? "");
   const slices = (totals ?? []).filter((line) => line.unit === unit).sort((a, b) => Number(b.total) - Number(a.total));
   const sum = addAmounts(slices.map((line) => line.total));
-  const shade = (line: ExpenseTotal) => {
+  const colour = (line: ExpenseTotal) => {
     const place = slices.indexOf(line);
-    return place < 0 ? 0 : (SHADES[place] ?? REST);
+    if (place < 0) return "transparent"; // another unit: not in the chart
+    return place < COLOURS ? `var(--cat-${place + 1})` : "var(--cat-rest)";
   };
   const shares = slices.map((line) => (Number(sum) ? (100 * Number(line.total)) / Number(sum) : 0));
 
@@ -34,7 +36,7 @@ export function ExpenseTotals({ totals, label }: { totals: ExpenseTotal[] | null
           <div className="tracker-donut">
             <svg viewBox="0 0 42 42" aria-hidden="true">
               {slices.map((line, index) => (
-                <circle key={line.category} cx="21" cy="21" r="15.915" style={{ opacity: shade(line) }}
+                <circle key={line.category} cx="21" cy="21" r="15.915" style={{ stroke: colour(line) }}
                   strokeDasharray={`${shares[index]} ${100 - shares[index]}`}
                   strokeDashoffset={25 - shares.slice(0, index).reduce((a, b) => a + b, 0)}>
                   <title>{line.category + ": " + formatAmount(line.total) + (unit ? " " + unit : "")}</title>
@@ -49,12 +51,13 @@ export function ExpenseTotals({ totals, label }: { totals: ExpenseTotal[] | null
           <ul className="expense-total-list">
             {[...totals].sort((a, b) => a.unit.localeCompare(b.unit) || Number(b.total) - Number(a.total)).map((line) => (
               <li key={line.category + "\u0000" + line.unit}>
-                <span><i className="tracker-swatch" style={{ opacity: shade(line) }} aria-hidden="true" />{line.category}</span>
+                <span><i className="tracker-swatch" style={{ background: colour(line) }} aria-hidden="true" />{line.category}</span>
                 <strong>{formatAmount(line.total) + (line.unit ? " " + line.unit : "")}</strong>
                 <span>{line.count === 1 ? "1 record" : line.count + " records"}</span>
               </li>
             ))}
           </ul>
+          {slices.length > COLOURS && <p className="tracker-stat">The {slices.length - COLOURS} smallest are shown in grey.</p>}
         </>
       )}
     </section>
