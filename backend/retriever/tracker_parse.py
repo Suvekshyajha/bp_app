@@ -430,7 +430,8 @@ def offered_list(reply: str) -> str:
 
 _EXERCISE = re.compile(
     r"^(?:i )?(?:just )?(?:did |done |completed )?(?:(\d{1,3}) ?(?:sets? of|x) ?)?(\d{1,4}) "
-    r"(push[- ]?ups?|pull[- ]?ups?|sit[- ]?ups?|chin[- ]?ups?|squats?|lunges?|burpees?|crunches|jumping jacks?)"
+    r"(push[- ]?ups?|pull[- ]?ups?|sit[- ]?ups?|chin[- ]?ups?|squats?|lunges?|burpees?|crunches|jumping jacks?"
+    r"|bench[- ]?press(?:es)?|dead[- ]?lifts?|shoulder press(?:es)?|leg press(?:es)?|(?:bicep )?curls?|dips)"
     r"(?: (today|yesterday)| this (?:morning|evening|afternoon))?(?: (?:in|to) [\w ]{1,40})?[.!]*$"
 )
 
@@ -451,6 +452,23 @@ def exercise_item(message: str) -> dict | None:
     sets, reps, name, day = found.groups()
 
     return {"amount": "", "unit": "", "category": name, "date_words": day or "", "sets": sets, "reps": reps}
+
+
+_CLAUSES = re.compile(r"[,;\n]|\b(?:and|then|also)\b")
+
+
+def split_exercises(message: str) -> tuple[list[str], str]:
+    """(the parts that are exercises, the rest) of a message that says several
+    things: "400rs on petrol and did 50 benchpress"."""
+
+    parts = [part.strip() for part in _CLAUSES.split(message) if part.strip()]
+
+    if len(parts) < 2:
+        return [], message
+
+    exercises = [part for part in parts if exercise_item(part)]
+
+    return exercises, ", ".join(part for part in parts if part not in exercises) if exercises else message
 
 
 _NO_UNIT_ANSWER = re.compile(r"^(?:no units?|none|no|nothing|skip|n/?a|-)[.!]?$")

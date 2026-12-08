@@ -201,6 +201,18 @@ async def node_read_tracker(state: TurnState) -> dict:
     changing = not correcting and tracker_parse.is_change_request(first)
     asks = followed is None and tracker_parse.asks_for_total(message)
 
+    # Spending and exercises said together are read apart: each has its own list
+    exercises, rest = tracker_parse.split_exercises(text)
+
+    if exercises and (correcting or changing or (followed and followed["offered"])):
+        exercises = []
+
+    if exercises:
+        if not any(char.isdigit() for char in rest):
+            return await _with_exercises(state, None, exercises)
+
+        text = rest  # the model sees only the rest, so a count is never read as money
+
     exercise = None if followed and not followed["offered"] else tracker_parse.exercise_item(message)
     shaped = bool(exercise) or tracker_parse.looks_like_log(message) or tracker_parse.looks_like_list(message)
 
@@ -313,9 +325,38 @@ async def node_read_tracker(state: TurnState) -> dict:
 
     where = {"list_id": destination["id"], "list_name": destination["name"]}
 
-    return {"tracker": {
-        "kind": "log", "records": [{**_plain(r), **where} for r in records], "missing": missing,
-    }}
+    placed = [{**_plain(r), **where} for r in records]
+
+    # No list said: where this category went before, else the model's pick. The card lets the user change it.
+    if named is None and not exercise and not (followed and followed["offered"]) and len(options) > 1:
+        for record in placed:
+            better = await _better_list(user_id, record, items, options)
+
+            if better:
+                record.update(list_id=better["id"], list_name=better["name"])
+
+    found = {"kind": "log", "records": placed, "missing": missing}
+
+    if exercises and not missing:
+        return await _with_exercises(state, found, exercises)
+
+    return {"tracker": found}
+
+
+async def _better_list(user_id: str, record: dict, items: list[dict], options: list[dict]) -> dict | None:
+    spending = {entry["id"]: entry for entry in options if entry["kind"] == "spending"}
+    past = await asyncio.to_thread(tracker_repo.list_records, user_id, None, None, record["category"], 1)
+    before = past["items"][0].get("list_id") if past["items"] else None
+
+    if before in spending:
+        return spending[before]
+
+    guess = next((
+        str(item.get("list") or "") for item in items
+        if tracker_parse.clean_category(item.get("category")) == record["category"]
+    ), "")
+
+    return next((entry for entry in spending.values() if entry["name"].casefold() == guess.casefold()), None)
 
 
 async def _add_to_list(state: TurnState, what: str, wanted: str) -> dict | None:
@@ -349,6 +390,30 @@ async def _add_to_list(state: TurnState, what: str, wanted: str) -> dict | None:
          "date_assumed": True, "list_id": target["id"], "list_name": target["name"]}
         for entry in items[: tracker_parse.MAX_RECORDS_PER_MESSAGE]
     ]}}
+
+
+async def _with_exercises(state: TurnState, found: dict | None, exercises: list[str]) -> dict:
+    """The exercises of a message, added to the records read from the rest of it."""
+
+    lists = await asyncio.to_thread(tracker_lists.all_lists, state["user_id"])
+    gym = next((entry for entry in lists if entry["kind"] == "workout"), None)
+    records = list(found["records"]) if found else []
+
+    if gym is None:
+        note = "To log the exercise too, create a workout list first."
+
+        if not records:
+            return {"tracker": {"kind": "say", "text": "To log exercises, create a workout list on the Tracker page first."}}
+
+        return {"tracker": {**found, "note": note}}
+
+    today = journal_dates.local_today(state.get("time_zone") or "")
+
+    for part in exercises:
+        done, _ = tracker_parse.ground([tracker_parse.exercise_item(part)], part, today, workout=True)
+        records += [{**_plain(r), "list_id": gym["id"], "list_name": gym["name"]} for r in done]
+
+    return {"tracker": {"kind": "log", "records": records, "missing": []}}
 
 
 def route_after_read(state: TurnState) -> str:
@@ -436,6 +501,9 @@ async def node_answer_tracker(state: TurnState) -> dict:
         reply = tracker_parse.nothing_to_correct()
     else:
         reply, changes = await _log(state, found)
+
+        if found.get("note"):
+            reply = f"{reply} {found['note']}"
 
     write(Token(reply))
     answer_id = await asyncio.to_thread(

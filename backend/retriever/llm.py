@@ -890,7 +890,7 @@ def _tracker_items(reply: str) -> list[dict]:
         item = {field: " ".join(str(record.get(field) or "").split()) for field in _TRACKER_FIELDS}
         item.update({
             field: " ".join(str(record.get(field)).split())
-            for field in _TARGET_FIELDS + _WORKOUT_FIELDS if record.get(field)
+            for field in _TARGET_FIELDS + _WORKOUT_FIELDS + ("list",) if record.get(field)
         })
 
         if any(item.values()):
@@ -919,7 +919,8 @@ async def extract_records(
         f"Known categories (hints only; use one only if the user wrote that word): {hints}\n"
         + (f"Last record in this chat: {last}\n" if last else "")
         + (
-            "The user's lists (a list the user names is where to save, never the category): "
+            "The user's lists (a list the user names is where to save, never the category; for each record also "
+            "give \"list\": the one of these it fits best): "
             + ", ".join(_safe(name) for name in lists[:30]) + "\n"
             if lists else ""
         )

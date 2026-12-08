@@ -1,8 +1,12 @@
 """Adding to a named list from chat, and the wordings that were missed."""
 
+import asyncio
+
 import pytest
 
 import llm
+import tracker_repo as tracker_records
+from turn import resolve_facts
 import tracker_lists
 import tracker_newlist as newlist
 import tracker_parse as parse
@@ -70,3 +74,88 @@ def test_other_wordings_for_a_tick_off_list(message, name):
     found = newlist.read_request(message)
 
     assert (found["name"], found["checklist"]) == (name, True)
+
+
+def records_of(name):
+    wanted = next(x["id"] for x in tracker_lists.all_lists(USER) if x["name"] == name)
+
+    return [r["category"] for r in tracker_records.list_records(USER, None, None, None, 20, list_id=wanted)["items"]]
+
+
+def approve(card, **changes):
+    return asyncio.run(resolve_facts(USER, card.thread_id, [{"index": i["index"], "approve": True, **changes} for i in card.items]))
+
+
+def test_priceless_checklist_items_are_really_saved(groceries):
+    approve(card_of(ask("add rice to the groceries list")))
+
+    assert records_of("Groceries") == ["rice"]
+
+
+def test_the_card_can_move_a_record_to_another_list(groceries):
+    groceries["items"] = [item(amount="400", unit="rs", category="petrol")]
+    other = tracker_lists.create_list(USER, "Travel", "spending")
+
+    approve(card_of(ask("spent 400 rs on petrol")), list_id=other["id"])
+
+    assert records_of("Travel") == ["petrol"]
+
+
+def test_a_misspelt_list_name_is_understood(groceries):
+    assert tracker_lists.find_in_text(USER, "spent 400rs on petrol add in epxense")["name"] == "Expenses"
+
+
+def test_without_a_name_the_models_pick_is_proposed(groceries):
+    groceries["items"] = [{**item(amount="90", unit="rs", category="milk"), "list": "Groceries"}]
+
+    assert card_of(ask("spent 90 rs on milk")).items[0]["list_name"] == "Groceries"
+
+
+MIXED = "spent 500rs on oil ,400rs on petrol and did 50 benchpress"
+
+
+def money(reply):
+    reply["items"] = [item(amount="500rs", unit="rs", category="oil"), item(amount="400rs", unit="rs", category="petrol")]
+
+
+def test_spending_and_exercise_in_one_message_go_to_their_lists(groceries):
+    money(groceries)
+    tracker_lists.create_list(USER, "Gym", "workout")
+
+    card = card_of(ask(MIXED))
+
+    assert [(i["category"], i["list_name"]) for i in card.items] == [
+        ("oil", "Expenses"), ("petrol", "Expenses"), ("benchpress", "Gym"),
+    ]
+    approve(card)
+    assert records_of("Gym") == ["benchpress"] and sorted(records_of("Expenses")) == ["oil", "petrol"]
+
+
+def test_without_a_workout_list_the_exercise_is_mentioned(groceries):
+    money(groceries)
+
+    events = ask(MIXED)
+
+    assert len(card_of(events).items) == 2 and "workout list" in done_of(events).answer
+
+
+def test_several_exercises_alone_go_to_the_workout_list(groceries):
+    tracker_lists.create_list(USER, "Gym", "workout")
+
+    card = card_of(ask("did 30 pushups and 20 squats"))
+
+    assert [(i["category"], i["list_name"]) for i in card.items] == [("pushups", "Gym"), ("squats", "Gym")]
+
+
+def test_a_question_about_one_item_keeps_the_exercise_apart(groceries):
+    tracker_lists.create_list(USER, "Gym", "workout")
+    groceries["items"] = [item(amount="500rs", unit="rs", category=""), item(amount="400rs", unit="rs", category="petrol")]
+
+    assert done_of(ask(MIXED)).answer == "What was the 500 for?"
+
+    money(groceries)
+    card = card_of(ask("oil"))
+
+    assert [(i["category"], i["list_name"]) for i in card.items] == [
+        ("oil", "Expenses"), ("petrol", "Expenses"), ("benchpress", "Gym"),
+    ]

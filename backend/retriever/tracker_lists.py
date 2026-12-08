@@ -8,6 +8,7 @@ filters by user_id.
 
 import re
 import uuid
+from difflib import SequenceMatcher
 from datetime import datetime, timezone
 
 from database import SessionLocal
@@ -210,10 +211,27 @@ def workout_names(user_id: str) -> list[str]:
         return [row.name for row in _mine(db, user_id).filter(TrackerList.kind == "workout").all()]
 
 
+_ASKED_FOR = re.compile(r"(?<!\w)(?:add|put|save|log)\b.*?\b(?:in|to|on|into|under)\s+(?:the\s+|my\s+)?([a-z]{3,40})")
+
+
+def _nearly_named(words: str, rows):
+    """The one list whose name is close to the word after "add ... in"."""
+
+    found = _ASKED_FOR.search(words)
+
+    if not found:
+        return None
+
+    said = found[1].rstrip("s")
+    close = [row for row in rows if SequenceMatcher(None, said, _key(row.name).rstrip("s")).ratio() >= 0.8]
+
+    return close[0] if len(close) == 1 else None
+
+
 def find_in_text(user_id: str, message: str) -> dict | None:
     """The list a message names ("add milk 60 to groceries"): a whole list name
-    in the user's own words, the longest if several. None when no name is
-    said; a near miss is never guessed."""
+    in the user's own words, the longest if several. After "add in ..." a
+    singular, plural or slightly misspelt name counts too. Else None."""
 
     words = " ".join(str(message or "").casefold().split())
     best: TrackerList | None = None
@@ -226,5 +244,8 @@ def find_in_text(user_id: str, message: str) -> dict | None:
 
             if re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", words) and (best is None or len(name) > len(_key(best.name))):
                 best = row
+
+        if best is None:
+            best = _nearly_named(words, _mine(db, user_id).all())
 
         return _dict(best) if best else None
