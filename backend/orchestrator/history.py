@@ -319,6 +319,25 @@ class FactDecision(BaseModel):
     unit: str | None = Field(default=None, max_length=20)
     category: str | None = Field(default=None, max_length=40)
     list_id: str | None = Field(default=None, max_length=36)
+    # Workout records only ("-" = cleared)
+    sets: str | None = Field(default=None, max_length=5)
+    reps: str | None = Field(default=None, max_length=5)
+    weight: str | None = Field(default=None, max_length=10)
+    weight_unit: str | None = Field(default=None, max_length=10)
+    minutes: str | None = Field(default=None, max_length=5)
+
+
+_WORKOUT_FIELDS = {"sets", "reps", "weight", "weight_unit", "minutes"}
+
+
+def _decision(d: FactDecision) -> dict:
+    """The workout values are passed on only when the user changed them."""
+
+    return {
+        **d.model_dump(exclude=_WORKOUT_FIELDS),
+        **d.model_dump(include=_WORKOUT_FIELDS, exclude_none=True),
+        "date": d.date.isoformat() if d.date else None,
+    }
 
 
 class ResolveRequest(BaseModel):
@@ -340,7 +359,7 @@ async def resolve_fact_proposal(
     try:
         result = await chat_client.resolve_fact_proposal(
             user.id, thread_id,
-            [{**d.model_dump(), "date": d.date.isoformat() if d.date else None} for d in data.decisions],
+            [_decision(d) for d in data.decisions],
         )
     except ChatServiceError as error:
         if error.code == grpc.StatusCode.NOT_FOUND:

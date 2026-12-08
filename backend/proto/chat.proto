@@ -312,6 +312,12 @@ message FactDecision {
     string unit = 7;            // record only (empty = as proposed)
     string category = 8;        // record only (empty = as proposed)
     string list_id = 9;         // record only: another list to save into (empty = as proposed)
+    // workout records only: empty = as proposed, "-" = cleared
+    string sets = 10;
+    string reps = 11;
+    string weight = 12;
+    string weight_unit = 13;
+    string minutes = 14;
 }
 
 message ResolveFactProposalRequest {

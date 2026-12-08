@@ -17,7 +17,25 @@ interface Choice {
   unit: string;
   category: string;
   listId: string;
+  sets: string; // workouts only
+  reps: string;
+  weight: string;
+  weight_unit: string;
+  minutes: string;
 }
+
+// The workout boxes: what is typed, and what counts as valid (empty clears it)
+const WORKOUT_FIELDS = [
+  { key: "sets", label: "Sets", valid: /^([1-9]\d{0,2})?$/ },
+  { key: "reps", label: "Reps", valid: /^([1-9]\d{0,3})?$/ },
+  { key: "weight", label: "Weight", valid: /^(\d{1,4}(\.\d{1,2})?)?$/ },
+  { key: "weight_unit", label: "Weight unit", valid: /^.{0,10}$/ },
+  { key: "minutes", label: "Minutes", valid: /^([1-9]\d{0,3})?$/ },
+] as const;
+
+type WorkoutKey = (typeof WORKOUT_FIELDS)[number]["key"];
+
+const proposed = (item: ProposedFact, key: WorkoutKey) => String(item[key] || "");
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const isJournal = (item: ProposedFact) => item.kind === "journal";
@@ -41,6 +59,8 @@ export function FactApproval({
       approve: true, text: item.text, title: item.title ?? "", date: item.date ?? "",
       amount: item.detail_text && Number(item.amount) === 0 ? "" : (item.amount ?? ""), // a workout may have none
       unit: item.unit ?? "", category: item.category ?? "", listId: item.list_id ?? "",
+      sets: proposed(item, "sets"), reps: proposed(item, "reps"), weight: proposed(item, "weight"),
+      weight_unit: proposed(item, "weight_unit"), minutes: proposed(item, "minutes"),
     })),
   );
   const [editing, setEditing] = useState<number | null>(null);
@@ -67,7 +87,8 @@ export function FactApproval({
     if (!choice.approve) return false;
 
     if (isRecord(item)) {
-      return amountOk(item, choice) && cleanCategory(choice.category) !== "" && DAY.test(choice.date);
+      const detailOk = !item.detail_text || WORKOUT_FIELDS.every(({ key, valid }) => valid.test(choice[key].trim()));
+      return detailOk && amountOk(item, choice) && cleanCategory(choice.category) !== "" && DAY.test(choice.date);
     }
 
     return choice.text.trim().length > 0 && (!isJournal(item) || DAY.test(choice.date));
@@ -92,6 +113,10 @@ export function FactApproval({
       ...(category !== item.category ? { category } : {}),
       ...(choice.date !== item.date ? { date: choice.date } : {}),
       ...(choice.listId !== (item.list_id ?? "") ? { list_id: choice.listId } : {}),
+      ...Object.fromEntries(
+        WORKOUT_FIELDS.filter(({ key }) => item.detail_text && choice[key].trim() !== proposed(item, key))
+          .map(({ key }) => [key, choice[key].trim() || NO_UNIT]),
+      ),
     };
   };
 
@@ -208,6 +233,25 @@ export function FactApproval({
                         onChange={(event) => change(position, { category: event.target.value })}
                       />
                     </span>
+                    {item.detail_text && (
+                      <span className="record-proposal-fields">
+                        {WORKOUT_FIELDS.map(({ key, label, valid }) => (
+                          <label key={key} className="record-workout-field">
+                            <span>{label}</span>
+                            <input name={"record-" + key}
+                              className="fact-approval-input"
+                              type="text"
+                              inputMode={key === "weight_unit" ? "text" : "decimal"}
+                              value={choice[key]}
+                              maxLength={10}
+                              aria-invalid={!valid.test(choice[key].trim())}
+                              disabled={busy || !choice.approve}
+                              onChange={(event) => change(position, { [key]: event.target.value })}
+                            />
+                          </label>
+                        ))}
+                      </span>
+                    )}
                     <span className="journal-proposal-date">
                       <input name="record-date"
                         type="date"
@@ -240,7 +284,6 @@ export function FactApproval({
                     ) : (
                       <span className="fact-approval-previous">Saving to {item.list_name}</span>
                     ))}
-                    {item.detail_text && <span className="fact-approval-previous">{item.detail_text}</span>}
                     {item.previous && <span className="fact-approval-previous">Was: {item.previous}</span>}
                     {badAmount && (
                       <span className="fact-approval-previous">Enter an amount above 0 with up to 2 decimals.</span>

@@ -776,6 +776,11 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
                 "unit": d.unit[:tracker_parse.MAX_UNIT_CHARS],
                 "category": d.category[:tracker_parse.MAX_CATEGORY_CHARS],
                 "list_id": d.list_id[:36],
+                "sets": d.sets[:5],
+                "reps": d.reps[:5],
+                "weight": d.weight[:10],
+                "weight_unit": d.weight_unit[:10],
+                "minutes": d.minutes[:5],
             }
             for d in request.decisions[:20]
         ]

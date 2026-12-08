@@ -173,6 +173,23 @@ async def _save_journal(state: TurnState, approved: list[dict]) -> int:
     return saved
 
 
+def _edited_detail(proposed: dict, decision: dict) -> dict:
+    """The workout values after the card's edits. An empty box keeps the
+    proposed value, "-" clears it, an invalid value keeps the proposed one."""
+
+    detail = dict(proposed)
+
+    for field in ("sets", "reps", "weight", "weight_unit", "minutes"):
+        typed = str(decision.get(field) or "").strip()
+
+        if typed == tracker_parse.NO_UNIT:
+            detail.pop(field, None)
+        elif typed and field in tracker_workout.clean({"weight": "1", field: typed}):
+            detail[field] = typed
+
+    return tracker_workout.clean(detail)
+
+
 async def _save_records(state: TurnState, approved: list[dict]) -> int:
     """Save the approved number records, with the values the user saw (and
     edited) on the card. An edit that is not valid keeps the proposed value.
@@ -182,6 +199,10 @@ async def _save_records(state: TurnState, approved: list[dict]) -> int:
 
     for entry in approved:
         change, decision = entry["change"], entry["decision"]
+
+        if change.get("detail"):
+            change = {**change, "detail": _edited_detail(change["detail"], decision)}
+
         # The card can move a new record to another of the user's lists
         picked = str(decision.get("list_id") or "") if change["op"] != "update" else ""
         list_id = picked or change.get("list_id") or ""

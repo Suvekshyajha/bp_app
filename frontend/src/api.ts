@@ -338,6 +338,7 @@ export async function resolveFactProposal(
     list_id?: string;
     index: number; approve: boolean; text?: string; title?: string; date?: string;
     amount?: string; unit?: string; category?: string; // number records only
+    sets?: string; reps?: string; weight?: string; weight_unit?: string; minutes?: string; // workouts only
   }[],
 ): Promise<{ remembered: string[]; journaled: number; recorded: number }> {
   const body = await sendJson<{ remembered: string[]; journaled?: number; recorded?: number }>(

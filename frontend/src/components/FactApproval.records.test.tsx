@@ -22,6 +22,7 @@ const bench = {
   list_id: "w1", list_name: "Gym", sets: 3, reps: 10, weight: "40", weight_unit: "kg", minutes: 0,
   detail_text: "3 x 10 at 40 kg",
 };
+const box = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 const journal = {
   index: 2, kind: "journal", op: "add", title: "Day", text: "A good day.", previous: "", date: "2026-12-03", date_unsure: false,
 };
@@ -186,7 +187,9 @@ describe("FactApproval with number records", () => {
   it("a workout shows its details and an empty amount instead of 0", () => {
     render(<FactApproval proposal={proposal(bench)} onResolved={vi.fn()} />);
 
-    expect(screen.getByText("3 x 10 at 40 kg")).toBeTruthy();
+    expect(box("Sets").value).toBe("3");
+    expect(box("Reps").value).toBe("10");
+    expect(box("Weight").value).toBe("40");
     expect(screen.getByText("Saving to Gym")).toBeTruthy();
     expect(amount().value).toBe("");
     expect(category().value).toBe("bench press");
@@ -214,7 +217,32 @@ describe("FactApproval with number records", () => {
     render(<FactApproval proposal={proposal({ ...bench, amount: "5", unit: "km", detail_text: "28 min", minutes: 28 })} onResolved={vi.fn()} />);
 
     expect(amount().value).toBe("5");
-    expect(screen.getByText("28 min")).toBeTruthy();
+    expect(box("Minutes").value).toBe("28");
+  });
+
+  it("sends the workout values the user changed, and a cleared one as a dash", async () => {
+    render(<FactApproval proposal={proposal(bench)} onResolved={vi.fn()} />);
+
+    type(box("Sets"), "4");
+    type(box("Weight"), "");
+    fireEvent.click(save(/^Save/));
+
+    await waitFor(() => expect(api.resolveFactProposal).toHaveBeenCalled());
+    expect(api.resolveFactProposal.mock.calls[0][1]).toEqual([{ index: 0, approve: true, sets: "4", weight: "-" }]);
+  });
+
+  it("refuses reps that are not a whole number", () => {
+    render(<FactApproval proposal={proposal(bench)} onResolved={vi.fn()} />);
+
+    type(box("Reps"), "ten");
+
+    expect(save(/^Save/).disabled).toBe(true);
+  });
+
+  it("an ordinary record has no workout boxes", () => {
+    render(<FactApproval proposal={proposal(lunch)} onResolved={vi.fn()} />);
+
+    expect(screen.queryByLabelText("Sets")).toBeNull();
   });
 
   it("an ordinary record still needs an amount", () => {

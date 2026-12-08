@@ -305,3 +305,20 @@ def test_without_the_model_both_parts_survive_a_follow_up(ai, monkeypatch):
 
     assert kinds(events) == [("record", "momo"), ("journal", "I visited my friend and watched a movie")]
     assert not any("friend" in message for message in seen)
+
+
+@pytest.mark.parametrize("edits, expected", [
+    ({}, {"sets": 4, "reps": 10, "weight": "40", "weight_unit": "kg"}),
+    ({"sets": "5", "reps": "8", "weight": "42.5"}, {"sets": 5, "reps": 8, "weight": "42.5", "weight_unit": "kg"}),
+    ({"weight": "-", "minutes": "15"}, {"sets": 4, "reps": 10, "minutes": 15}),
+    ({"sets": "lots"}, {"sets": 4, "reps": 10, "weight": "40", "weight_unit": "kg"}),
+])
+def test_workout_values_edited_on_the_card_are_saved(ai, edits, expected):
+    tracker_lists.all_lists(USER)
+    tracker_lists.create_list(USER, "Gym", "workout")
+    ai("add", records=[record("squats", sets=4, reps=10, weight=40, weight_unit="kg")])
+    card = card_of(ask("today did 4x10 squats 40kg"))
+
+    resolve(card.thread_id, [{"index": 0, "approve": True, **edits}])
+
+    assert stored()[0]["detail"] == expected
