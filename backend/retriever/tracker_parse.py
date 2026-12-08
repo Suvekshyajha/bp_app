@@ -2,7 +2,7 @@
 
 The model only copies words out of the message (see llm.extract_records).
 Nothing it returns is used unless it is also in the user's own words: an
-amount must be a number the message contains, a category and a unit must
+amount must be a number the message contains (in digits or words), a category and a unit must
 appear in the message, and a day comes only from date words the message
 contains. A value that fails these counts as missing, and the user is asked.
 Every reply sentence here is fixed text; none repeats what the model wrote.
@@ -13,6 +13,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 import journal_dates
+import tracker_numbers
 import tracker_workout
 
 MAX_RECORDS_PER_MESSAGE = 20  # the most a card can hold (the approval takes 20 decisions)
@@ -41,12 +42,6 @@ _CORRECTION = re.compile(
     r"|it was|that was|it should be|that should be|should be|change (?:that|it) to)\b"
     r"[\s,:-]*(?:(?:it|that) (?:was|is|should be)|i meant|i mean|make (?:that|it)|should be|to)?"
     r"[\s,:-]*(?:rs\.?|inr|usd)?\s*[₹$€£]?\s*\d"
-)
-_NUMBER = re.compile(
-    r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)(?![\w])"
-    # "1.5k", "2 lakh": a size word after the number changes its meaning
-    r"(?!\s*(?:k|m|b|cr|lakhs?|lacs?|crores?|thousand|million|billion)\b)",
-    re.IGNORECASE,
 )
 _PLAIN_AMOUNT = re.compile(r"^\d{1,10}(?:\.\d{1,2})?$")
 _CURRENCY = re.compile(r"[₹$€£\s]|^(?:rs\.?|inr|usd|eur|gbp)", re.IGNORECASE)
@@ -91,16 +86,33 @@ def could_be_short_log(message: str) -> bool:
     return 0 < len(text) <= MAX_MESSAGE_CHARS and not text.endswith("?")
 
 
+# A number written in words counts only next to one of these ("I have two cats" does not)
+_LOG_CUE = re.compile(
+    r"\b(?:spent|spend|paid|bought|cost|costs|earned|gave|ran|walked|jogged|cycled|swam|rode|lifted"
+    r"|rs|inr|rupees|usd|dollars|km|minutes|mins|hours|pages|sets|reps|kg)\b"
+)
+
+
 def looks_like_log(message: str) -> bool:
-    """A short statement with a number in it. Questions, long text and text
-    with no digit never reach the model."""
+    """A short statement with a number in it: digits, or a number in words
+    next to a word about spending or activity. Questions and long text never
+    reach the model."""
 
     text = _squash(message)
 
-    if not text or len(text) > MAX_MESSAGE_CHARS or not re.search(r"\d", text):
+    if not text or len(text) > MAX_MESSAGE_CHARS or text.endswith("?"):
         return False
 
-    return not (text.endswith("?") or _QUESTION_START.match(text))
+    spoken = tracker_numbers.spans(text)
+
+    if not re.search(r"\d", text) and not (spoken and _LOG_CUE.search(text)):
+        return False
+
+    # "did three sets" is a statement, though "did" usually starts a question
+    if text.startswith("did ") and any(start == 4 for _, start, _ in spoken):
+        return True
+
+    return not _QUESTION_START.match(text)
 
 
 _TOTAL_TOPIC = re.compile(
@@ -129,6 +141,11 @@ def is_correction(message: str) -> bool:
     """"sorry, it was 350", "actually 350", "make that 350"."""
 
     text = _squash(re.sub(r"[^\w\s.'₹$€£-]", " ", message or ""))
+
+    # "actually fifty" reads as "actually 50"; small words ("one of those days") stay
+    for value, start, end in reversed(tracker_numbers.spans(text)):
+        if value >= 10:
+            text = f"{text[:start]}{value:f}{text[end:]}"
 
     return len(text) <= 60 and _CORRECTION.match(text) is not None
 
@@ -167,15 +184,7 @@ def clean_unit(text: str) -> str:
 
 
 def numbers_in(message: str) -> set[Decimal]:
-    found = set()
-
-    for token in _NUMBER.findall(message or ""):
-        try:
-            found.add(Decimal(token.replace(",", "")))
-        except InvalidOperation:
-            continue
-
-    return found
+    return {value for value, _, _ in tracker_numbers.spans(message) if value <= MAX_AMOUNT}
 
 
 def _tidy(text: str, limit: int) -> str:
@@ -183,11 +192,22 @@ def _tidy(text: str, limit: int) -> str:
 
 
 def _written_amount(item: dict, message: str) -> str:
-    """The amount as the user wrote it, if it is a number in their message."""
+    """The amount the model copied, if it is a number in the user's message:
+    as written when it is plain ("Rs 450"), else in digits ("1.2k" is "1200")."""
 
-    amount = _parse_amount(item.get("amount"))
+    copied = str(item.get("amount") or "").strip()
+    amount = _parse_amount(copied)
 
-    return str(item["amount"]).strip() if amount is not None and amount in numbers_in(message) else ""
+    if amount is None:
+        said = set() if copied.startswith("-") else numbers_in(copied)
+
+        if len(said) != 1:
+            return ""
+
+        copied = format(said.pop().normalize(), "f")
+        amount = _parse_amount(copied)
+
+    return copied if amount is not None and amount in numbers_in(message) else ""
 
 
 def ground(
@@ -244,7 +264,7 @@ def ground(
         day = journal_dates.resolve(words, today) if words and words in text else None
 
         record = {
-            "amount": _parse_amount(raw["amount"]) if written else Decimal(0),
+            "amount": _parse_amount(written) if written else Decimal(0),
             "unit": unit if written else "",
             "category": category,
             "date": day or today,
@@ -271,7 +291,7 @@ def ground_correction(item: dict, message: str, today: date) -> dict:
     changes: dict = {}
 
     if _written_amount(item, message):
-        changes["amount"] = _parse_amount(item["amount"])
+        changes["amount"] = _parse_amount(_written_amount(item, message))
 
     category = _tidy(item.get("category"), MAX_CATEGORY_CHARS)
     unit = _tidy(item.get("unit"), MAX_UNIT_CHARS)

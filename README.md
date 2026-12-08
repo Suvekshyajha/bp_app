@@ -1318,6 +1318,7 @@ Log things with a number, in chat or on the **Expense Tracker** page (`/expenses
 **In chat.**
 
 - "Spent 450 on lunch" or "Ran 5 km in 28 min" makes an approval card that shows exactly what will be saved. Nothing is saved until you press **Save**, and you can change the amount, unit, category and day first. A day you did not say is shown as "Today (you didn't say a day)".
+- Amounts can be written in words or with a size word: "paid four hundred for lunch", "spent 1.2k on shoes", "2 lakh". A number in words is looked at only next to a word about spending or activity ("I have two cats" is not), and the "k" in "ran 5k" is a distance, never 5000.
 - "Ran 5 km and spent 300 on coffee" gives two separate records on one card (at most 5 per message).
 - "Spent 450" with no category gets one short question ("What was the 450 for?"), and a record with no unit gets "What unit is the 450 in?". Answer with a unit, or say "no unit" to leave it empty. Your answer is joined to your earlier message, so the record completes (up to 4 questions in a row). The app never fills in a value you did not say: the amount, unit and category must be words that are in your own message.
 - "Sorry, it was 350" changes the latest record of the chat (the card shows the old values), instead of adding a second one.

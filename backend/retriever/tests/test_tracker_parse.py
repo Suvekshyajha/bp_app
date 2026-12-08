@@ -45,9 +45,7 @@ def test_amount_forms_that_are_read(amount, message, expected):
 
 
 @pytest.mark.parametrize("amount, message", [
-    ("1.5k", "spent 1.5k on rent"),
     ("1.5", "spent 1.5k on rent"),  # the model dropped the k: still not the user's number
-    ("four hundred", "spent four hundred on rent"),
     ("-20", "spent -20 on rent"),
     ("0", "spent 0 on rent"),
     ("1e9", "spent 1e9 on rent"),
