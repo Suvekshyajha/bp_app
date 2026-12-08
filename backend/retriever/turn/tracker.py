@@ -25,6 +25,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
+import chat_actions
 import facts_repo
 import journal_dates
 import journal_update
@@ -180,8 +181,10 @@ async def node_read_tracker(state: TurnState) -> dict:
     # "add a new list" and the answers to the questions that follow it
     if len(message) <= 2 * tracker_newlist.MAX_ANSWER_CHARS:
         history = await asyncio.to_thread(repository.recent_messages, state["conversation_id"], 2)
+        today = journal_dates.local_today(state.get("time_zone") or "")
         said = (
-            await asyncio.to_thread(tracker_browse.reply, state["user_id"], message, history)
+            await asyncio.to_thread(chat_actions.reply, state["user_id"], message, history, today)
+            or await asyncio.to_thread(tracker_browse.reply, state["user_id"], message, history)
             or await asyncio.to_thread(tracker_newlist.reply, state["user_id"], message, history)
         )
 
@@ -369,7 +372,7 @@ async def _better_list(user_id: str, record: dict, items: list[dict], options: l
     return next((entry for entry in spending.values() if entry["name"].casefold() == guess.casefold()), None)
 
 
-async def _add_to_list(state: TurnState, what: str, wanted: str) -> dict | None:
+async def _add_to_list(state: TurnState, what: str, wanted: str, said_list: bool = True) -> dict | None:
     """Adding to a named list: ask what, or put priceless items on a checklist.
     None leaves the message to the ordinary reading (a price, another kind of list)."""
 
@@ -378,7 +381,7 @@ async def _add_to_list(state: TurnState, what: str, wanted: str) -> dict | None:
     target = next((entry for entry in lists if entry["name"].casefold() in (key, key + " list")), None)
 
     if target is None:
-        if what:
+        if what or not said_list:
             return None
 
         name = wanted[:1].upper() + wanted[1:]

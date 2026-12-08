@@ -238,6 +238,28 @@ def get_entry(user_id: str, entry_id: str) -> dict:
         return _entry(row)
 
 
+def days_with_entries(user_id: str, date_from: date, date_to: date) -> list[date]:
+    """The days in this range that have an entry, newest first."""
+
+    with SessionLocal() as db:
+        rows = db.query(JournalEntry.entry_date).filter(
+            JournalEntry.user_id == user_id, JournalEntry.entry_date >= date_from, JournalEntry.entry_date <= date_to,
+        ).distinct().order_by(JournalEntry.entry_date.desc()).all()
+
+    return [row[0] for row in rows]
+
+
+def ids_between(user_id: str, date_from: date, date_to: date) -> list[dict]:
+    """[{"id", "date", "preview"}] of the entries on these days, newest first."""
+
+    with SessionLocal() as db:
+        rows = db.query(JournalEntry).filter(
+            JournalEntry.user_id == user_id, JournalEntry.entry_date >= date_from, JournalEntry.entry_date <= date_to,
+        ).order_by(JournalEntry.entry_date.desc(), JournalEntry.created_at.desc()).all()
+
+        return [{"id": row.id, "date": row.entry_date, "preview": " ".join((row.content or "").split())[:40]} for row in rows]
+
+
 def latest_for_change(user_id: str, conversation_id: str, day: date | None, wanted=None) -> dict | None:
     """The entry a chat means by "my journal entry": of the day given, else the
     newest one saved from this chat, else the newest. {"id", "title",

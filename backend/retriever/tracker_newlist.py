@@ -26,8 +26,8 @@ _REQUEST = re.compile(
     re.IGNORECASE,
 )
 _ADD = re.compile(
-    r"^(?:(?:please|can you|could you|i want to|i need to|i would like to)\s+)*add\s+(?P<what>.+?)\s+"
-    r"(?:to|on|in|into)\s+(?:the\s+|my\s+)?(?P<list>.+?)\s+list$",
+    r"^(?:(?:please|can you|can yo|could you|i want to|i need to|i would like to)\s+)*(?:add|put|include|insert)\s+(?P<what>.+?)\s+"
+    r"(?:to|on|in|into)\s+(?:the\s+|my\s+)?(?P<list>.+?)(?P<suffix>\s+(?:check\s?list|list))?(?:\s+(?:please|too|as well))?$",
     re.IGNORECASE,
 )
 _SOME_ITEM = re.compile(r"^(?:(?:a|an|some|one)\s+)?(?:new\s+)?(?:items?|things?|something)$", re.IGNORECASE)
@@ -40,6 +40,29 @@ _CHECKLIST = re.compile(
 _YES = {"yes", "yeah", "yep", "sure", "ok", "okay", "yes please", "checklist", "a checklist", "yes checklist"}
 _NO = {"no", "nope", "no thanks", "not a checklist", "normal", "a normal list", "no checklist"}
 _CANCEL = {"cancel", "never mind", "nevermind", "stop", "forget it"}
+# Talk and commands, told apart from items that merely start the same way
+# ("no sugar biscuits" and "can of beans" are items)
+_CHATTER = {"thanks", "thank", "you", "ok", "okay", "yes", "no", "nope", "sure", "hi", "hello", "hey", "nothing", "none",
+            "cancel", "stop", "please", "bye", "good", "great", "nice", "cool", "fine", "not", "now", "never", "mind",
+            "nevermind", "forget", "it", "that", "wait", "help", "much", "so"}
+_COMMAND = re.compile(
+    r"^(?:delete|remove|clear|show|what|why|how|who|when|where|(?:can|could|will|would) (?:you|i|we)|i (?:am|dont|don't|do not|changed)"
+    r"|you |dont|don't|do not|no (?:thanks|need|more)|never ?mind|forget )\b"
+)
+_LEAD = re.compile(r"^(?:(?:please|also|and|then|add|i want|i need|i would like|get me|buy)\s+)+", re.IGNORECASE)
+_TAIL = re.compile(r"(?:\s+(?:please|too|as well))+$", re.IGNORECASE)
+
+
+def is_talk(text: str) -> bool:
+    words = _clean(text).casefold().replace(",", " ").split()
+
+    return not words or set(words) <= _CHATTER or bool(_COMMAND.match(" ".join(words)))
+
+
+def without_politeness(text: str) -> str:
+    """"also add eggs please" is "eggs"."""
+
+    return _TAIL.sub("", _LEAD.sub("", _clean(text)))
 
 
 def _clean(text: str) -> str:
@@ -103,9 +126,10 @@ def read_request(message: str) -> dict | None:
     return {"name": name, "checklist": checklist, "kind": kind}
 
 
-def read_add(message: str) -> tuple[str, str] | None:
-    """(what to add, the list's name) for "add ... to the X list". What is ""
-    when no item is named ("add an item")."""
+def read_add(message: str) -> tuple[str, str, bool] | None:
+    """(what to add, the list's name, whether "list" was said) for "add ... to
+    X". What is "" when no item is named ("add an item"). Without "list", X
+    counts only when the user has a list of that name."""
 
     found = _ADD.match(_clean(message))
 
@@ -114,13 +138,17 @@ def read_add(message: str) -> tuple[str, str] | None:
 
     what = found["what"].strip()
 
-    return ("" if _SOME_ITEM.match(what) else what), found["list"].strip()
+    return ("" if _SOME_ITEM.match(what) else what), found["list"].strip(), bool(found["suffix"])
 
 
 def plain_items(text: str) -> list[str]:
     """"milk, eggs and rice" as items; [] when it has a number or is a sentence."""
 
-    items = [part.strip(" .!").casefold() for part in re.split(r",|\band\b", _clean(text)) if part.strip(" .!")]
+    if is_talk(text):
+        return []
+
+    text = without_politeness(text)
+    items = [part.strip(" .!").casefold() for part in re.split(r",|\band\b", text) if part.strip(" .!")]
 
     if any(char.isdigit() for char in text) or "?" in text or any(len(item.split()) > 3 or len(item) > 40 for item in items):
         return []
@@ -211,7 +239,7 @@ def reply(user_id: str, message: str, history: list[dict]) -> str | None:
     text, said = _without_checklist(re.sub(r"^(?:call it|name it|it'?s)\s+", "", answer, flags=re.IGNORECASE))
     name = _name(text)
 
-    if not name:
+    if not name or is_talk(name):
         return None
 
     if said is not None:

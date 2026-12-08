@@ -4,6 +4,7 @@ answer (the generate node)."""
 import asyncio
 import logging
 import os
+import re
 import time
 
 import chat_title
@@ -225,6 +226,24 @@ def _checked(answer: str, excerpts: list[dict]) -> str:
     return answer
 
 
+# The model cannot save anything. When its words say it did, the app says otherwise
+_CLAIM = re.compile(
+    r"\b(?:confirmation|approval)\s+(?:card|box)\b[^.\n]{0,30}\b(?:will|should)\b"
+    r"|\bi(?:[’']ve|[’']ll| have| will)?\s+(?:just\s+)?"
+    r"(?:add(?:ed)?|saved?|updated?|deleted?|removed?|changed?|logged|log|recorded|record)\b"
+    r"[^.\n]{0,80}\b(?:list|checklist|journal|tracker|expenses?|entry|record)\b",
+    re.IGNORECASE,
+)
+NOT_DONE = (
+    "Note: nothing was actually saved or changed. I could not read that as a command. "
+    'Try "add milk to groceries list" or "update my journal entry: ...", or use the Tracker or Journal page.'
+)
+
+
+def false_claim(answer: str) -> bool:
+    return bool(_CLAIM.search(answer))
+
+
 async def _workout_offer(state: TurnState) -> str:
     """The fixed offer to log a workout, or "" when this message is not one."""
 
@@ -329,6 +348,11 @@ async def node_generate(state: TurnState) -> dict:
             extra = f"\n\n{offer}" if parts else offer
             parts.append(extra)
             sender.add(extra)
+
+        if care_level == "normal" and false_claim("".join(parts)):
+            logger.warning("The answer claimed a change that was not made")
+            parts.append(f"\n\n{NOT_DONE}")
+            sender.add(f"\n\n{NOT_DONE}")
 
     except Exception as error:
         # The model or the network failed: nothing half-written is saved

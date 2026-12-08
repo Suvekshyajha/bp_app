@@ -86,3 +86,24 @@ def test_many_ways_of_asking_for_a_list(lists, message):
 ])
 def test_talk_that_only_mentions_a_list_is_left_alone(lists, message):
     assert say(message) == "ok"
+
+
+@pytest.mark.parametrize("message", [
+    "show all items in groceries and total", "show groceries with the total", "show items in groceries",
+    "show my groceries and totals please", "groceries items and total",
+])
+def test_a_list_name_with_total_or_items_but_no_word_list(lists, message):
+    assert "Total: 1900 rs" in say(message)
+
+
+@pytest.mark.parametrize("message", [
+    "whats in Groceries", "what is in groceries", "what's inside groceries", "show groceries", "open groceries",
+    "check groceries", "show me groceries",
+])
+def test_a_list_name_alone_is_enough(lists, message):
+    assert "Total: 1900 rs" in say(message)
+
+
+@pytest.mark.parametrize("message", ["what is in a samosa", "show me the weather", "what is groceries", "i am in groceries"])
+def test_similar_talk_is_still_chat(lists, message):
+    assert say(message) == "ok"

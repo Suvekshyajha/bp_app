@@ -14,9 +14,11 @@ _WHICH = "Which one would you like to see? Reply with its name or number."
 # Matched on words, not on whole sentences: people ask in many ways
 _LOOK = {"show", "see", "view", "open", "display", "check", "tell", "what", "whats", "which", "items", "names", "many", "list"}
 # Anything else being asked: leave it to the rest of the chat
-_OTHER = {"add", "create", "make", "new", "delete", "remove", "rename", "clear", "spent", "spend", "paid", "bought",
+_OTHER = {"add", "put", "include", "insert", "create", "make", "new", "delete", "remove", "rename", "clear", "spent", "spend", "paid", "bought",
           "much", "should", "ideas", "suggest", "write", "how's", "python", "work"}
 _MAX_WORDS = 12
+# What may follow a list's name without changing what is asked: "expenses and total"
+_TRAILING = {"and", "with", "the", "its", "total", "totals", "items", "please", "too", "also"}
 _CHOICE = re.compile(r"^(?:(?:show|open|see|view)(?: me)?\s+)?(?:the\s+|my\s+)?(?P<name>.+?)(?:\s+(?:list|one))?$")
 
 
@@ -84,9 +86,19 @@ def _asks_for_all(words: list[str]) -> bool:
     return plural and mine
 
 
+def _points_at(before: list[str], words: list[str]) -> bool:
+    """"show groceries", "whats in groceries": enough without "my" or "list"."""
+
+    shows = before in (["show"], ["show", "me"], ["open"], ["view"], ["see"], ["check"])
+    inside = before[-1:] in (["in"], ["inside"]) and words[0] in ("what", "whats", "show")
+
+    return shows or inside
+
+
 def _named(words: list[str], lists: list[dict]) -> dict | None:
     """The list a request to look at one names: "whats in my groceries list".
-    Without the word "list" the name has to end the message ("my groceries",
+    Without the word "list" the name has to end the message, bar words like
+    "and total", and "my", "items" or "total" must be said ("my groceries",
     not "my groceries bag")."""
 
     singles = [_single(word) for word in words]
@@ -100,10 +112,16 @@ def _named(words: list[str], lists: list[dict]) -> dict | None:
 
             after = words[start + len(name):]
 
-            if after[:1] == ["list"] or (not after and "my" in words):
+            said = {"my", "items", "total", "totals"} & set(words) or _points_at(words[:start], words)
+
+            if after[:1] == ["list"] or (set(after) <= _TRAILING and said):
                 return entry
 
     return None
+
+
+_HOW_MUCH = re.compile(r"^(?:how much (?:is |do i have )?(?:in|on)|(?:what is the )?total (?:of|in|for))\s+(?:my |the )?(.+?)(?: list)?$")
+_RENAME = re.compile(r"^(?:(?:please|can you|can yo|could you|i want to)\s+)*rename\b.*\b(?:list|journal|diary)\b")
 
 
 def reply(user_id: str, message: str, history: list[dict]) -> str | None:
@@ -112,6 +130,17 @@ def reply(user_id: str, message: str, history: list[dict]) -> str | None:
 
     text = _clean(message)
     words = _words(text)
+    if _RENAME.match(text):
+        return "I can't rename from chat. Use the Tracker or Journal page."
+
+    asked_total = _HOW_MUCH.match(text)
+
+    if asked_total:
+        wanted = _single(asked_total[1])
+        found_list = next((e for e in tracker_lists.all_lists(user_id) if _single(e["name"].casefold()) == wanted), None)
+
+        if found_list:
+            return _contents(user_id, found_list)
 
     if not words or len(words) > _MAX_WORDS or set(words) & _OTHER:
         return None
@@ -120,7 +149,9 @@ def reply(user_id: str, message: str, history: list[dict]) -> str | None:
     looking = bool(set(words) & (_LOOK | {"lists"}))
 
     # Reading the lists makes the main one, so an unrelated message must not get that far
-    if not asked and not (looking and {"list", "lists", "my"} & set(words)):
+    pointing = words[0] in ("show", "open", "view", "see", "check") or (words[0] in ("what", "whats") and {"in", "inside"} & set(words))
+
+    if not asked and not (looking and ({"list", "lists", "my", "items", "total", "totals"} & set(words) or pointing)):
         return None
 
     lists = tracker_lists.all_lists(user_id)
