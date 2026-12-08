@@ -44,7 +44,10 @@ _CORRECTION = re.compile(
     r"[\s,:-]*(?:rs\.?|inr|usd)?\s*[₹$€£]?\s*\d"
 )
 _PLAIN_AMOUNT = re.compile(r"^\d{1,10}(?:\.\d{1,2})?$")
-_CURRENCY = re.compile(r"[₹$€£\s]|^(?:rs\.?|inr|usd|eur|gbp)", re.IGNORECASE)
+_CURRENCY = re.compile(r"[₹$€£\s]|^(?:rs\.?|inr|usd|eur|gbp)|(?:rs\.?|inr|usd|eur|gbp|rupees)$", re.IGNORECASE)
+_STUCK_UNIT_ANY = re.compile(r"\d(?:rs|inr|usd|rupees)$|^(?:rs|inr)\.?\d", re.IGNORECASE)
+# The currency written against a number: "150rs", "rs.150"
+_STUCK_UNIT = r"(?<!\w)(?:(rs|inr)\.?{n}(?![\d.])|{n}(rs|inr|usd|rupees)(?!\w))"
 
 
 def _squash(text: str) -> str:
@@ -198,6 +201,10 @@ def _written_amount(item: dict, message: str) -> str:
     copied = str(item.get("amount") or "").strip()
     amount = _parse_amount(copied)
 
+    # "150rs" is saved as the number alone; "Rs 450" stays as written
+    if amount is not None and _STUCK_UNIT_ANY.search(copied):
+        copied = _CURRENCY.sub("", copied)
+
     if amount is None:
         said = set() if copied.startswith("-") else numbers_in(copied)
 
@@ -255,6 +262,11 @@ def ground(
             continue
 
         unit = unit if unit and unit in text else ""
+
+        if not unit and written:
+            plain = re.escape(_CURRENCY.sub("", written))
+            stuck = re.search(_STUCK_UNIT.format(n=plain), text)
+            unit = (stuck[1] or stuck[2]) if stuck else ""
 
         if need_unit and not unit and written:
             units_missing.append(written)
@@ -408,6 +420,31 @@ def offered_list(reply: str) -> str:
     found = _OFFER.search((reply or "").strip())
 
     return found.group(1) if found else ""
+
+
+_EXERCISE = re.compile(
+    r"^(?:i )?(?:just )?(?:did |done |completed )?(?:(\d{1,3}) ?(?:sets? of|x) ?)?(\d{1,4}) "
+    r"(push[- ]?ups?|pull[- ]?ups?|sit[- ]?ups?|chin[- ]?ups?|squats?|lunges?|burpees?|crunches|jumping jacks?)"
+    r"(?: (today|yesterday)| this (?:morning|evening|afternoon))?(?: (?:in|to) [\w ]{1,40})?[.!]*$"
+)
+
+
+def exercise_item(message: str) -> dict | None:
+    """"i did 30 pushups" read by code, in the shape the model would copy it."""
+
+    text = _squash(message)
+
+    for value, start, end in reversed(tracker_numbers.spans(text)):
+        text = f"{text[:start]}{value:f}{text[end:]}"
+
+    found = _EXERCISE.match(text)
+
+    if not found:
+        return None
+
+    sets, reps, name, day = found.groups()
+
+    return {"amount": "", "unit": "", "category": name, "date_words": day or "", "sets": sets, "reps": reps}
 
 
 _NO_UNIT_ANSWER = re.compile(r"^(?:no units?|none|no|nothing|skip|n/?a|-)[.!]?$")

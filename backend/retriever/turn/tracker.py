@@ -106,6 +106,7 @@ async def _followed(state: TurnState, message: str) -> dict | None:
     texts = [ordered[0][2]]
     unit_skipped = False
     default_unit = ""
+    category = ""  # the latest answer to "what was it for?"
 
     for kind, question, reply in answers:
         if kind in ("unit", "unit_all") and tracker_parse.says_no_unit(reply):
@@ -114,10 +115,13 @@ async def _followed(state: TurnState, message: str) -> dict | None:
 
         texts.append(tracker_parse.answer_phrase(kind, question, reply))
 
+        if kind == "category":
+            category = tracker_parse.clean_category(reply)
+
         if kind == "unit_all":
             default_unit = tracker_parse.clean_unit(reply)
 
-    return {"texts": texts, "unit_skipped": unit_skipped, "default_unit": default_unit, "offered": offered}
+    return {"texts": texts, "unit_skipped": unit_skipped, "default_unit": default_unit, "offered": offered, "category": category}
 
 
 def _names(text: str, categories: list[str]) -> bool:
@@ -172,7 +176,8 @@ async def node_read_tracker(state: TurnState) -> dict:
     changing = not correcting and tracker_parse.is_change_request(first)
     asks = followed is None and tracker_parse.asks_for_total(message)
 
-    shaped = tracker_parse.looks_like_log(message) or tracker_parse.looks_like_list(message)
+    exercise = None if followed and not followed["offered"] else tracker_parse.exercise_item(message)
+    shaped = bool(exercise) or tracker_parse.looks_like_log(message) or tracker_parse.looks_like_list(message)
 
     # "did bench press in gym" has no number, but it names a workout list
     # "I went to the gym" is answered as chat, with the offer after it (turn.answer)
@@ -217,16 +222,27 @@ async def node_read_tracker(state: TurnState) -> dict:
     options = await asyncio.to_thread(tracker_lists.all_lists, user_id)
     extra = {"lists": [entry["name"] for entry in options]} if len(options) > 1 else {}  # only when it matters
     destination = named or next(entry for entry in options if entry["is_default"])
+
+    # An exercise belongs in a workout list, never among the expenses
+    if exercise and named is None:
+        destination = next((entry for entry in options if entry["kind"] == "workout"), None)
+
+        if destination is None:
+            return {"tracker": {"kind": "say", "text": "To log exercises, create a workout list on the Expense Tracker page first."}}
+
     workout = destination["kind"] == "workout"
 
     if workout:
         extra["workout"] = True  # the model also copies sets, reps, weight and minutes
 
-    try:
-        items = await llm.extract_records(text, categories, last, **extra)
-    except Exception as error:  # a failed extra call must not break the chat
-        logger.warning("Record extraction failed (%s)", type(error).__name__)
-        items = []
+    if exercise and workout:
+        items = [exercise]  # read by code, so no model call
+    else:
+        try:
+            items = await llm.extract_records(text, categories, last, **extra)
+        except Exception as error:  # a failed extra call must not break the chat
+            logger.warning("Record extraction failed (%s)", type(error).__name__)
+            items = []
 
     if not items:
         return {"tracker": None}
@@ -248,6 +264,13 @@ async def node_read_tracker(state: TurnState) -> dict:
             entry["category"] = ""
 
     unit_skipped = bool(followed and followed["unit_skipped"])
+
+    # The user's answer to "what was it for?" counts even if the model left it out or reworded it
+    if followed and followed["category"] and len(items) == 1:
+        copied = tracker_parse.clean_category(items[0].get("category"))
+
+        if not copied or copied not in " ".join(text.lower().split()):
+            items[0]["category"] = followed["category"]
 
     # "inr" answered for the whole list: the items that had no unit get it (it is in the user's own words)
     if followed and followed["default_unit"]:
