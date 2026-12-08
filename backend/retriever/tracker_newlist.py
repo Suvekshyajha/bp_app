@@ -25,9 +25,17 @@ _REQUEST = re.compile(
     r"(?P<noun>checklist|list)(?:\s+(?:in|on)\s+(?:the\s+|my\s+)?tracker)?(?P<rest>.*)$",
     re.IGNORECASE,
 )
+_ADD = re.compile(
+    r"^(?:(?:please|can you|could you|i want to|i need to|i would like to)\s+)*add\s+(?P<what>.+?)\s+"
+    r"(?:to|on|in|into)\s+(?:the\s+|my\s+)?(?P<list>.+?)\s+list$",
+    re.IGNORECASE,
+)
+_SOME_ITEM = re.compile(r"^(?:(?:a|an|some|one)\s+)?(?:new\s+)?(?:items?|things?|something)$", re.IGNORECASE)
+_TYPOS = re.compile(r"\b(?:lsit|lits|lis t)\b", re.IGNORECASE)
 _NOT_CHECKLIST = re.compile(r"[\s,]*\b(?:(?:but|and)\s+)?(?:not|no|without)\s+(?:a\s+)?check\s?list$", re.IGNORECASE)
 _CHECKLIST = re.compile(
-    r"[\s,]*\b(?:(?:and\s+)?(?:make it|as|with)\s+)?(?:a\s+)?check\s?list$", re.IGNORECASE
+    r"[\s,]*\b(?:(?:and\s+)?(?:make it|as|with)\s+)?(?:a\s+)?(?:check\s?list|tick[\s-]?off(?:\s+list)?|to-?do\s+list)$",
+    re.IGNORECASE,
 )
 _YES = {"yes", "yeah", "yep", "sure", "ok", "okay", "yes please", "checklist", "a checklist", "yes checklist"}
 _NO = {"no", "nope", "no thanks", "not a checklist", "normal", "a normal list", "no checklist"}
@@ -35,7 +43,7 @@ _CANCEL = {"cancel", "never mind", "nevermind", "stop", "forget it"}
 
 
 def _clean(text: str) -> str:
-    return " ".join(text.split()).rstrip(".!")
+    return _TYPOS.sub("list", " ".join(text.split()).rstrip(".!"))
 
 
 def _without_checklist(text: str) -> tuple[str, bool | None]:
@@ -73,10 +81,16 @@ def read_request(message: str) -> dict | None:
     if rest:
         called = re.match(r"^(?:called|named)\s+(.+)$", rest, re.IGNORECASE)
 
-        if not called:
-            return None
+        # "a new list shopping list": the second "... list" is its name
+        bare = re.match(r"^(?!(?:of|for|in|on|with|about|to)\b)([\w' -]{1,40}?)\s+list$", rest, re.IGNORECASE)
 
-        name = _name(called[1]) or None
+        if called:
+            name = _name(called[1]) or None
+        elif bare and re.search(r"\bnew\b", message, re.IGNORECASE):
+            name = _name(bare[1])
+            words += bare[1].casefold().split()
+        else:
+            return None
 
     if found["noun"].casefold() == "checklist" or "check" in words or "shopping" in words:
         checklist = True if checklist is None else checklist
@@ -87,6 +101,31 @@ def read_request(message: str) -> dict | None:
         kind, checklist = "workout", False
 
     return {"name": name, "checklist": checklist, "kind": kind}
+
+
+def read_add(message: str) -> tuple[str, str] | None:
+    """(what to add, the list's name) for "add ... to the X list". What is ""
+    when no item is named ("add an item")."""
+
+    found = _ADD.match(_clean(message))
+
+    if not found:
+        return None
+
+    what = found["what"].strip()
+
+    return ("" if _SOME_ITEM.match(what) else what), found["list"].strip()
+
+
+def plain_items(text: str) -> list[str]:
+    """"milk, eggs and rice" as items; [] when it has a number or is a sentence."""
+
+    items = [part.strip(" .!").casefold() for part in re.split(r",|\band\b", _clean(text)) if part.strip(" .!")]
+
+    if any(char.isdigit() for char in text) or "?" in text or any(len(item.split()) > 3 or len(item) > 40 for item in items):
+        return []
+
+    return items
 
 
 def _create(user_id: str, name: str, kind: str, checklist: bool) -> str:

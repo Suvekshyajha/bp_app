@@ -178,7 +178,23 @@ async def node_read_tracker(state: TurnState) -> dict:
         if said:
             return {"tracker": {"kind": "say", "text": said}}
 
+    adding = tracker_newlist.read_add(message)
+
+    if adding:
+        found = await _add_to_list(state, *adding)
+
+        if found:
+            return found
+
     followed = await _followed(state, message)
+
+    # "milk and eggs" after "what would you like to add?": no price, so no model call
+    if followed and followed["offered"] and not tracker_parse.declines(message):
+        found = await _add_to_list(state, " ".join(message.split()), followed["offered"])
+
+        if found:
+            return found
+
     text = ", ".join(followed["texts"]) if followed else message
     first = followed["texts"][0] if followed else message
     correcting = tracker_parse.is_correction(first)
@@ -300,6 +316,39 @@ async def node_read_tracker(state: TurnState) -> dict:
     return {"tracker": {
         "kind": "log", "records": [{**_plain(r), **where} for r in records], "missing": missing,
     }}
+
+
+async def _add_to_list(state: TurnState, what: str, wanted: str) -> dict | None:
+    """Adding to a named list: ask what, or put priceless items on a checklist.
+    None leaves the message to the ordinary reading (a price, another kind of list)."""
+
+    lists = await asyncio.to_thread(tracker_lists.all_lists, state["user_id"])
+    key = wanted.casefold()
+    target = next((entry for entry in lists if entry["name"].casefold() in (key, key + " list")), None)
+
+    if target is None:
+        if what:
+            return None
+
+        name = wanted[:1].upper() + wanted[1:]
+
+        return {"tracker": {"kind": "say", "text": f'You have no list called "{name}". Say "make a list called {name}" and I will create it.'}}
+
+    if not what:
+        return {"tracker": {"kind": "say", "text": tracker_parse.item_question(target["name"])}}
+
+    items = tracker_newlist.plain_items(what) if target.get("checklist") else []
+
+    if not items:
+        return None
+
+    today = journal_dates.local_today(state.get("time_zone") or "").isoformat()
+
+    return {"tracker": {"kind": "log", "missing": [], "records": [
+        {"amount": "0", "unit": "", "category": tracker_parse.clean_category(entry), "date": today,
+         "date_assumed": True, "list_id": target["id"], "list_name": target["name"]}
+        for entry in items[: tracker_parse.MAX_RECORDS_PER_MESSAGE]
+    ]}}
 
 
 def route_after_read(state: TurnState) -> str:

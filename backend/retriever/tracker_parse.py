@@ -47,7 +47,7 @@ _PLAIN_AMOUNT = re.compile(r"^\d{1,10}(?:\.\d{1,2})?$")
 _CURRENCY = re.compile(r"[₹$€£\s]|^(?:rs\.?|inr|usd|eur|gbp)|(?:rs\.?|inr|usd|eur|gbp|rupees)$", re.IGNORECASE)
 _STUCK_UNIT_ANY = re.compile(r"\d(?:rs|inr|usd|rupees)$|^(?:rs|inr)\.?\d", re.IGNORECASE)
 # The currency written against a number: "150rs", "rs.150"
-_STUCK_UNIT = r"(?<!\w)(?:(rs|inr)\.?{n}(?![\d.])|{n}(rs|inr|usd|rupees)(?!\w))"
+_STUCK_UNIT = r"(?<!\w)(?:(rs|inr)\.? ?{n}(?![\d.])|{n} ?(rs|inr|usd|rupees)(?!\w))"
 
 
 def _squash(text: str) -> str:
@@ -399,7 +399,13 @@ _WORKOUT_VISIT = re.compile(
     r"(?: (?:today|yesterday|this (?:morning|evening|afternoon)|tonight|just now))?[.!]*$"
 )
 _DECLINE = re.compile(r"^(?:no|nope|not now|no thanks|no thank you|skip|later|nothing)[.!]*$")
-_OFFER = re.compile(r"Log a workout in (.{1,40})[?] Tell me what you did [(]for example [^()]*[)][.]$")
+_OFFER = re.compile(
+    r"(?:Log a workout in|What would you like to add to) (.{1,40})[?] Tell me [^()]*[(]for example [^()]*[)][.]$"
+)
+
+
+def item_question(name: str) -> str:
+    return f"What would you like to add to {name}? Tell me the item, with its price if you know it (for example rice 1400 rs)."
 
 
 def is_workout_visit(message: str) -> bool:
