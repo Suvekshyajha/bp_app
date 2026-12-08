@@ -1188,14 +1188,14 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .mood-bar { fill: var(--mood, var(--primary)); }
 @media (max-width: 760px) { .journal-month-body { grid-template-columns: minmax(0, 1fr); } }
 
-/* Number records on the approval card and the Expense Tracker */
+/* Number records on the approval card and the Tracker */
 .record-proposal-fields { display: flex; flex-wrap: wrap; gap: 6px; }
 .record-proposal .record-amount { width: 96px; }
 .record-proposal .record-unit { width: 84px; }
 .record-proposal .record-category { min-width: 120px; flex: 1; }
 .record-proposal [aria-invalid="true"] { border-color: var(--error-ink, #c0392b); }
 
-/* Expense Tracker page */
+/* Tracker page */
 .expense-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; align-items: end; }
 .expense-field { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
 .expense-field label { color: var(--text-muted); font-size: 12px; font-weight: 600; }
@@ -1242,7 +1242,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .lib-upload:active:not(:disabled), .expense-tabs button:active, .journal-filters button:active { transform: translateY(1px); }
 .expense-tabs button:hover, .journal-filters button:hover:not(:disabled) { border-color: var(--accent); }
 .expense-tabs button[aria-pressed="true"] { background: var(--lavender); }
-.expense-list li { margin: 0 -8px; padding-inline: 8px; border-radius: var(--radius-sm); }
+.expense-list li { align-items: center; padding-inline: 8px; }
 .expense-list li:hover { background: var(--lavender-soft); }
 :root[data-theme="dark"] .expense-list li:hover { background: var(--lavender); }
 /* Amounts line up digit under digit */
@@ -1251,3 +1251,16 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .expense-field input:focus, .expense-field select:focus { border-color: var(--primary); box-shadow: var(--focus-ring); }
 .journal-head h1 { letter-spacing: -0.015em; }
 .journal-empty { text-wrap: balance; }
+
+/* Totals and months in columns, so amounts sit under each other whatever the names' lengths */
+.expense-total-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto 6.5em; column-gap: 18px; }
+.expense-total-list li > span:first-child { overflow-wrap: anywhere; }
+.expense-total-list li > strong, .expense-total-list li > span:last-child { text-align: right; }
+/* Records: the date and the buttons keep their own columns */
+.expense-list time { flex: 0 0 7.5em; text-align: right; }
+.expense-list-actions { align-self: center; }
+@media (max-width: 480px) {
+  .expense-total-list li { grid-template-columns: minmax(0, 1fr) auto; }
+  .expense-total-list li > span:last-child { grid-column: 2; }
+  .expense-list time { flex-basis: auto; }
+}
