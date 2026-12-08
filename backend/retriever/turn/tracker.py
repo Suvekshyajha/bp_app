@@ -29,6 +29,7 @@ import facts_repo
 import journal_dates
 import llm
 import repository
+import tracker_browse
 import tracker_lists
 import tracker_newlist
 import tracker_parse
@@ -173,7 +174,10 @@ async def node_read_tracker(state: TurnState) -> dict:
     # "add a new list" and the answers to the questions that follow it
     if len(message) <= 2 * tracker_newlist.MAX_ANSWER_CHARS:
         history = await asyncio.to_thread(repository.recent_messages, state["conversation_id"], 2)
-        said = await asyncio.to_thread(tracker_newlist.reply, state["user_id"], message, history)
+        said = (
+            await asyncio.to_thread(tracker_browse.reply, state["user_id"], message, history)
+            or await asyncio.to_thread(tracker_newlist.reply, state["user_id"], message, history)
+        )
 
         if said:
             return {"tracker": {"kind": "say", "text": said}}
