@@ -149,8 +149,9 @@ def plain_items(text: str) -> list[str]:
 
     text = without_politeness(text)
     items = [part.strip(" .!").casefold() for part in re.split(r",|\band\b", text) if part.strip(" .!")]
+    items = [re.sub(r"^(?:a|an|some|the)\s+", "", item) for item in items]
 
-    if any(char.isdigit() for char in text) or "?" in text or any(len(item.split()) > 3 or len(item) > 40 for item in items):
+    if any(char.isdigit() for char in text) or "?" in text or any(len(item.split()) > 6 or len(item) > 40 for item in items):
         return []
 
     return items

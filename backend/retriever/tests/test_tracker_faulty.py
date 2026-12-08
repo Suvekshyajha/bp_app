@@ -180,3 +180,16 @@ def test_a_false_claim_is_corrected(claim):
 ])
 def test_honest_answers_get_no_note(answer):
     assert not answering.false_claim(answer)
+
+
+@pytest.mark.parametrize("message, wanted", [
+    ("Add a can of beans to Party", ["can of beans"]),
+    ("add a bottle of olive oil to party", ["bottle of olive oil"]),
+    ("add some paper plates and a big pack of red cups to party", ["big pack of red cups", "paper plates"]),
+])
+def test_longer_item_names(setup, message, wanted):
+    tracker_lists.create_list(USER, "Party", "spending", True)
+
+    card = card_of(ask(message))
+
+    assert card and sorted(i["category"] for i in card.items) == wanted
