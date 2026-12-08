@@ -1428,3 +1428,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .is-active .conversation-icon, .conversation-item.is-active:hover .conversation-icon { background: linear-gradient(135deg, #7668e8, #4438b5); color: #fff; box-shadow: 0 4px 12px rgba(81, 70, 200, 0.35); }
 :root[data-theme="dark"] .conversation-item:hover .conversation-icon { color: #b3aaff; box-shadow: 0 0 12px rgba(152, 135, 239, 0.35); }
 :root[data-theme="dark"] .is-active .conversation-icon, :root[data-theme="dark"] .conversation-item.is-active:hover .conversation-icon { background: linear-gradient(135deg, #9887ef, #5146c8); color: #fff; box-shadow: 0 0 14px rgba(152, 135, 239, 0.55); }
+
+/* The same mark on replies, the typing dots and the welcome screen */
+.assistant-avatar, .empty-mark { background: linear-gradient(135deg, #7668e8, #4438b5); color: #fff; box-shadow: 0 4px 12px rgba(81, 70, 200, 0.3); }
+.assistant-avatar .logo-icon { width: 70%; height: 70%; }
+.empty-mark .logo-icon { width: 62%; height: 62%; }
+:root[data-theme="dark"] .assistant-avatar, :root[data-theme="dark"] .empty-mark { background: linear-gradient(135deg, #9887ef, #5146c8); box-shadow: 0 0 0 1px rgba(179, 170, 255, 0.35), 0 0 14px rgba(152, 135, 239, 0.45); }

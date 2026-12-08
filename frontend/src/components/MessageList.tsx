@@ -3,6 +3,7 @@ import type { ChatMessage } from "../types";
 import type { HistoryStatus } from "../hooks/useChatMessages";
 import { MessageBubble } from "./MessageBubble";
 import { TypingIndicator } from "./TypingIndicator";
+import { LogoIcon } from "./Icons";
 
 const prompts = [
   "Help me turn a rough idea into a simple plan.",
@@ -116,7 +117,7 @@ export function MessageList({
           </p>
         ) : messages.length === 0 ? (
           <section className="empty-state" aria-labelledby="welcome-title">
-            <div className="empty-mark" aria-hidden="true">I</div>
+            <div className="empty-mark" aria-hidden="true"><LogoIcon /></div>
             <p className="eyebrow">INFOMATE</p>
             <h1 id="welcome-title">A clearer place to think.</h1>
             <p className="empty-copy">Ask a question. When it helps, related messages from your past conversations can add context.</p>

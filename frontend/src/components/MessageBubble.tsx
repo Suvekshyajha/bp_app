@@ -6,7 +6,7 @@ import type { ChatMessage, RetrievedMessage } from "../types";
 import { Citation } from "./Citation";
 import { ContextPanel } from "./ContextPanel";
 import { FactApproval } from "./FactApproval";
-import { FileIcon } from "./Icons";
+import { LogoIcon, FileIcon } from "./Icons";
 import { ImageAttachment } from "./ImageAttachment";
 import { pictureType } from "./pictureType";
 import { WebSources } from "./WebSourceList";
@@ -212,7 +212,7 @@ export function MessageBubble({
 
   return (
     <article className={"message-row " + (isUser ? "message-row--user" : "message-row--assistant")}>
-      {!isUser && <div className="assistant-avatar" aria-hidden="true">I</div>}
+      {!isUser && <div className="assistant-avatar" aria-hidden="true"><LogoIcon /></div>}
       <div className={"message-stack" + (editing ? " message-stack--editing" : "")}>
         {editing ? (
           <div className="edit-box">
