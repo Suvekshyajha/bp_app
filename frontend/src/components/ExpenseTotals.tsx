@@ -1,26 +1,61 @@
+import { useState } from "react";
 import type { ExpenseTotal } from "../types";
+import { addAmounts } from "../services/expenseMonths";
 import { formatAmount } from "../services/expenseText";
+import { UnitSwitch } from "./UnitSwitch";
 
-// The totals as the server added them up from the saved records: the browser
-// only formats them.
+const SHADES = [1, 0.76, 0.56, 0.4, 0.28]; // the largest categories; the rest share the last
+const REST = 0.15;
+
+// The totals as the server added them up from the saved records: a donut of one
+// unit, and every category in the legend.
 export function ExpenseTotals({ totals, label }: { totals: ExpenseTotal[] | null; label: string }) {
+  const [chosen, setChosen] = useState<string | null>(null);
+  const units = [...new Set((totals ?? []).map((line) => line.unit))];
+  const unit = chosen !== null && units.includes(chosen) ? chosen : (units[0] ?? "");
+  const slices = (totals ?? []).filter((line) => line.unit === unit).sort((a, b) => Number(b.total) - Number(a.total));
+  const sum = addAmounts(slices.map((line) => line.total));
+  const shade = (line: ExpenseTotal) => {
+    const place = slices.indexOf(line);
+    return place < 0 ? 0 : (SHADES[place] ?? REST);
+  };
+  const shares = slices.map((line) => (Number(sum) ? (100 * Number(line.total)) / Number(sum) : 0));
+
   return (
     <section className="journal-card expense-totals" aria-label="Totals">
-      <div className="journal-card-head"><h2>Totals</h2><span>{label}</span></div>
+      <div className="journal-card-head"><h2>Category breakdown</h2><span>{label}</span></div>
       {totals === null ? (
         <p className="journal-empty">Loading…</p>
       ) : totals.length === 0 ? (
         <p className="journal-empty">No records in this range.</p>
       ) : (
-        <ul className="expense-total-list">
-          {totals.map((line) => (
-            <li key={line.category + "\u0000" + line.unit}>
-              <span>{line.category}</span>
-              <strong>{formatAmount(line.total) + (line.unit ? " " + line.unit : "")}</strong>
-              <span>{line.count === 1 ? "1 record" : line.count + " records"}</span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <UnitSwitch units={units} value={unit} onChange={setChosen} />
+          <div className="tracker-donut">
+            <svg viewBox="0 0 42 42" aria-hidden="true">
+              {slices.map((line, index) => (
+                <circle key={line.category} cx="21" cy="21" r="15.915" style={{ opacity: shade(line) }}
+                  strokeDasharray={`${shares[index]} ${100 - shares[index]}`}
+                  strokeDashoffset={25 - shares.slice(0, index).reduce((a, b) => a + b, 0)}>
+                  <title>{line.category + ": " + formatAmount(line.total) + (unit ? " " + unit : "")}</title>
+                </circle>
+              ))}
+            </svg>
+            <div className="tracker-donut-center">
+              <b>{formatAmount(sum)}</b>
+              <small>{unit || "total"}</small>
+            </div>
+          </div>
+          <ul className="expense-total-list">
+            {[...totals].sort((a, b) => a.unit.localeCompare(b.unit) || Number(b.total) - Number(a.total)).map((line) => (
+              <li key={line.category + "\u0000" + line.unit}>
+                <span><i className="tracker-swatch" style={{ opacity: shade(line) }} aria-hidden="true" />{line.category}</span>
+                <strong>{formatAmount(line.total) + (line.unit ? " " + line.unit : "")}</strong>
+                <span>{line.count === 1 ? "1 record" : line.count + " records"}</span>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </section>
   );

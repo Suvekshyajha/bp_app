@@ -41,6 +41,9 @@ const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
 const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
 const saveButton = () => screen.getByRole("button", { name: /^Save( changes)?$/ }) as HTMLButtonElement;
 
+const newList = () => fireEvent.click(screen.getByRole("button", { name: "New list" }));
+const listMenu = () => fireEvent.click(screen.getByRole("button", { name: "List actions" }));
+
 async function ready() {
   await waitFor(() => expect(api.getRecords).toHaveBeenCalled());
   await screen.findByRole("button", { name: "Edit" });
@@ -263,13 +266,14 @@ describe("ExpensePage", () => {
     open();
     await ready();
 
+    newList();
     fireEvent.change(screen.getByLabelText("New list name"), { target: { value: "  Books " } });
     fireEvent.change(screen.getByLabelText("List type"), { target: { value: "workout" } });
     fireEvent.click(screen.getByRole("button", { name: "Create list" }));
 
     await waitFor(() => expect(api.createTrackerList).toHaveBeenCalledWith("Books", "workout"));
     expect(await screen.findByRole("heading", { level: 2, name: "Books" })).toBeTruthy();
-    expect((screen.getByLabelText("New list name") as HTMLInputElement).value).toBe("");
+    expect(screen.queryByLabelText("New list name")).toBeNull(); // the form closes once the list is made
   });
 
   it("create needs a name and shows the server's reason when it fails", async () => {
@@ -277,6 +281,7 @@ describe("ExpensePage", () => {
     open();
     await ready();
 
+    newList();
     expect((screen.getByRole("button", { name: "Create list" }) as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.change(screen.getByLabelText("New list name"), { target: { value: "Groceries" } });
@@ -292,6 +297,7 @@ describe("ExpensePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Groceries (3)" }));
     await screen.findByRole("heading", { level: 2, name: "Groceries" });
 
+    listMenu();
     fireEvent.click(screen.getByRole("button", { name: "Rename list" }));
     fireEvent.change(screen.getByLabelText("List name"), { target: { value: "Food shop" } });
     fireEvent.click(screen.getByRole("button", { name: "Save name" }));
@@ -307,6 +313,7 @@ describe("ExpensePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Groceries (3)" }));
     await screen.findByRole("heading", { level: 2, name: "Groceries" });
 
+    listMenu();
     fireEvent.click(screen.getByRole("button", { name: "Delete list" }));
     expect(api.deleteTrackerList).not.toHaveBeenCalled();
     expect(confirm.mock.calls[0][0]).toMatch(/Groceries/);
@@ -314,6 +321,7 @@ describe("ExpensePage", () => {
 
     confirm.mockReturnValue(true);
     vi.mocked(api.getTrackerLists).mockResolvedValue([EXPENSES, GYM]);
+    listMenu();
     fireEvent.click(screen.getByRole("button", { name: "Delete list" }));
 
     await waitFor(() => expect(api.deleteTrackerList).toHaveBeenCalledWith("g1"));
@@ -324,6 +332,7 @@ describe("ExpensePage", () => {
     open();
     await ready();
 
+    listMenu();
     expect(screen.queryByRole("button", { name: "Delete list" })).toBeNull();
     expect(screen.getByRole("button", { name: "Rename list" })).toBeTruthy();
   });
@@ -608,6 +617,7 @@ describe("ExpensePage", () => {
     open();
     await ready();
 
+    newList();
     const tick = () => screen.queryByLabelText("Checklist: tick items off as bought") as HTMLInputElement | null;
 
     expect(tick()).toBeTruthy();
@@ -616,7 +626,9 @@ describe("ExpensePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create list" }));
 
     await waitFor(() => expect(api.createTrackerList).toHaveBeenCalledWith("Shop", "spending", true));
+    await waitFor(() => expect(tick()).toBeNull()); // the form closed
 
+    newList();
     fireEvent.change(screen.getByLabelText("List type"), { target: { value: "workout" } });
     expect(tick()).toBeNull();
   });
@@ -628,6 +640,7 @@ describe("ExpensePage: switching lists and editing", () => {
   it("closes an unfinished rename when another list is opened", async () => {
     open();
     await ready();
+    listMenu();
     fireEvent.click(screen.getByRole("button", { name: "Rename list" }));
     type("List name", "Food");
 
@@ -750,5 +763,31 @@ describe("ExpensePage: currency dropdown", () => {
     fireEvent.click(screen.getByRole("button", { name: "Gym (2)" }));
 
     expect(field("Unit").tagName).toBe("INPUT");
+  });
+});
+
+describe("ExpensePage: the redesigned controls", () => {
+  it("Clear filters resets every filter and is hidden when there are none", async () => {
+    open();
+    await ready();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    type("Filter by category", "lunch");
+    type("From", "2026-12-01");
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+
+    expect(field("Filter by category").value).toBe("");
+    expect(field("From").value).toBe("");
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  it("Escape closes the list actions menu", async () => {
+    open();
+    await ready();
+    listMenu();
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Rename list" }), { key: "Escape" });
+
+    expect(screen.queryByRole("button", { name: "Rename list" })).toBeNull();
   });
 });

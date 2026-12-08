@@ -18,12 +18,14 @@ import { ExpenseForm } from "../components/ExpenseForm";
 import { ExpenseLists } from "../components/ExpenseLists";
 import { ExpenseMonths } from "../components/ExpenseMonths";
 import { ExpenseTotals } from "../components/ExpenseTotals";
+import { FileIcon, JournalIcon, SearchIcon, WalletIcon } from "../components/Icons";
+import { StatCard } from "../components/StatCard";
 import { WorkoutOverview } from "../components/WorkoutOverview";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { addAmounts, monthlyTotals, monthsBack, type MonthTotal } from "../services/expenseMonths";
 import { cleanCategory, formatAmount } from "../services/expenseText";
 import { dateRange, localDate, readableDate, type DateFilter } from "../services/journalText";
-import { describeWorkout } from "../services/workoutStats";
+import { describeWorkout, personalBests, trainingDays } from "../services/workoutStats";
 
 const SHOWN = 200; // the newest records listed; the totals always cover all of them
 const ALL_FROM = "1970-01-01";
@@ -365,6 +367,18 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     return sums;
   }, new Map());
 
+  // Highest single amount, within the unit used most: currencies are not compared
+  const shownItems = list?.items ?? [];
+  const unitUse = new Map<string, number>();
+  for (const item of shownItems) unitUse.set(item.unit, (unitUse.get(item.unit) ?? 0) + 1);
+  const mainUnit = [...unitUse.keys()].sort((a, b) => unitUse.get(b)! - unitUse.get(a)!)[0] ?? "";
+  const highest = shownItems.filter((item) => item.unit === mainUnit)
+    .reduce<ExpenseRecord | null>((best, item) => (!best || Number(item.amount) > Number(best.amount) ? item : best), null);
+  const capped = !!list && list.matched > list.items.length;
+  const categoryCount = totals ? new Set(totals.map((line) => line.category)).size : null;
+  const bought = shownItems.filter((item) => item.done).length;
+  const waiting = loadError ? "–" : "…";
+
   const edit = (record: ExpenseRecord) => {
     setEditing(record);
     setFormKey((key) => key + 1);
@@ -374,13 +388,13 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
 
   return (
     <WorkspaceShell current="expenses" title="Tracker" displayName={displayName} onLogout={onLogout}>
-      <main className="library-page journal-page">
+      <main className="library-page journal-page tracker-page">
         <div className="journal-inner">
           <header className="journal-head">
             <div>
               <span className="journal-kicker">YOUR NUMBERS</span>
               <h1>Tracker</h1>
-              <p>Keep a list for each thing you track, such as Expenses, Groceries or Workouts, and see its totals. You can also log in chat, for example "Add milk 60 to groceries".</p>
+              <p>Manage your spending, shopping, workouts and everyday lists.</p>
             </div>
           </header>
 
@@ -393,6 +407,109 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
               onRename={renameList}
               onDelete={() => void removeList()}
             />
+          )}
+
+          <section className="journal-card tracker-filters" aria-label="Filters">
+            <div className="journal-card-head">
+              <h2>Filters</h2>
+              {(filter !== "all" || custom || categoryText !== "") && (
+                <button type="button" className="doc-link"
+                  onClick={() => { setFilter("all"); setFrom(""); setTo(""); setCategoryText(""); setCategory(""); }}>
+                  Clear filters
+                </button>
+              )}
+            </div>
+            <div className="journal-filters" role="group" aria-label="Filter by date">
+              <span aria-hidden="true">Date</span>
+              {FILTERS.map((item) => (
+                <button key={item.id} type="button" aria-pressed={filter === item.id && !custom}
+                  onClick={() => { setFilter(item.id); setFrom(""); setTo(""); }}>
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <div className="expense-filter-row">
+              <div className="expense-field">
+                <label htmlFor="expense-from">From</label>
+                <input id="expense-from" type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
+              </div>
+              <div className="expense-field">
+                <label htmlFor="expense-to">To</label>
+                <input id="expense-to" type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
+              </div>
+              <div className="expense-field">
+                <label htmlFor="expense-filter-category">Filter by category</label>
+                <input id="expense-filter-category" type="text" maxLength={40} autoComplete="off"
+                  value={categoryText} onChange={(event) => setCategoryText(event.target.value)} />
+              </div>
+            </div>
+          </section>
+
+          <div className="tracker-stats">
+            <StatCard icon={<WalletIcon />}
+              title={workout ? "Workouts" : checklist ? "Total price" : "Total spending"}
+              label={workout ? "Workouts logged" : "Total of this list"}
+              hint={rangeLabel}>
+              {workout ? (
+                <strong>{list ? list.matched : waiting}</strong>
+              ) : totals === null ? (
+                <p className="journal-empty">{loadError ? "Not loaded." : "Loading…"}</p>
+              ) : headline.size === 0 ? (
+                <p className="journal-empty">Nothing recorded in this range.</p>
+              ) : (
+                <p className="expense-headline-numbers">
+                  {[...headline.keys()].sort().map((unit) => (
+                    <strong key={unit}>{formatAmount(addAmounts(headline.get(unit)!)) + (unit ? " " + unit : "")}</strong>
+                  ))}
+                </p>
+              )}
+            </StatCard>
+            {workout ? (
+              <>
+                <StatCard icon={<JournalIcon />} title="Training days" hint="last 12 months">
+                  <strong>{training ? trainingDays(training.items).size : waiting}</strong>
+                </StatCard>
+                <StatCard icon={<SearchIcon />} title="Exercises" hint={rangeLabel}>
+                  <strong>{categoryCount ?? waiting}</strong>
+                </StatCard>
+                <StatCard icon={<FileIcon />} title="Bests on record" hint="last 12 months">
+                  <strong>{training ? personalBests(training.items).length : waiting}</strong>
+                </StatCard>
+              </>
+            ) : (
+              <>
+                <StatCard icon={<FileIcon />} title={checklist ? "Items" : "Total records"} hint={rangeLabel}>
+                  <strong>{list ? list.matched : waiting}</strong>
+                </StatCard>
+                {checklist ? (
+                  <>
+                    <StatCard icon={<JournalIcon />} title="Ticked off" hint={capped ? "of the newest " + shownItems.length : "bought so far"}>
+                      <strong>{list ? bought : waiting}</strong>
+                    </StatCard>
+                    <StatCard icon={<SearchIcon />} title="Still to buy" hint={capped ? "of the newest " + shownItems.length : "left on the list"}>
+                      <strong>{list ? shownItems.length - bought : waiting}</strong>
+                    </StatCard>
+                  </>
+                ) : (
+                  <>
+                    <StatCard icon={<JournalIcon />} title="Highest expense"
+                      hint={highest ? highest.category + (capped ? " (newest " + shownItems.length + ")" : "") + (unitUse.size > 1 ? " · " + (mainUnit || "no unit") + " only" : "") : rangeLabel}>
+                      <strong>{highest ? formatAmount(highest.amount) + (highest.unit ? " " + highest.unit : "") : list ? "–" : waiting}</strong>
+                    </StatCard>
+                    <StatCard icon={<SearchIcon />} title="Categories" hint={rangeLabel}>
+                      <strong>{categoryCount ?? waiting}</strong>
+                    </StatCard>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+
+          {!workout && (
+            <div className="tracker-analytics">
+              {kind === "spending" && !(loadError && !months) && <ExpenseMonths months={months?.rows ?? null} capped={months?.capped ?? false} />}
+              {!(loadError && !totals) && <ExpenseTotals totals={totals} label={rangeLabel} />}
+            </div>
           )}
 
           {workout && !(loadError && !training) && (
@@ -409,23 +526,6 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
                 document.getElementById("expense-records")?.scrollIntoView?.({ block: "start" });
               }}
             />
-          )}
-
-          {!workout && (
-            <section className="journal-card expense-headline" aria-label="Total of this list">
-              <div className="journal-card-head"><h2>Total</h2><span>{rangeLabel}</span></div>
-              {totals === null ? (
-                <p className="journal-empty">{loadError ? "Not loaded." : "Loading…"}</p>
-              ) : headline.size === 0 ? (
-                <p className="journal-empty">Nothing recorded in this range.</p>
-              ) : (
-                <p className="expense-headline-numbers">
-                  {[...headline.keys()].sort().map((unit) => (
-                    <strong key={unit}>{formatAmount(addAmounts(headline.get(unit)!)) + (unit ? " " + unit : "")}</strong>
-                  ))}
-                </p>
-              )}
-            </section>
           )}
 
           <section className="journal-card" aria-label={editing ? "Change record" : "Add a record"}>
@@ -445,38 +545,9 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
             {notice && <p className="journal-restore" role="status">{notice}</p>}
           </section>
 
-          <div className="journal-filters" role="group" aria-label="Filter by date">
-            <span aria-hidden="true">Date</span>
-            {FILTERS.map((item) => (
-              <button key={item.id} type="button" aria-pressed={filter === item.id && !custom}
-                onClick={() => { setFilter(item.id); setFrom(""); setTo(""); }}>
-                {item.label}
-              </button>
-            ))}
-          </div>
-          <div className="expense-filter-row">
-            <div className="expense-field">
-              <label htmlFor="expense-from">From</label>
-              <input id="expense-from" type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
-            </div>
-            <div className="expense-field">
-              <label htmlFor="expense-to">To</label>
-              <input id="expense-to" type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
-            </div>
-            <div className="expense-field">
-              <label htmlFor="expense-filter-category">Filter by category</label>
-              <input id="expense-filter-category" type="text" maxLength={40} autoComplete="off"
-                value={categoryText} onChange={(event) => setCategoryText(event.target.value)} />
-            </div>
-          </div>
-
-          {!workout && !(loadError && !totals) && <ExpenseTotals totals={totals} label={rangeLabel} />}
-
-          {kind === "spending" && !(loadError && !months) && <ExpenseMonths months={months?.rows ?? null} capped={months?.capped ?? false} />}
-
           <section id="expense-records" className="journal-card" aria-label="Records">
             <div className="journal-card-head">
-              <h2>Records</h2>
+              <h2>{workout ? "Workout history" : checklist ? "Shopping list" : "Transaction history"}</h2>
               {list && <span>{list.matched === 1 ? "1 record" : list.matched + " records"}</span>}
             </div>
             {loadError && (
@@ -495,14 +566,20 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
                 {list.total === 0 ? "No records yet. Add your first one above." : "No records match these filters."}
               </p>
             ) : (
-              <ul className="expense-list">
+              <>
+              <div className="tracker-table-head" aria-hidden="true">
+                <span>Date</span><span>{workout ? "Exercise" : "Category"}</span><span>{workout ? "Details" : "Amount"}</span><span>Actions</span>
+              </div>
+              <ul className={"expense-list tracker-table" + (checklist ? " has-ticks" : "")}>
                 {list.items.map((record) => (
                   <li key={record.id} className={checklist && record.done ? "is-done" : undefined}>
                     {checklist && (
                       <input type="checkbox" className="expense-tick" checked={!!record.done}
                         aria-label={`Mark ${record.category} as bought`} onChange={() => void tick(record)} />
                     )}
+                    <time dateTime={record.entryDate}>{readableDate(record.entryDate)}</time>
                     <div className="expense-list-main">
+                      <span>{record.category}</span>
                       <strong>
                         {workout
                           ? describeWorkout(record) || "no details"
@@ -510,9 +587,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
                             ? "no price yet"
                             : formatAmount(record.amount) + (record.unit ? " " + record.unit : "")}
                       </strong>
-                      <span>{record.category}</span>
                     </div>
-                    <time dateTime={record.entryDate}>{readableDate(record.entryDate)}</time>
                     <div className="expense-list-actions">
                       <button type="button" onClick={() => edit(record)}>Edit</button>
                       <button type="button" onClick={() => void remove(record)}>Delete</button>
@@ -520,6 +595,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
                   </li>
                 ))}
               </ul>
+              </>
             )}
             {list && list.matched > list.items.length && (
               <p className="journal-empty">Showing the newest {list.items.length} of {list.matched}. The totals cover all of them.</p>

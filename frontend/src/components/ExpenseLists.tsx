@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { TrackerList } from "../types";
+import { PlusIcon } from "./Icons";
 
 const MAX_NAME = 40;
 
@@ -30,6 +31,8 @@ export function ExpenseLists({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [renameError, setRenameError] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [menuId, setMenuId] = useState<string | null>(null); // the list whose actions menu is open
 
   // The rename form belongs to the list it was opened on, never to the next one
   const renaming = renamingId === selected.id;
@@ -56,6 +59,7 @@ export function ExpenseLists({
 
     setName("");
     setChecklist(false);
+    setCreating(false);
   };
 
   const rename = async (event: FormEvent) => {
@@ -73,40 +77,49 @@ export function ExpenseLists({
     else setRenamingId(null);
   };
 
+  const menuOpen = menuId === selected.id;
+
   return (
     <section className="journal-card expense-lists" aria-label="Your lists">
-      <div className="expense-tabs" role="group" aria-label="Lists">
-        {lists.map((item) => (
-          <button key={item.id} type="button" aria-pressed={item.id === selected.id} onClick={() => onSelect(item.id)}>
-            {item.name} ({item.count})
-          </button>
-        ))}
+      <div className="tracker-lists-bar">
+        <div className="expense-tabs" role="group" aria-label="Lists">
+          {lists.map((item) => (
+            <button key={item.id} type="button" aria-pressed={item.id === selected.id} onClick={() => { setMenuId(null); onSelect(item.id); }}>
+              {item.name} <span className="tracker-count">({item.count})</span>
+            </button>
+          ))}
+        </div>
+        <button type="button" className="tracker-new" aria-expanded={creating} onClick={() => { setCreating(!creating); setError(""); }}>
+          <PlusIcon /> New list
+        </button>
       </div>
 
-      <form className="expense-newlist" onSubmit={(event) => void create(event)}>
-        <div className="expense-field">
-          <label htmlFor="expense-newlist-name">New list name</label>
-          <input id="expense-newlist-name" type="text" maxLength={MAX_NAME} autoComplete="off" placeholder="Groceries, Workouts…"
-            value={name} disabled={busy} onChange={(event) => setName(event.target.value)} />
-        </div>
-        <div className="expense-field">
-          <label htmlFor="expense-newlist-kind">List type</label>
-          <select id="expense-newlist-kind" value={kind} disabled={busy}
-            onChange={(event) => setKind(event.target.value as TrackerList["kind"])}>
-            <option value="spending">Spending (money, with totals)</option>
-            <option value="workout">Workout (with streaks)</option>
-          </select>
-        </div>
-        {kind === "spending" && (
-          <div className="expense-check">
-            <input id="expense-newlist-checklist" type="checkbox" checked={checklist} disabled={busy}
-              onChange={(event) => setChecklist(event.target.checked)} />
-            <label htmlFor="expense-newlist-checklist">Checklist: tick items off as bought</label>
+      {creating && (
+        <form className="expense-newlist" onSubmit={(event) => void create(event)}>
+          <div className="expense-field">
+            <label htmlFor="expense-newlist-name">New list name</label>
+            <input id="expense-newlist-name" type="text" maxLength={MAX_NAME} autoComplete="off" placeholder="Groceries, Workouts…" autoFocus
+              value={name} disabled={busy} onChange={(event) => setName(event.target.value)} />
           </div>
-        )}
-        <button type="submit" className="lib-upload" disabled={busy || name.trim() === ""}>Create list</button>
-        {error && <p className="memory-error" role="alert">{error}</p>}
-      </form>
+          <div className="expense-field">
+            <label htmlFor="expense-newlist-kind">List type</label>
+            <select id="expense-newlist-kind" value={kind} disabled={busy}
+              onChange={(event) => setKind(event.target.value as TrackerList["kind"])}>
+              <option value="spending">Spending (money, with totals)</option>
+              <option value="workout">Workout (with streaks)</option>
+            </select>
+          </div>
+          <button type="submit" className="lib-upload" disabled={busy || name.trim() === ""}>Create list</button>
+          {kind === "spending" && (
+            <div className="expense-check">
+              <input id="expense-newlist-checklist" type="checkbox" checked={checklist} disabled={busy}
+                onChange={(event) => setChecklist(event.target.checked)} />
+              <label htmlFor="expense-newlist-checklist">Checklist: tick items off as bought</label>
+            </div>
+          )}
+          {error && <p className="memory-error" role="alert">{error}</p>}
+        </form>
+      )}
 
       <div className="expense-list-head">
         {renaming ? (
@@ -126,9 +139,17 @@ export function ExpenseLists({
               <h2>{selected.name}</h2>
               <span className="expense-kind">{selected.kind === "workout" ? "Workout list" : "Spending list"}</span>
             </div>
-            <div className="expense-list-actions">
-              <button type="button" onClick={() => { setNewName(selected.name); setRenamingId(selected.id); }}>Rename list</button>
-              {!selected.isDefault && <button type="button" onClick={onDelete}>Delete list</button>}
+            <div className="tracker-menu"
+              onKeyDown={(event) => { if (event.key === "Escape") setMenuId(null); }}
+              onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenuId(null); }}>
+              <button type="button" className="tracker-menu-button" aria-label="List actions" aria-expanded={menuOpen}
+                onClick={() => setMenuId(menuOpen ? null : selected.id)}>⋯</button>
+              {menuOpen && (
+                <div className="tracker-menu-items">
+                  <button type="button" onClick={() => { setMenuId(null); setNewName(selected.name); setRenamingId(selected.id); }}>Rename list</button>
+                  {!selected.isDefault && <button type="button" className="is-danger" onClick={() => { setMenuId(null); onDelete(); }}>Delete list</button>}
+                </div>
+              )}
             </div>
           </>
         )}
