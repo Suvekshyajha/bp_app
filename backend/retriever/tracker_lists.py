@@ -47,8 +47,15 @@ def _ensure_default(db, user_id: str) -> TrackerList:
     row = _mine(db, user_id).filter(TrackerList.is_default.is_(True)).first()
 
     if row is None:
+        taken = _mine(db, user_id).all()
+        name, number = DEFAULT_NAME, 1
+
+        while _taken(taken, name):
+            number += 1
+            name = f"{DEFAULT_NAME} {number}"
+
         row = TrackerList(
-            id=str(uuid.uuid4()), user_id=user_id, name=DEFAULT_NAME, kind="spending", is_default=True,
+            id=str(uuid.uuid4()), user_id=user_id, name=name, kind="spending", is_default=True,
             created_at=datetime.now(timezone.utc),
         )
         db.add(row)
@@ -146,18 +153,50 @@ def rename_list(user_id: str, list_id: str, name: str) -> dict | None:
 
 
 def delete_list(user_id: str, list_id: str) -> bool:
-    """Delete a list and its records. The default list cannot be deleted."""
+    """Delete a list and its records. When it was the default, another spending
+    list takes its place (a plain one first), so chat records still have a home;
+    with none left, a new empty one is made when it is next needed."""
 
     with SessionLocal() as db:
+        _ensure_default(db, user_id)
         row = _mine(db, user_id).filter(TrackerList.id == list_id).first()
 
-        if row is None or row.is_default:
+        if row is None:
             return False
 
         db.query(TrackerRecord).filter(
             TrackerRecord.user_id == user_id, TrackerRecord.list_id == list_id
         ).delete(synchronize_session=False)
+        was_default = row.is_default
         db.delete(row)
+        db.flush()
+
+        if was_default:
+            heir = (
+                _mine(db, user_id).filter(TrackerList.kind == "spending")
+                .order_by(TrackerList.checklist, TrackerList.created_at).first()
+            )
+
+            if heir is not None:
+                heir.is_default = True
+
+        db.commit()
+
+        return True
+
+
+def clear_list(user_id: str, list_id: str) -> bool:
+    """Delete every record of a list and keep the list. False when it is not theirs."""
+
+    with SessionLocal() as db:
+        _ensure_default(db, user_id)
+
+        if not owns(db, user_id, list_id):
+            return False
+
+        db.query(TrackerRecord).filter(
+            TrackerRecord.user_id == user_id, TrackerRecord.list_id == list_id
+        ).delete(synchronize_session=False)
         db.commit()
 
         return True

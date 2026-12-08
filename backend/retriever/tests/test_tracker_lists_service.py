@@ -81,21 +81,24 @@ def test_rename_and_delete_a_list_and_another_user_gets_not_found():
     assert call(work) == ("Food shop", grpc.StatusCode.NOT_FOUND, grpc.StatusCode.NOT_FOUND, True, grpc.StatusCode.NOT_FOUND)
 
 
-def test_the_default_list_cannot_be_deleted_or_renamed_to_a_taken_name():
+def test_the_default_list_can_be_cleared_and_deleted_but_not_renamed_to_a_taken_name():
     async def work(stub):
         lists = await stub.ListTrackerLists(chat_pb2.ListTrackerListsRequest(user_id=USER))
         default = lists.lists[0]
         await stub.CreateTrackerList(named("Groceries"))
         made = [x for x in (await stub.ListTrackerLists(chat_pb2.ListTrackerListsRequest(user_id=USER))).lists if x.name == "Groceries"][0]
 
-        with pytest.raises(grpc.aio.AioRpcError) as delete:
-            await stub.DeleteTrackerList(chat_pb2.RecordIdRequest(user_id=USER, id=default.id))
         with pytest.raises(grpc.aio.AioRpcError) as taken:
             await stub.RenameTrackerList(named("expenses", list_id=made.id))
+        with pytest.raises(grpc.aio.AioRpcError) as stranger:
+            await stub.ClearTrackerList(chat_pb2.RecordIdRequest(user_id="someone-else", id=default.id))
 
-        return code(delete), code(taken)
+        cleared = await stub.ClearTrackerList(chat_pb2.RecordIdRequest(user_id=USER, id=default.id))
+        deleted = await stub.DeleteTrackerList(chat_pb2.RecordIdRequest(user_id=USER, id=default.id))
 
-    assert call(work) == (grpc.StatusCode.INVALID_ARGUMENT, grpc.StatusCode.ALREADY_EXISTS)
+        return code(taken), code(stranger), cleared.deleted, deleted.deleted
+
+    assert call(work) == (grpc.StatusCode.ALREADY_EXISTS, grpc.StatusCode.NOT_FOUND, True, True)
 
 
 def test_a_user_id_is_required():

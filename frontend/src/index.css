@@ -1406,3 +1406,5 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
   .tracker-page .tracker-table.has-ticks .expense-list-main { flex-basis: calc(100% - 40px); }
   .tracker-page .tracker-table.has-ticks .expense-tick { order: -2; }
 }
+.tracker-menu-items button:disabled { cursor: not-allowed; opacity: 0.45; }
+.tracker-menu-items { min-width: 190px; }

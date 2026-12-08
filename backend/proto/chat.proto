@@ -50,6 +50,7 @@ service HistoryService {
     rpc CreateTrackerList (TrackerListItem) returns (TrackerListItem);
     rpc RenameTrackerList (TrackerListItem) returns (TrackerListItem);
     rpc DeleteTrackerList (RecordIdRequest) returns (DeleteRecordResponse);
+    rpc ClearTrackerList (RecordIdRequest) returns (DeleteRecordResponse);   // every record, the list stays
 }
 
 enum Role {

@@ -132,11 +132,51 @@ def test_rename_a_list():
     assert lists.rename_list(OTHER, groceries["id"], "Mine") is None
 
 
-def test_the_default_list_cannot_be_deleted():
+def test_deleting_the_default_passes_the_role_to_another_spending_list():
     default = lists.default_list(USER)
+    shopping = lists.create_list(USER, "Shopping", "spending", True)
+    lists.create_list(USER, "Gym", "workout")
+    groceries = lists.create_list(USER, "Groceries", "spending")
+    add("450", "lunch")
 
-    assert lists.delete_list(USER, default["id"]) is False
-    assert len(lists.all_lists(USER)) == 1
+    assert lists.delete_list(USER, default["id"]) is True
+
+    found = lists.all_lists(USER)
+    assert [x["id"] for x in found if x["is_default"]] == [groceries["id"]]  # a plain list before a checklist
+    assert shopping["id"] in [x["id"] for x in found]
+    assert records.list_records(USER, None, None, None, 10)["items"] == []
+
+
+def test_deleting_the_only_spending_list_makes_a_new_empty_one():
+    default = lists.default_list(USER)
+    lists.create_list(USER, "Gym", "workout")
+    lists.rename_list(USER, default["id"], "Money")
+
+    assert lists.delete_list(USER, default["id"]) is True
+
+    assert [(x["name"], x["is_default"]) for x in lists.all_lists(USER)] == [("Expenses", True), ("Gym", False)]
+
+
+def test_the_new_default_never_reuses_a_taken_name():
+    default = lists.default_list(USER)
+    lists.rename_list(USER, default["id"], "Money")
+    lists.create_list(USER, "Expenses", "workout")
+
+    lists.delete_list(USER, default["id"])
+
+    assert lists.default_list(USER)["name"] == "Expenses 2"
+
+
+def test_clearing_a_list_deletes_its_records_only_and_keeps_it():
+    groceries = lists.create_list(USER, "Groceries", "spending")
+    add("60", "milk", groceries["id"])
+    keep = add("450", "lunch")
+
+    assert lists.clear_list(OTHER, groceries["id"]) is False
+    assert lists.clear_list(USER, groceries["id"]) is True
+
+    assert [r["id"] for r in records.list_records(USER, None, None, None, 10)["items"]] == [keep]
+    assert groceries["id"] in [x["id"] for x in lists.all_lists(USER)]
 
 
 def test_deleting_a_list_deletes_its_records_and_only_those():

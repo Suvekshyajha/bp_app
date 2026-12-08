@@ -1111,12 +1111,18 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         if found is None:
             await context.abort(grpc.StatusCode.NOT_FOUND, "List not found.")
 
-        if found["is_default"]:
-            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The default list cannot be deleted.")
-
         deleted = await asyncio.to_thread(tracker_lists.delete_list, request.user_id, request.id)
 
         return chat_pb2.DeleteRecordResponse(deleted=deleted)
+
+    async def ClearTrackerList(self, request, context):
+        if not request.user_id or not request.id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id and id are required")
+
+        if not await asyncio.to_thread(tracker_lists.clear_list, request.user_id, request.id):
+            await context.abort(grpc.StatusCode.NOT_FOUND, "List not found.")
+
+        return chat_pb2.DeleteRecordResponse(deleted=True)
 
     async def CreateFact(self, request, context):
         content = _fact_text(request.content)

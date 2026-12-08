@@ -155,3 +155,11 @@ def test_saving_into_another_users_list_is_not_found(logged_in, calls):
     })
 
     assert reply.status_code == 404 and "list" in reply.json()["detail"].lower()
+
+
+def test_clearing_a_list_needs_a_login():
+    from fastapi.testclient import TestClient
+
+    from main import app
+
+    assert TestClient(app).delete(f"/api/records/lists/{LIST_ID}/records").status_code in (401, 403)

@@ -5,7 +5,7 @@ import { PlusIcon } from "./Icons";
 const MAX_NAME = 40;
 
 // The user's lists as tabs, a form to make a new one, and the open list's
-// title with rename and delete. The default list can be renamed, not deleted.
+// title with rename and delete. Every list can be renamed, emptied or deleted.
 // Creating and renaming report back an error message (or null), so a failure
 // keeps what was typed.
 export function ExpenseLists({
@@ -15,6 +15,7 @@ export function ExpenseLists({
   onCreate,
   onRename,
   onDelete,
+  onClear,
 }: {
   lists: TrackerList[];
   selected: TrackerList;
@@ -22,6 +23,7 @@ export function ExpenseLists({
   onCreate: (name: string, kind: TrackerList["kind"], checklist: boolean) => Promise<string | null>;
   onRename: (name: string) => Promise<string | null>;
   onDelete: () => void;
+  onClear: () => void; // delete the records, keep the list
 }) {
   const [name, setName] = useState("");
   const [kind, setKind] = useState<TrackerList["kind"]>("spending");
@@ -147,7 +149,8 @@ export function ExpenseLists({
               {menuOpen && (
                 <div className="tracker-menu-items">
                   <button type="button" onClick={() => { setMenuId(null); setNewName(selected.name); setRenamingId(selected.id); }}>Rename list</button>
-                  {!selected.isDefault && <button type="button" className="is-danger" onClick={() => { setMenuId(null); onDelete(); }}>Delete list</button>}
+                  <button type="button" className="is-danger" disabled={selected.count === 0} onClick={() => { setMenuId(null); onClear(); }}>Delete all records</button>
+                  <button type="button" className="is-danger" onClick={() => { setMenuId(null); onDelete(); }}>Delete list</button>
                 </div>
               )}
             </div>

@@ -562,6 +562,10 @@ export async function deleteTrackerList(id: string): Promise<void> {
   await sendJson("DELETE", "/api/records/lists/" + encodeURIComponent(id));
 }
 
+export async function clearTrackerList(id: string): Promise<void> {
+  await sendJson("DELETE", "/api/records/lists/" + encodeURIComponent(id) + "/records");
+}
+
 export async function getRecordUnits(): Promise<string[]> {
   return (await getJson<{ units: string[] }>("/api/records/units")).units;
 }

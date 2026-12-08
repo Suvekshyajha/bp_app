@@ -732,6 +732,11 @@ async def delete_tracker_list(user_id: str, list_id: str) -> bool:
     return response.deleted
 
 
+async def clear_tracker_list(user_id: str, list_id: str) -> bool:
+    response = await _history_call("ClearTrackerList", chat_pb2.RecordIdRequest(user_id=user_id, id=list_id))
+    return response.deleted
+
+
 async def summarize_journal(
     user_id: str, entry_id: str = "", date_from: str = "", date_to: str = "", topic: str = "",
 ) -> dict:

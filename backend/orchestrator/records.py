@@ -142,7 +142,7 @@ async def rename_list(list_id: uuid.UUID, body: ListName, user: User = Depends(r
 
 @router.delete("/lists/{list_id}", status_code=204)
 async def delete_list(list_id: uuid.UUID, user: User = Depends(records_user)):
-    """Delete a list and its records. The default list cannot be deleted."""
+    """Delete a list and its records."""
 
     try:
         deleted = await chat_client.delete_tracker_list(user.id, str(list_id))
@@ -151,6 +151,18 @@ async def delete_list(list_id: uuid.UUID, user: User = Depends(records_user)):
 
     if not deleted:
         raise HTTPException(status_code=404, detail="List not found.")
+
+    return Response(status_code=204)
+
+
+@router.delete("/lists/{list_id}/records", status_code=204)
+async def clear_list(list_id: uuid.UUID, user: User = Depends(records_user)):
+    """Delete every record of a list; the list stays."""
+
+    try:
+        await chat_client.clear_tracker_list(user.id, str(list_id))
+    except ChatServiceError as error:
+        raise _list_error(error) from None
 
     return Response(status_code=204)
 

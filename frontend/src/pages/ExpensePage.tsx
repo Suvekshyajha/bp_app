@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   UnauthorizedError,
+  clearTrackerList,
   createTrackerList,
   deleteRecord,
   deleteTrackerList,
@@ -302,7 +303,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   };
 
   const removeList = async () => {
-    if (!selected || selected.isDefault) return;
+    if (!selected) return;
     if (!window.confirm(`Delete the list "${selected.name}" and all its records? This cannot be undone.`)) return;
 
     setError("");
@@ -316,8 +317,30 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
       setLists(rest);
       choose((rest.find((item) => item.isDefault) ?? rest[0])?.id ?? "");
       setNotice("List deleted.");
+      loadLists(); // deleting the main list gives that role to another
     } catch (failure) {
       if (!signedOut(failure)) setError(failure instanceof Error ? failure.message : "Could not delete the list.");
+    }
+  };
+
+  const clearList = async () => {
+    if (!selected || selected.count === 0) return;
+
+    const what = selected.count === 1 ? "the 1 record" : `all ${selected.count} records`;
+    if (!window.confirm(`Delete ${what} in "${selected.name}"? The list stays. This cannot be undone.`)) return;
+
+    setError("");
+    setNotice("");
+
+    try {
+      await clearTrackerList(selected.id);
+      setEditing(null);
+      setFormKey((key) => key + 1);
+      setNotice("All records deleted.");
+      load();
+      loadLists();
+    } catch (failure) {
+      if (!signedOut(failure)) setError(failure instanceof Error ? failure.message : "Could not delete the records.");
     }
   };
 
@@ -406,6 +429,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
               onCreate={createList}
               onRename={renameList}
               onDelete={() => void removeList()}
+              onClear={() => void clearList()}
             />
           )}
 

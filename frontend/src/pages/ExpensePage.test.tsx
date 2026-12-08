@@ -16,6 +16,7 @@ vi.mock("../api", async (original) => ({
   createTrackerList: vi.fn(),
   renameTrackerList: vi.fn(),
   deleteTrackerList: vi.fn(),
+  clearTrackerList: vi.fn(),
   setRecordDone: vi.fn(),
 }));
 
@@ -328,13 +329,29 @@ describe("ExpensePage", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Expenses" })).toBeTruthy();
   });
 
-  it("the default list cannot be deleted", async () => {
+  it("the default list can be deleted too", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
     open();
     await ready();
 
     listMenu();
-    expect(screen.queryByRole("button", { name: "Delete list" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Rename list" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Delete list" }));
+
+    await waitFor(() => expect(api.deleteTrackerList).toHaveBeenCalledWith("d1"));
+  });
+
+  it("deletes all records after asking, and keeps the list", async () => {
+    const asked = vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(api.clearTrackerList).mockResolvedValue(undefined);
+    open();
+    await ready();
+
+    listMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Delete all records" }));
+
+    await waitFor(() => expect(api.clearTrackerList).toHaveBeenCalledWith("d1"));
+    expect(asked.mock.calls[0][0]).toContain("1 record");
+    expect(api.deleteTrackerList).not.toHaveBeenCalled();
   });
 
   it("the headline total adds the server's totals per unit", async () => {
