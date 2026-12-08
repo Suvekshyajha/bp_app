@@ -525,8 +525,37 @@ _DELETE_FIRST = re.compile(
     r"^(?P<delete>(?:please\s+)?(?:delete|remove|erase)\b.+?)" + _JOIN
     + r"(?P<rest>(?:add|log|save|put|spent|paid|bought)\b.+)$", re.IGNORECASE,
 )
-# What follows one of our questions once a deletion in the same message is dealt with
-_AFTER_DELETE = re.compile(r"\n\n(?:Deleted |Okay, nothing was deleted|That changed |I found no )[^\n]*$")
+# A request that can be answered at once: a total, showing a list, ticking off
+_SIDE = (
+    r"(?:(?:please|can you|could you)\s+)?(?:(?:tell me|let me know)\b|show\s+(?:me\b|my\b)"
+    r"|how\s+(?:much|many)\b|what(?:'s|\s+is)\s+my\s+total\b|tick\b|mark\b|check\s+off\b)"
+)
+_SIDE_LAST = re.compile(r"^(?P<rest>.+?)" + _JOIN + r"(?P<side>" + _SIDE + r".*)$", re.IGNORECASE)
+_SIDE_FIRST = re.compile(
+    r"^(?P<side>" + _SIDE + r".+?)" + _JOIN + r"(?P<rest>(?:add|log|save|put|spent|paid|bought)\b.+)$", re.IGNORECASE,
+)
+
+
+def split_side(message: str) -> tuple[str, str]:
+    """"add 600 for candles and tell me how much I spent": (the rest, the other
+    request), or (the message, "")."""
+
+    text = (message or "").strip()
+    found = _SIDE_FIRST.match(text) or _SIDE_LAST.match(text)
+
+    if not found:
+        return message, ""
+
+    side = re.sub(r"^(?:(?:please|can you|could you)\s+)?(?:tell me|let me know|show me)\s+(?=how|what|total)", "",
+                  found["side"], flags=re.IGNORECASE)
+
+    return found["rest"], side
+
+
+# What follows one of our questions once the rest of the message is dealt with
+_AFTER_DELETE = re.compile(
+    r"\n\n(?:Deleted |Okay, nothing was deleted|That changed |I found no |Your totals for |No records found for )[\s\S]*$"
+)
 
 
 def split_delete(message: str) -> tuple[str, str]:

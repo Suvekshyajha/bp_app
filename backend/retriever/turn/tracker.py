@@ -223,7 +223,7 @@ async def _delete_and_more(state: TurnState) -> dict | None:
         if said is None:
             return None
 
-    found = (await _read_message({**state, "query": rest}, answering=False)).get("tracker")
+    found = (await _read_with_side({**state, "query": rest}, answering=False)).get("tracker")
 
     if not found:
         return {"tracker": {"kind": "say", "text": said}}
@@ -231,12 +231,38 @@ async def _delete_and_more(state: TurnState) -> dict | None:
     if found.get("kind") == "say":
         return {"tracker": {**found, "text": f"{found['text']}\n\n{said}"}}
 
-    return {"tracker": {**found, "after": said}}
+    return {"tracker": {**found, "after": "\n\n".join(filter(None, (found.get("after"), said)))}}
+
+
+async def _read_with_side(state: TurnState, answering: bool = True) -> dict:
+    """A total, a list or a tick asked for along with something to save: it is
+    answered at once and shown under the card."""
+
+    rest, side = tracker_parse.split_side(state["query"])
+
+    if side and not state.get("document_ids") and not care.looks_at_risk(state["query"]):
+        found = (await _read_message({**state, "query": rest}, answering)).get("tracker")
+
+        if found and found.get("kind") in ("log", "journal_add", "say"):
+            other = (await _read_by_rules({**state, "query": side})).get("tracker")
+
+            if other and other.get("kind") in ("query", "say"):
+                said = other.get("text") or await _totals_reply(state["user_id"], other)
+
+                if other["kind"] == "query" and found["kind"] == "log":
+                    said += "\nThe new entry is not counted until you approve it."
+
+                if found["kind"] == "say":
+                    return {"tracker": {**found, "text": f"{found['text']}\n\n{said}"}}
+
+                return {"tracker": {**found, "after": said}}
+
+    return await _read_message(state, answering)
 
 
 @_logged("read_tracker")
 async def node_read_tracker(state: TurnState) -> dict:
-    return await _delete_and_more(state) or await _read_message(state)
+    return await _delete_and_more(state) or await _read_with_side(state)
 
 
 async def _read_message(state: TurnState, answering: bool = True) -> dict:

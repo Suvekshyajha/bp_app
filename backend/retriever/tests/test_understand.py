@@ -364,3 +364,45 @@ def test_a_plain_deletion_is_not_split(message):
     import tracker_parse
 
     assert tracker_parse.split_delete(message) == (message, "")
+
+
+@pytest.mark.parametrize("message", [
+    "add 600 for dinne candles and tell me how much I spent this month",
+    "how much did I spend this month and also add 600 for dinne candles",
+    "add 600 for dinne candles, and what is my total this month?",
+])
+def test_an_add_and_a_total_are_both_answered(ai, message):
+    keep("80", "tea", TODAY, unit="inr")
+    ai("add", records=[record("dinner candles", "600", "inr")])
+
+    events = ask(message)
+
+    assert rows(events)[0][:2] == ("dinner candles", "600")
+    assert "80 inr" in text_of(events) and "not counted until you approve" in text_of(events)
+
+
+def test_an_add_and_a_list_request_are_both_answered(ai):
+    keep("80", "tea", TODAY, unit="inr")
+    ai("add", records=[record("candles", "600", "inr")])
+
+    events = ask("add 600 for candles and show my lists")
+
+    assert card_of(events) is not None and "Expenses" in text_of(events)
+
+
+def test_a_delete_an_add_and_a_total_all_happen(ai):
+    keep("80", "tea", TODAY, unit="inr")
+    ai("add", records=[record("candles", "600", "inr")])
+    ask("add 600 for candles and tell me how much I spent this month and delete my last expense")
+
+    events = ask("yes")
+
+    assert card_of(events) is not None and stored() == []
+    assert "No records found" in text_of(events) and "Deleted 1 record." in text_of(events)
+
+
+def test_a_total_over_two_things_is_not_split():
+    import tracker_parse
+
+    message = "how much did I spend on lunch and dinner this month"
+    assert tracker_parse.split_side(message) == (message, "")
