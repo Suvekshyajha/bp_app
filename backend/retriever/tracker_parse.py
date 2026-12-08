@@ -447,11 +447,76 @@ def exercise_item(message: str) -> dict | None:
     found = _EXERCISE.match(text)
 
     if not found:
-        return None
+        return _gym_item(text)
 
     sets, reps, name, day = found.groups()
 
     return {"amount": "", "unit": "", "category": name, "date_words": day or "", "sets": sets, "reps": reps}
+
+
+_GYM_NAMES = re.compile(
+    r"(?:(?:incline|decline|flat|dumbbell|barbell|romanian|front|back|hammer) )?"
+    r"(?:push[- ]?ups?|pull[- ]?ups?|sit[- ]?ups?|chin[- ]?ups?|squats?|lunges?|burpees?|crunches|dips|planks?"
+    r"|bench(?:[- ]?press(?:es)?)?|dead[- ]?lifts?|(?:shoulder|chest|leg|overhead) press(?:es)?|(?:bicep |leg )?curls?"
+    r"|leg extensions?|lat pull[- ]?downs?|(?:barbell )?rows?|treadmill|cycling|elliptical|running|jogging)"
+)
+# The parts a gym message is made of, in any order
+_GYM_PARTS = (
+    ("sets_reps", re.compile(r"\b([1-9]|1\d|20) ?[x×*] ?(\d{1,4})\b(?! ?(?:kg|lb))")),
+    ("sets", re.compile(r"\b(\d{1,3}) ?sets?(?: of)?\b")),
+    ("reps", re.compile(r"\b(\d{1,4}) ?reps?(?: of)?\b")),
+    ("weight", re.compile(r"(?:(?:at|with)\b ?|@ ?)?\b(\d{1,4}(?:\.\d{1,2})?) ?(kgs?|lbs?)\b")),
+    ("minutes", re.compile(r"(?:\b(?:for|in) )?\b(\d{1,4}) ?(?:min|mins|minutes)\b")),
+)
+
+
+def _gym_item(text: str) -> dict | None:
+    """"bench 40kg 3x12": the numbers taken out, only an exercise's name may be left."""
+
+    item = {"amount": "", "unit": "", "date_words": ""}
+
+    for field, pattern in _GYM_PARTS:
+        found = pattern.search(text)
+
+        if not found:
+            continue
+
+        if field == "sets_reps":
+            item["sets"], item["reps"] = found.groups()
+        elif field == "weight":
+            item["weight"], item["weight_unit"] = found.groups()
+        else:
+            item[field] = found[1]
+
+        text = f"{text[:found.start()]} {text[found.end():]}"
+
+    if len(item) == 3:  # no number belonged to an exercise
+        return None
+
+    if day := re.search(r"\b(today|yesterday)\b", text):
+        item["date_words"] = day[1]
+        text = text.replace(day[1], " ")
+
+    name = " ".join(re.sub(r"[,.!:-]+(?= |$)", " ", text).split())
+    name = re.sub(r"^(?:i )?(?:just )?(?:did |done |completed )?|^(?:of|on) | (?:of|for|on)$", "", name)
+
+    return {**item, "category": name} if _GYM_NAMES.fullmatch(name) else None
+
+
+_AND_JOURNAL = re.compile(
+    r"^(?P<first>.+?)[,.;]?\s+(?:and|also|then)(?:\s+also)?\s+(?:please\s+)?(?:save|add|write|note|make|create|put|log)\b"
+    r"[^,.;]{0,20}?\b(?:journal|diary)(?:\s+entry)?(?:\s+(?:that|about|saying))?(?:\s+how)?[\s:,-]+(?P<entry>.+)$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def split_journal(message: str) -> tuple[str, str]:
+    """"spent 250 on momo and write in my journal that ...": (the rest, the
+    entry), or (the message, "")."""
+
+    found = _AND_JOURNAL.match((message or "").strip())
+
+    return (found["first"], found["entry"].strip()) if found else (message, "")
 
 
 _CLAUSES = re.compile(r"[,;\n]|\b(?:and|then|also)\b")
@@ -463,7 +528,8 @@ def split_exercises(message: str) -> tuple[list[str], str]:
 
     parts = [part.strip() for part in _CLAUSES.split(message) if part.strip()]
 
-    if len(parts) < 2:
+    # "deadlift 80kg, 3x5" is one exercise, not two things
+    if len(parts) < 2 or exercise_item(message):
         return [], message
 
     exercises = [part for part in parts if exercise_item(part)]

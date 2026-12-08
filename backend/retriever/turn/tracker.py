@@ -110,7 +110,7 @@ async def _followed(state: TurnState, message: str) -> dict | None:
     answers = [(ordered[k][0], ordered[k][1], ordered[k + 1][2]) for k in range(len(ordered) - 1)]
     answers.append((ordered[-1][0], ordered[-1][1], answer))
 
-    texts = [ordered[0][2]]
+    texts = [tracker_parse.split_journal(ordered[0][2])[0]]  # a journal part is not a record
     unit_skipped = False
     default_unit = ""
     category = ""  # the latest answer to "what was it for?"
@@ -128,7 +128,7 @@ async def _followed(state: TurnState, message: str) -> dict | None:
         if kind == "unit_all":
             default_unit = tracker_parse.clean_unit(reply)
 
-    return {"texts": texts, "unit_skipped": unit_skipped, "default_unit": default_unit, "offered": offered, "category": category}
+    return {"journal": tracker_parse.split_journal(ordered[0][2])[1], "texts": texts, "unit_skipped": unit_skipped, "default_unit": default_unit, "offered": offered, "category": category}
 
 
 def _names(text: str, categories: list[str]) -> bool:
@@ -216,16 +216,23 @@ async def _read_by_model(state: TurnState, history: list[dict]) -> dict | None:
     text = ", ".join([turn["user"] for turn in earlier] + [message])
     nothing = {"tracker": None}
 
-    if intent == "add":
+    # Both can be asked in one message, under either name
+    journal = data.get("journal") or data.get("journal_add")
+    entries = facts.parse_journal(json.dumps({"journal": [journal]}), True, today) if journal else []
+
+    if intent == "add" or (intent == "journal_add" and data.get("records")):
         lists = await asyncio.to_thread(tracker_lists.all_lists, user_id)
         skipped = bool(earlier) and tracker_parse.says_no_unit(message)
         found = understand.records_from(data.get("records"), text, lists, past, today, skipped)
 
+        if found.get("kind") == "log":
+            found["journal"] = entries
+        elif not found and entries:
+            found = {"kind": "journal_add", "changes": entries}
+
         return {"tracker": found or None}
 
     if intent == "journal_add":
-        entries = facts.parse_journal(json.dumps({"journal": [data.get("journal")]}), True, today)
-
         if not entries:
             return {"tracker": {"kind": "say", "text": understand.JOURNAL_WHAT}}
 
@@ -267,6 +274,25 @@ async def _read_by_model(state: TurnState, history: list[dict]) -> dict | None:
 
 
 async def _read_by_rules(state: TurnState) -> dict:
+    """The rules' reading. A journal entry asked for in the same message goes
+    on the same card as the records."""
+
+    message, entry = tracker_parse.split_journal(state["query"])
+
+    if not entry:
+        followed = await _followed(state, state["query"])
+        entry = followed["journal"] if followed else ""
+
+    found = await _rules_for({**state, "query": message})
+
+    if entry and (found.get("tracker") or {}).get("kind") == "log":
+        today = journal_dates.local_today(state.get("time_zone") or "")
+        found["tracker"]["journal"] = facts.parse_journal(json.dumps({"journal": [{"text": entry}]}), True, today)
+
+    return found
+
+
+async def _rules_for(state: TurnState) -> dict:
     """Decide, by code, whether this message is for the trackers. Most are not."""
 
     message = state["query"]
@@ -633,6 +659,12 @@ async def node_answer_tracker(state: TurnState) -> dict:
         reply = tracker_parse.nothing_to_correct()
     else:
         reply, changes = await _log(state, found)
+
+        if entries := found.get("journal"):
+            changes = changes + entries
+
+            if not found["missing"]:
+                reply = tracker_parse.card_intro(len(changes))
 
         if found.get("note"):
             reply = f"{reply} {found['note']}"

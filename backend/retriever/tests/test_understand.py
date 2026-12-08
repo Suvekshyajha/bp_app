@@ -224,3 +224,84 @@ def test_reading_a_chat_message_does_not_create_the_default_list(ai):
     ask("hello there")
 
     assert tracker_lists.existing(USER) == []
+
+
+@pytest.mark.parametrize("message, name, expected", [
+    ("did 3 sets 12 reps bench press 40kg", "bench press", {"sets": 3, "reps": 12, "weight": "40", "weight_unit": "kg"}),
+    ("bench 40kg 3x12", "bench", {"sets": 3, "reps": 12, "weight": "40", "weight_unit": "kg"}),
+    ("squats 4 sets of 8 reps at 60 kgs", "squats", {"sets": 4, "reps": 8, "weight": "60", "weight_unit": "kgs"}),
+    ("treadmill 20 min", "treadmill", {"minutes": 20}),
+    ("deadlift 80kg, 3x5", "deadlift", {"sets": 3, "reps": 5, "weight": "80", "weight_unit": "kg"}),
+])
+def test_gym_shorthand_is_read_without_the_model(ai, message, name, expected):
+    tracker_lists.all_lists(USER)
+    tracker_lists.create_list(USER, "Gym", "workout")
+    ai.model.error = RuntimeError("rate limited")
+
+    events = ask(message)
+
+    item = card_of(events).items[0]
+    assert (item["category"], item["list_name"]) == (name, "Gym")
+    assert {k: item[k] for k in expected} == expected
+
+
+@pytest.mark.parametrize("message", ["bench 40kg was too heavy for me", "my desk is 3x12", "rice 5kg", "bench 45x12"])
+def test_other_talk_is_not_an_exercise(message):
+    import tracker_parse
+
+    assert tracker_parse.exercise_item(message) is None
+
+
+def test_each_set_keeps_its_reps_and_the_usual_weight_unit(ai):
+    tracker_lists.all_lists(USER)
+    gym = tracker_lists.create_list(USER, "Gym", "workout")
+    tracker_repo.save_record(
+        USER, "old-bench", Decimal(0), "", "bench press", TODAY, "m", "old",
+        list_id=gym["id"], detail={"reps": 8, "weight": "40", "weight_unit": "kg"},
+    )
+    ai("add", records=[record("bench press", sets=1, reps=12, weight=45),
+                       record("bench press", sets=1, reps=10, weight=50)])
+
+    items = card_of(ask("bench press 45x12 50x10")).items
+
+    assert [(i["sets"], i["reps"], i["weight"], i["weight_unit"]) for i in items] == [
+        (1, 12, "45", "kg"), (1, 10, "50", "kg")]
+
+
+BOTH = "spent 250 on momo today and save a journal entry about how I visited my friend and watched a movie"
+
+
+def kinds(events):
+    return [(i["kind"], i.get("category") or i["text"]) for i in card_of(events).items]
+
+
+@pytest.mark.parametrize("key", ["journal", "journal_add"])
+@pytest.mark.parametrize("intent", ["add", "journal_add"])
+def test_an_expense_and_a_journal_entry_share_one_card(ai, intent, key):
+    keep("100", "momo", TODAY, unit="inr", chat="old")
+    ai(intent, records=[record("momo", "250")], **{key: {"text": "I visited my friend.", "when": "yesterday"}})
+
+    events = ask(BOTH)
+
+    assert kinds(events) == [("record", "momo"), ("journal", "I visited my friend.")]
+    resolve(card_of(events).thread_id, [{"index": 0, "approve": True}, {"index": 1, "approve": True}])
+    assert len(stored()) == 2 and len(journal_repo.list_entries(USER, "", None, None, 5)["items"]) == 1
+
+
+def test_without_the_model_both_parts_survive_a_follow_up(ai, monkeypatch):
+    import llm
+
+    seen = []
+
+    async def extract(message, categories, last, **extra):
+        seen.append(message)
+        return [{"amount": "250", "unit": "inr" if "inr" in message else "", "category": "momo", "date_words": "today"}]
+
+    monkeypatch.setattr(llm, "extract_records", extract)
+    ai.model.error = RuntimeError("rate limited")
+    assert text_of(ask(BOTH)).startswith("What unit is the 250 in?")
+
+    events = ask("inr")
+
+    assert kinds(events) == [("record", "momo"), ("journal", "I visited my friend and watched a movie")]
+    assert not any("friend" in message for message in seen)

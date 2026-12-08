@@ -57,7 +57,7 @@ def test_the_reply_to_the_offer_gives_a_card_for_that_list(gym):
     ask("I went to the gym")
     reply["items"] = [{**item(category="bench press"), "sets": 3, "reps": 10, "weight": "40", "weight_unit": "kg"}]
 
-    card = card_of(ask("bench press 3x10 at 40 kg"))
+    card = card_of(ask("bench press 3x10 at 40 kg felt good"))
 
     assert [(i["category"], i["list_name"]) for i in card.items] == [("bench press", "Fitness")]
     assert len(calls) == 1 and calls[0]["workout"] is True and stored() == []

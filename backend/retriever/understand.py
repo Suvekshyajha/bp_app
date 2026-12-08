@@ -52,10 +52,14 @@ intent:
    they said or the one their items show for it; grammar words are never units.
    item: a short name, typos fixed. list: one of their list names.
    date: YYYY-MM-DD, only if they named a day.
+   Gym talk: "3x12" is sets 3, reps 12. When sets differ ("40x12 45x10", or
+   "3 sets 8 7 6"), give one record per set with sets 1 and its own reps/weight.
  "journal_add": they ASK to keep something in the journal or diary (save,
    note, write, log it). Only telling you about their day or feelings is "chat". Give
    "journal": {"title","text","when"}; text is their own account, first person,
    nothing added; when is their day words in English ("yesterday") or "".
+   If one message asks for BOTH a Tracker entry and a journal entry, use
+   intent "add" and give both "records" and "journal".
  "journal_change": change an existing journal entry.
  "journal_question": a question about what is in their journal, or about their
    own past days ("what have I been up to").
@@ -251,7 +255,17 @@ def records_from(
 
         if target["kind"] == "workout":
             numbers = " ".join(f"{n.normalize():f}" for n in said)
-            detail = tracker_workout.grounded(raw, f"{text} {numbers}")
+            # "1" is not said when each set is listed on its own
+            detail = tracker_workout.grounded(raw, f"{text} {numbers} 1")
+
+            if "weight" in detail and "weight_unit" not in detail:
+                usual = next((
+                    p["detail"]["weight_unit"] for p in history
+                    if p["category"] == item and (p.get("detail") or {}).get("weight_unit")
+                ), "")
+
+                if usual:
+                    detail["weight_unit"] = usual
 
         if amount is None and not detail and not target.get("checklist"):
             if target["kind"] == "workout":
