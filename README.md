@@ -919,7 +919,8 @@ The ingestion worker will not start without `GEMINI_API_KEY`, the ingestion serv
 | `HISTORY_TIMEOUT_SECONDS` (orchestrator) | How long loading a chat may take. Default 25. |
 | `JOURNAL_SUMMARY_RATE_LIMIT`, `JOURNAL_SUMMARY_TIMEOUT_SECONDS` (orchestrator) | Journal summaries ask the model: per user per minute (default 6), and how long one may take (default 60 s). |
 | `RECORDS_RATE_LIMIT` (orchestrator) | Tracker requests per user per 60 seconds. Default 120. |
-| `TRACKER_MODEL`, `TRACKER_TIMEOUT_SECONDS` (retriever) | The model that reads a number record out of a message (empty = the chat model) and how long to wait for it (default 5 s). If it fails, the message is answered as an ordinary chat message. |
+| `UNDERSTAND_ENABLED` (retriever) | The model reads each chat message first and decides whether it is for the Tracker, the Journal or ordinary chat (default `true`; `false` = rules only). It adds one model call per message, made with `GROQ_FALLBACK_API_KEY` first when that is set (the main key is then its backup). |
+| `TRACKER_MODEL`, `TRACKER_TIMEOUT_SECONDS` (retriever) | The model that reads what a message is for and copies records out of it (empty = the chat model) and how long to wait for it (default 5 s). If it fails, the built-in rules read the message. |
 | `DOC_UPLOAD_RATE_LIMIT` (orchestrator) | Uploads per user per 60 seconds. Default 5. |
 
 Ports: Qdrant 6333, retriever 50051, orchestrator 8000, frontend 5173, **ingestion 8100**.

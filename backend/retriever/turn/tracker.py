@@ -20,23 +20,25 @@ paused graph is saved and its serialiser takes no Decimal or date.
 """
 
 import asyncio
+import json
 import logging
 import re
 from datetime import date
 from decimal import Decimal
 
 import chat_actions
+import facts
 import facts_repo
 import journal_dates
 import journal_update
 import llm
 import repository
 import tracker_browse
-import tracker_intent
 import tracker_lists
 import tracker_newlist
 import tracker_parse
 import tracker_repo
+import understand
 from turn import answer as answering
 from turn import approval, care, shared
 from turn.replay import answer_id_for
@@ -167,25 +169,95 @@ async def _find_target(user_id: str, item: dict, text: str, today: date) -> dict
 
 @_logged("read_tracker")
 async def node_read_tracker(state: TurnState) -> dict:
-    """The rules read the message first. Only if they find nothing does a
-    model reword it as a command, which the same rules then read."""
+    """The model decides what the message is for (understand); code checks what
+    it says. With no usable reading, the rules decide alone."""
 
-    found = await _read_by_rules(state)
     message = state["query"]
 
-    if found.get("tracker") or state.get("document_ids") or care.looks_at_risk(message):
+    if (
+        not understand.ENABLED or state.get("document_ids") or care.looks_at_risk(message)
+        or not message.strip() or len(message) > understand.MAX_CHARS
+    ):
+        return await _read_by_rules(state)
+
+    history = await asyncio.to_thread(repository.recent_messages, state["conversation_id"], 2 * MAX_CHAIN)
+
+    # "yes" to a deletion and the new-list questions have exact answers: code reads those
+    if history and history[-1]["role"] == "assistant" and (
+        history[-1]["content"].endswith(chat_actions.CONFIRM)
+        or history[-1]["content"] == tracker_newlist.NAME_QUESTION
+        or history[-1]["content"].startswith('Should "')
+    ):
+        found = await _read_by_rules(state)
+
+        if found.get("tracker"):
+            return found
+
+    found = await _read_by_model(state, history)
+
+    return await _read_by_rules(state) if found is None else found
+
+
+async def _read_by_model(state: TurnState, history: list[dict]) -> dict | None:
+    """What read_tracker returns, from the model's reading; None without one."""
+
+    user_id, message = state["user_id"], state["query"]
+    today = journal_dates.local_today(state.get("time_zone") or "")
+    earlier = understand.follow_up(history)
+    # Reading only: an ordinary chat message must not create the default list
+    lists = await asyncio.to_thread(tracker_lists.existing, user_id)
+    past = (await asyncio.to_thread(tracker_repo.list_records, user_id, None, None, None, 500))["items"]
+    data = await understand.read(message, earlier, lists, past, today)
+
+    if data is None:
+        return None
+
+    intent = data["intent"]
+    text = ", ".join([turn["user"] for turn in earlier] + [message])
+    nothing = {"tracker": None}
+
+    if intent == "add":
+        lists = await asyncio.to_thread(tracker_lists.all_lists, user_id)
+        skipped = bool(earlier) and tracker_parse.says_no_unit(message)
+        found = understand.records_from(data.get("records"), text, lists, past, today, skipped)
+
+        return {"tracker": found or None}
+
+    if intent == "journal_add":
+        entries = facts.parse_journal(json.dumps({"journal": [data.get("journal")]}), True, today)
+
+        if not entries:
+            return {"tracker": {"kind": "say", "text": understand.JOURNAL_WHAT}}
+
+        return {"tracker": {"kind": "journal_add", "changes": entries}}
+
+    if intent == "journal_change":
+        return {"tracker": await journal_update.propose(user_id, state["conversation_id"], message, today)}
+
+    if intent == "journal_question":
+        return {"tracker": None, "journal_asked": {
+            key: str(data.get(key) or "")[:100] for key in ("from", "to", "topic")
+        }}
+
+    if intent == "ask_where":
+        return {"tracker": {"kind": "say", "text": understand.WHERE}}
+
+    if intent == "upload":
+        return {"tracker": {"kind": "say", "text": understand.UPLOAD}}
+
+    if intent not in understand.COMMANDS:
+        return nothing
+
+    # The user's own wording first; the model's command only if the rules cannot read it
+    found = await _read_by_rules(state)
+
+    if found.get("tracker"):
         return found
 
-    # Checked before reading the lists, which creates the main list for a new user
-    if not tracker_intent.worth_asking(message):
-        return found
+    command = " ".join(str(data.get("command") or "").split()).strip('."')
 
-    lists = [entry["name"] for entry in await asyncio.to_thread(tracker_lists.all_lists, state["user_id"])]
-
-    command = await tracker_intent.to_command(message, lists)
-
-    if not command:
-        return found
+    if not command or not understand.command_is_grounded(command, text):
+        return nothing
 
     # "yes" re-reads the user's own message, so the user has to send a deletion themselves
     if command.casefold().startswith("delete "):
@@ -469,6 +541,9 @@ async def _with_exercises(state: TurnState, found: dict | None, exercises: list[
 
 
 def route_after_read(state: TurnState) -> str:
+    if state.get("journal_asked"):
+        return "journal"
+
     return "tracker" if state.get("tracker") else "chat"
 
 
@@ -547,6 +622,9 @@ async def node_answer_tracker(state: TurnState) -> dict:
         reply = await _totals_reply(state["user_id"], found)
     elif found.get("kind") == "say":
         reply = found["text"]
+    elif found.get("kind") == "journal_add":
+        changes = found["changes"]
+        reply = tracker_parse.card_intro(len(changes))
     elif found.get("kind") == "journal_update":
         reply, changes = journal_update.INTRO, [found["change"]]
     elif found.get("kind") == "correct" and found.get("target"):

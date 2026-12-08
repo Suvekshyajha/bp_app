@@ -107,6 +107,7 @@ class TurnState(TypedDict, total=False):
     regenerate: bool
     document_ids: list[str]
     web_mode: str  # "" (off), "auto" or "always"
+    journal_asked: dict | None  # a journal question the model recognised: from, to, topic as text
     time_zone: str  # the browser's zone name, for journal dates ("" = UTC)
     # working data
     saved: dict | None  # what repository.get_turn_state found (for the replay check)

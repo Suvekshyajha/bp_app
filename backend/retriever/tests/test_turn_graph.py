@@ -56,6 +56,7 @@ def test_the_graph_has_exactly_the_expected_edges():
         ("cut_old", "read_tracker", True),
         ("read_tracker", "load_history", True),   # not about a number record: ordinary chat
         ("read_tracker", "answer_tracker", True),
+        ("read_tracker", "answer_journal", True),   # a journal question the model recognised
         ("answer_tracker", "approve_facts", True),  # a record to approve: pause
         ("answer_tracker", "__end__", True),       # a total, a question, nothing to save
         ("cut_old", "answer_journal", True),

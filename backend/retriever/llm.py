@@ -40,6 +40,16 @@ def _backup_client(key: str):
     return AsyncGroq(api_key=key, timeout=30.0, max_retries=0)
 
 
+# Reading what a message is for (understand.py) happens on every message, so it
+# uses the second key first and the main key only when that one runs out.
+# None = no second key: it uses the main client.
+_READER_KEY = os.getenv("GROQ_FALLBACK_API_KEY", "").strip()
+reader_client = (
+    groq_backup.WithBackup(_backup_client(_READER_KEY), async_client.with_options(max_retries=0), [])
+    if _READER_KEY
+    else None
+)
+
 # A second key and backup models for when a limit runs out (groq_backup.py)
 async_client = groq_backup.wrap(async_client, _backup_client)
 

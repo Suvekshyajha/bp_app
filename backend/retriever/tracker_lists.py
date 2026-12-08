@@ -97,6 +97,13 @@ def all_lists(user_id: str) -> list[dict]:
         return [_dict(row, counts.get(row.id, 0)) for row in rows]
 
 
+def existing(user_id: str) -> list[dict]:
+    """The lists the user already has. Only reads, unlike all_lists."""
+
+    with SessionLocal() as db:
+        return [_dict(row) for row in _mine(db, user_id).order_by(TrackerList.created_at).all()]
+
+
 def get_list(user_id: str, list_id: str) -> dict | None:
     with SessionLocal() as db:
         row = _mine(db, user_id).filter(TrackerList.id == list_id).first()

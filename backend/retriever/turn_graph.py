@@ -39,8 +39,9 @@ else by then).
 After cut_old, a question about the journal (read by code, journal_dates)
 goes to answer_journal and ends there: only journal entries are used.
 
-Then read_tracker decides by code whether the message logs, totals or corrects
-a number record. If so, answer_tracker answers in fixed text and (for a log or
+Then read_tracker asks the model what the message is for (understand; the rules
+alone when it is unavailable). A journal question goes to answer_journal. A
+Tracker or journal request:  answer_tracker answers in fixed text and (for a log or
 a correction) goes to approve_facts like a proposed fact; if not, the turn
 carries on to load_history.
 
@@ -141,7 +142,7 @@ def build(turn=None):
     g.add_conditional_edges(
         "read_tracker",
         turn.route_after_read,
-        {"tracker": "answer_tracker", "chat": BEFORE_SEARCH[1]},
+        {"tracker": "answer_tracker", "journal": "answer_journal", "chat": BEFORE_SEARCH[1]},
     )
     g.add_conditional_edges(
         "answer_tracker",

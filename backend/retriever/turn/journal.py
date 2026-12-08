@@ -12,6 +12,7 @@ deleted entry said does not resurface in other chats.
 import asyncio
 import logging
 import re
+from datetime import date
 
 import journal_dates
 import journal_repo
@@ -39,7 +40,26 @@ UNAVAILABLE_TEXT = (
 _LABEL = re.compile(r"[ \t]*[\[【]\s*(J\d+(?:\s*[,;]\s*J\d+)*)\s*(?:†[^\]】]*)?[\]】]")
 
 
+def _day_or_none(text: str):
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
 def _read(state: TurnState) -> dict | None:
+    # Read by the model (read_tracker) when the code did not recognise the question
+    if asked := state.get("journal_asked"):
+        start, end = _day_or_none(asked["from"]), _day_or_none(asked["to"])
+
+        if start or end:
+            today = journal_dates.local_today(state.get("time_zone") or "")
+            start, end = start or end, end or today
+        else:
+            start = end = None
+
+        return {"from": start, "to": end, "topic": " ".join(asked["topic"].replace('"', " ").split())}
+
     if state.get("document_ids") or care.looks_at_risk(state["query"]):
         return None
 
