@@ -1232,3 +1232,22 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .expense-headline-numbers { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0; }
 .expense-headline-numbers strong { font-size: 26px; }
 @media (pointer: coarse) { .expense-list-actions button, .expense-cancel, .expense-tabs button { min-height: 44px; } }
+
+/* ---------- Small polish: hover, press and alignment. No layout changes ---------- */
+.journal-card, .journal-list button, .expense-tabs button, .journal-filters button, .lib-upload, .expense-list li, .expense-list-actions button, .workspace-link, .library-link {
+  transition: background-color 0.18s var(--ease), border-color 0.18s var(--ease), box-shadow 0.18s var(--ease), color 0.18s var(--ease), transform 0.18s var(--ease);
+}
+.journal-card:hover, .journal-card:focus-within { box-shadow: var(--shadow-sm); }
+.lib-upload:hover:not(:disabled) { box-shadow: var(--shadow-primary); }
+.lib-upload:active:not(:disabled), .expense-tabs button:active, .journal-filters button:active { transform: translateY(1px); }
+.expense-tabs button:hover, .journal-filters button:hover:not(:disabled) { border-color: var(--accent); }
+.expense-tabs button[aria-pressed="true"] { background: var(--lavender); }
+.expense-list li { margin: 0 -8px; padding-inline: 8px; border-radius: var(--radius-sm); }
+.expense-list li:hover { background: var(--lavender-soft); }
+:root[data-theme="dark"] .expense-list li:hover { background: var(--lavender); }
+/* Amounts line up digit under digit */
+.expense-headline-numbers, .expense-total-list strong, .expense-list-main strong { font-variant-numeric: tabular-nums; }
+.expense-field input:hover:not(:disabled), .expense-field select:hover:not(:disabled) { border-color: var(--accent); }
+.expense-field input:focus, .expense-field select:focus { border-color: var(--primary); box-shadow: var(--focus-ring); }
+.journal-head h1 { letter-spacing: -0.015em; }
+.journal-empty { text-wrap: balance; }
