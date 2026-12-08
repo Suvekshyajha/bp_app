@@ -76,6 +76,7 @@ async def _followed(state: TurnState, message: str) -> dict | None:
         return None
 
     history = await asyncio.to_thread(repository.recent_messages, state["conversation_id"], 2 * MAX_CHAIN + 2)
+    history = _meant(history)
     chain: list[tuple[str, str, str]] = []  # (kind of our question, its text, the user message before it), newest first
     index = len(history) - 1
 
@@ -167,8 +168,78 @@ async def _find_target(user_id: str, item: dict, text: str, today: date) -> dict
     return {"tracker": {"kind": "correct", "target": _plain(found["items"][0]), "changes": _plain(changes)}}
 
 
+def _meant(history: list[dict]) -> list[dict]:
+    """The history with a "yes" or "no" to a deletion replaced by the rest of
+    the message that asked for it: a follow-up question is about that."""
+
+    meant = list(history)
+
+    for i in range(2, len(meant)):
+        asked, question = meant[i - 2], meant[i - 1]
+
+        if meant[i]["role"] == "user" and question["content"].endswith(chat_actions.CONFIRM):
+            rest, command = tracker_parse.split_delete(asked["content"])
+
+            if command:
+                meant[i] = {**meant[i], "content": rest}
+
+    return meant
+
+
+async def _delete_and_more(state: TurnState) -> dict | None:
+    """A deletion and something else in one message. The deletion is confirmed
+    first, so "my last expense" cannot mean the one being added; the rest is
+    read once the user has said yes or no. None for any other message."""
+
+    if state.get("document_ids") or care.looks_at_risk(state["query"]):
+        return None
+
+    user_id, message = state["user_id"], state["query"]
+    today = journal_dates.local_today(state.get("time_zone") or "")
+    rest, command = tracker_parse.split_delete(message)
+
+    if command:
+        said = await asyncio.to_thread(chat_actions.reply, user_id, command, [], today)
+
+        if said is None:
+            return None
+
+        if said.endswith(chat_actions.CONFIRM):
+            return {"tracker": {"kind": "say", "text": said}}
+    else:
+        history = await asyncio.to_thread(repository.recent_messages, state["conversation_id"], 2)
+
+        if len(history) < 2 or not history[-1]["content"].endswith(chat_actions.CONFIRM):
+            return None
+
+        rest, command = tracker_parse.split_delete(history[-2]["content"])
+
+        if not command:
+            return None
+
+        asked = [{"role": "user", "content": command}, history[-1]]
+        said = await asyncio.to_thread(chat_actions.reply, user_id, message, asked, today)
+
+        if said is None:
+            return None
+
+    found = (await _read_message({**state, "query": rest}, answering=False)).get("tracker")
+
+    if not found:
+        return {"tracker": {"kind": "say", "text": said}}
+
+    if found.get("kind") == "say":
+        return {"tracker": {**found, "text": f"{found['text']}\n\n{said}"}}
+
+    return {"tracker": {**found, "after": said}}
+
+
 @_logged("read_tracker")
 async def node_read_tracker(state: TurnState) -> dict:
+    return await _delete_and_more(state) or await _read_message(state)
+
+
+async def _read_message(state: TurnState, answering: bool = True) -> dict:
     """The model decides what the message is for (understand); code checks what
     it says. With no usable reading, the rules decide alone."""
 
@@ -183,7 +254,7 @@ async def node_read_tracker(state: TurnState) -> dict:
     history = await asyncio.to_thread(repository.recent_messages, state["conversation_id"], 2 * MAX_CHAIN)
 
     # "yes" to a deletion and the new-list questions have exact answers: code reads those
-    if history and history[-1]["role"] == "assistant" and (
+    if answering and history and history[-1]["role"] == "assistant" and (
         history[-1]["content"].endswith(chat_actions.CONFIRM)
         or history[-1]["content"] == tracker_newlist.NAME_QUESTION
         or history[-1]["content"].startswith('Should "')
@@ -193,7 +264,7 @@ async def node_read_tracker(state: TurnState) -> dict:
         if found.get("tracker"):
             return found
 
-    found = await _read_by_model(state, history)
+    found = await _read_by_model(state, _meant(history))
 
     return await _read_by_rules(state) if found is None else found
 
@@ -668,6 +739,9 @@ async def node_answer_tracker(state: TurnState) -> dict:
 
         if found.get("note"):
             reply = f"{reply} {found['note']}"
+
+    if found.get("after"):
+        reply = f"{reply}\n\n{found['after']}"
 
     write(Token(reply))
     answer_id = await asyncio.to_thread(

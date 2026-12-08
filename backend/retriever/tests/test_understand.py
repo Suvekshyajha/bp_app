@@ -322,3 +322,45 @@ def test_workout_values_edited_on_the_card_are_saved(ai, edits, expected):
     resolve(card.thread_id, [{"index": 0, "approve": True, **edits}])
 
     assert stored()[0]["detail"] == expected
+
+
+@pytest.mark.parametrize("message", [
+    "add 250 lunch to expenses and delete my last expense",
+    "delete my last expense and add 250 lunch to expenses",
+])
+@pytest.mark.parametrize("answer, left", [("yes", []), ("no", [Decimal("80")])])
+def test_a_delete_and_an_add_are_both_done_in_order(ai, message, answer, left):
+    import chat_actions
+
+    keep("80", "tea", TODAY, unit="inr")
+    ai("add", records=[record("lunch", "250", "inr")])
+
+    first = ask(message)
+
+    assert text_of(first).endswith(chat_actions.CONFIRM) and "tea" in text_of(first)
+    assert card_of(first) is None and len(stored()) == 1
+
+    events = ask(answer)
+
+    assert rows(events)[0][:2] == ("lunch", "250")
+    assert [r["amount"] for r in stored()] == left
+
+
+def test_the_rest_can_still_ask_a_follow_up_after_the_deletion(ai):
+    keep("80", "tea", TODAY, unit="inr")
+    ai("add", records=[record("lunch", "250")])
+    ask("add 250 lunch to expenses and delete my last expense")
+
+    assert text_of(ask("yes")).startswith("What unit is the 250 in?")
+    ai("add", records=[record("lunch", "250", "inr")])
+
+    assert rows(ask("inr"))[0][:3] == ("lunch", "250", "inr")
+    sent = json.loads(ai.model.calls[-1]["messages"][-1]["content"])
+    assert sent["earlier"][0]["user"] == "add 250 lunch to expenses"
+
+
+@pytest.mark.parametrize("message", ["delete milk and eggs from shopping list", "delete my last expense"])
+def test_a_plain_deletion_is_not_split(message):
+    import tracker_parse
+
+    assert tracker_parse.split_delete(message) == (message, "")

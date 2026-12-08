@@ -519,6 +519,26 @@ def split_journal(message: str) -> tuple[str, str]:
     return (found["first"], found["entry"].strip()) if found else (message, "")
 
 
+_JOIN = r"[,.;]?\s+(?:and|also|then)(?:\s+(?:also|then))?\s+"
+_DELETE_LAST = re.compile(r"^(?P<rest>.+?)" + _JOIN + r"(?P<delete>(?:please\s+)?(?:delete|remove|erase)\b.+)$", re.IGNORECASE)
+_DELETE_FIRST = re.compile(
+    r"^(?P<delete>(?:please\s+)?(?:delete|remove|erase)\b.+?)" + _JOIN
+    + r"(?P<rest>(?:add|log|save|put|spent|paid|bought)\b.+)$", re.IGNORECASE,
+)
+# What follows one of our questions once a deletion in the same message is dealt with
+_AFTER_DELETE = re.compile(r"\n\n(?:Deleted |Okay, nothing was deleted|That changed |I found no )[^\n]*$")
+
+
+def split_delete(message: str) -> tuple[str, str]:
+    """"add 250 lunch and delete my last expense": (the rest, the deletion),
+    or (the message, "")."""
+
+    text = (message or "").strip()
+    found = _DELETE_FIRST.match(text) or _DELETE_LAST.match(text)
+
+    return (found["rest"], found["delete"]) if found else (message, "")
+
+
 _CLAUSES = re.compile(r"[,;\n]|\b(?:and|then|also)\b")
 
 
@@ -563,7 +583,7 @@ def question_kind(text: str) -> str | None:
     "which", "what", "target"), or None. The answer to one of these goes with
     the message before it."""
 
-    reply = (text or "").strip()
+    reply = _AFTER_DELETE.sub("", (text or "").strip())
 
     if offered_list(reply):  # it ends a normal answer, so it is not at the start
         return "offer"
