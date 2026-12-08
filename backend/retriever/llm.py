@@ -831,7 +831,7 @@ async def stream_response(
             yield token
 
 
-# ---------- Number records (the Expense Tracker and chat logging) ----------
+# ---------- Number records (the Tracker and chat logging) ----------
 
 TRACKER_MODEL = os.getenv("TRACKER_MODEL", "")
 TRACKER_TIMEOUT_SECONDS = float(os.getenv("TRACKER_TIMEOUT_SECONDS", "5"))

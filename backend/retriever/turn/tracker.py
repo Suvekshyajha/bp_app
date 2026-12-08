@@ -228,7 +228,7 @@ async def node_read_tracker(state: TurnState) -> dict:
         destination = next((entry for entry in options if entry["kind"] == "workout"), None)
 
         if destination is None:
-            return {"tracker": {"kind": "say", "text": "To log exercises, create a workout list on the Expense Tracker page first."}}
+            return {"tracker": {"kind": "say", "text": "To log exercises, create a workout list on the Tracker page first."}}
 
     workout = destination["kind"] == "workout"
 

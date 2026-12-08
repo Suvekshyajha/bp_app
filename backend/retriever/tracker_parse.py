@@ -573,7 +573,7 @@ def which_record_text(rows: list[dict], label: str, matched: int | None = None) 
     return (
         f"I found {count} {label} records{more}:\n{lines}\n"
         "Which one do you mean? Say its date, for example yesterday or 5 Dec, "
-        "or change it on the Expense Tracker page."
+        "or change it on the Tracker page."
     )
 
 

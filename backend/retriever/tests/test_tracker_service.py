@@ -1,4 +1,4 @@
-"""The Expense Tracker calls over a real in-process gRPC server."""
+"""The Tracker calls over a real in-process gRPC server."""
 
 import asyncio
 import uuid

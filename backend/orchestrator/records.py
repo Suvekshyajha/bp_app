@@ -1,4 +1,4 @@
-"""The Expense Tracker endpoints. The records live in the chat service; these
+"""The Tracker endpoints. The records live in the chat service; these
 check who is asking (the session cookie) and pass the request on. The user id
 is always the session's. Totals are added up by the chat service, from the
 saved records."""

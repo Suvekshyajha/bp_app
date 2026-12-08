@@ -649,7 +649,7 @@ async def delete_journal(user_id: str, entry_id: str) -> None:
     await _history_call("DeleteJournal", chat_pb2.JournalEntryRequest(user_id=user_id, id=entry_id))
 
 
-# ---------- Number records (the Expense Tracker) ----------
+# ---------- Number records (the Tracker) ----------
 
 def _record(r) -> dict:
     return {

@@ -248,7 +248,7 @@ class TrackerRecord(Base):
     list_id = Column(String, nullable=True, index=True)  # the user's list (tracker_lists); NULL = the default list
     done = Column(Boolean, nullable=True)  # a checklist item that has been ticked off
     detail = Column(EncryptedText, nullable=True)  # workout details as JSON: sets, reps, weight, minutes
-    # Where it was approved in a chat (empty = written on the Expense Tracker page)
+    # Where it was approved in a chat (empty = written on the Tracker page)
     message_id = Column(String, nullable=True, index=True)
     conversation_id = Column(String, nullable=True)
     created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))

@@ -252,7 +252,7 @@ export interface JournalList {
   matched: number; // how many fit the search and dates
 }
 
-// A number record on the Expense Tracker page
+// A number record on the Tracker page
 export interface ExpenseRecord {
   id: string;
   amount: string; // a decimal number as text

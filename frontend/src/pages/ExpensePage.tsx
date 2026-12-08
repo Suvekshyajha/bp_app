@@ -373,13 +373,13 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   };
 
   return (
-    <WorkspaceShell current="expenses" title="Expense Tracker" displayName={displayName} onLogout={onLogout}>
+    <WorkspaceShell current="expenses" title="Tracker" displayName={displayName} onLogout={onLogout}>
       <main className="library-page journal-page">
         <div className="journal-inner">
           <header className="journal-head">
             <div>
               <span className="journal-kicker">YOUR NUMBERS</span>
-              <h1>Expense Tracker</h1>
+              <h1>Tracker</h1>
               <p>Keep a list for each thing you track, such as Expenses, Groceries or Workouts, and see its totals. You can also log in chat, for example "Add milk 60 to groceries".</p>
             </div>
           </header>

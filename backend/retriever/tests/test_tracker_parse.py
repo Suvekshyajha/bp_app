@@ -336,7 +336,7 @@ def test_the_which_record_list_names_the_records_and_how_to_pick_one():
     text = parse.which_record_text(rows, "lunch")
 
     assert "I found 2 lunch records" in text and "450 inr lunch on 2026-12-09" in text and "300 lunch on 2026-12-05" in text
-    assert "Expense Tracker page" in text
+    assert "Tracker page" in text
 
 
 def test_no_matching_record_says_nothing_was_changed():

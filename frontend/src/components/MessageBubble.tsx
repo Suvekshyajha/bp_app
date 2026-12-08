@@ -298,7 +298,7 @@ export function MessageBubble({
               <p className="remembered-note">
                 {message.recorded === 1 ? "Record saved" : `${message.recorded} records saved`}
                 {" · "}<Link to={message.recordedList ? "/expenses?list=" + encodeURIComponent(message.recordedList) : "/expenses"}>
-                  Open Expense Tracker
+                  Open Tracker
                 </Link>
               </p>
             )}

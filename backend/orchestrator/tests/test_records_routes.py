@@ -1,4 +1,4 @@
-"""The Expense Tracker endpoints check the login and pass on to the chat service."""
+"""The Tracker endpoints check the login and pass on to the chat service."""
 
 import grpc
 import pytest

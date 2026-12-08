@@ -60,7 +60,7 @@ def save_record(
 ) -> bool:
     """Save a new record. False when the id already exists (nothing changes),
     or the user is at the cap. With replace, a record the user already has
-    under this id is edited instead (the Expense Tracker page). A list_id
+    under this id is edited instead (the Tracker page). A list_id
     must be one of the user's own lists, or nothing is saved."""
 
     with SessionLocal() as db:

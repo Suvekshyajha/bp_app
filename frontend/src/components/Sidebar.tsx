@@ -47,13 +47,13 @@ export function Sidebar({
         <div className="section-links">
           <button type="button" className="library-link" disabled title="Wait for the answer to finish"><FileIcon /> Library</button>
           <button type="button" className="library-link" disabled title="Wait for the answer to finish"><JournalIcon /> Journal</button>
-          <button type="button" className="library-link" disabled title="Wait for the answer to finish"><WalletIcon /> Expense Tracker</button>
+          <button type="button" className="library-link" disabled title="Wait for the answer to finish"><WalletIcon /> Tracker</button>
         </div>
       ) : (
         <div className="section-links">
           <Link to="/library" className="library-link"><FileIcon /> Library</Link>
           <Link to="/journal" className="library-link"><JournalIcon /> Journal</Link>
-          <Link to="/expenses" className="library-link"><WalletIcon /> Expense Tracker</Link>
+          <Link to="/expenses" className="library-link"><WalletIcon /> Tracker</Link>
         </div>
       )}
       <div className="conversation-heading">YOUR CHATS <span>{conversations.length}{hasMore ? "+" : ""}</span></div>

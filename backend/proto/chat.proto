@@ -39,7 +39,7 @@ service HistoryService {
     rpc JournalDays (JournalDaysRequest) returns (JournalDaysResponse);
     // A short summary of some entries, written by the model from those entries only
     rpc SummarizeJournal (SummarizeJournalRequest) returns (SummarizeJournalResponse);
-    // The Expense Tracker: number records (amount, unit, category, day). Totals are added up by code.
+    // The Tracker: number records (amount, unit, category, day). Totals are added up by code.
     rpc ListRecords (ListRecordsRequest) returns (ListRecordsResponse);
     rpc SaveRecord (RecordItem) returns (RecordItem);
     rpc DeleteRecord (RecordIdRequest) returns (DeleteRecordResponse);

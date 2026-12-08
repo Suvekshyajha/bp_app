@@ -7,7 +7,7 @@ const LINKS = [
   { id: "chat", to: "/chat", label: "Back to chat", icon: <ChatIcon /> },
   { id: "library", to: "/library", label: "Library", icon: <FileIcon /> },
   { id: "journal", to: "/journal", label: "Journal", icon: <JournalIcon /> },
-  { id: "expenses", to: "/expenses", label: "Expense Tracker", icon: <WalletIcon /> },
+  { id: "expenses", to: "/expenses", label: "Tracker", icon: <WalletIcon /> },
 ] as const;
 
 // The frame of the pages beside the chat: sidebar, top bar and, on a phone,

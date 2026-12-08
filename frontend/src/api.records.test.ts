@@ -21,7 +21,7 @@ function mockFetch(status: number, body: unknown = {}) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("Expense Tracker api", () => {
+describe("Tracker api", () => {
   it("lists records with the filters as query parameters and maps entry_date", async () => {
     const fetchMock = mockFetch(200, {
       items: [{ id: "r1", amount: "450", unit: "", category: "lunch", entry_date: "2026-12-05" }],

@@ -920,7 +920,7 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             matched=done["matched"],
         )
 
-    # ---------- Number records (the Expense Tracker) ----------
+    # ---------- Number records (the Tracker) ----------
 
     async def ListRecords(self, request, context):
         if not request.user_id:

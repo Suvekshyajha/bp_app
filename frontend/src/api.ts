@@ -467,7 +467,7 @@ export async function deleteJournalEntry(id: string): Promise<void> {
   await sendJson("DELETE", journalPath(id));
 }
 
-// ---------- Expense Tracker ----------
+// ---------- Tracker ----------
 
 interface ServerRecord { id: string; amount: string; unit: string; category: string; entry_date: string; list_id?: string; done?: boolean
   sets?: number; reps?: number; weight?: string; weight_unit?: string; minutes?: number }

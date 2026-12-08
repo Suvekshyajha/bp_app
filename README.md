@@ -29,7 +29,7 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Facts about you, with your approval:** after an answer, the app looks for short, lasting facts you stated about yourself (for example "Prefers Python" or "Lives in Pokhara") and shows them in a card under the answer: **Remember this about you?** Untick, edit or reject each one; **nothing is saved until you say yes**. A new fact that contradicts an old one replaces it. Sensitive facts (health, money, religion and similar) are only proposed when you ask the app to remember them, and nothing is taken from grief or crisis messages. Saved facts are used in every chat when they are relevant.
 
-- **Number trackers (Expense Tracker):** log things with a number, such as "Spent 450 on lunch" or "Ran 5 km in 28 min", as records with an amount, unit, category and date, kept in named lists such as Expenses, Groceries or Workouts. In chat the app shows exactly what it will save and saves nothing until you approve; on the **Expense Tracker** page you add, change and delete records by hand. Totals ("how much did I spend on food this week?") are added up from the saved records, never worked out by the AI. See [Number trackers](#number-trackers).
+- **Number trackers (Tracker):** log things with a number, such as "Spent 450 on lunch" or "Ran 5 km in 28 min", as records with an amount, unit, category and date, kept in named lists such as Expenses, Groceries or Workouts. In chat the app shows exactly what it will save and saves nothing until you approve; on the **Tracker** page you add, change and delete records by hand. Totals ("how much did I spend on food this week?") are added up from the saved records, never worked out by the AI. See [Number trackers](#number-trackers).
 
 - **Facts tab:** **What the AI remembers → Facts** lists every fact. Add, edit or delete any of them, or delete them all. Facts waiting for your approval are listed there too. A fact goes away when the messages it came from are forgotten or deleted, unless you edited it yourself.
 
@@ -248,7 +248,7 @@ Each assistant message in the messages route also has `results`: the sources (do
 - `GET /api/journal/{id}` opens one; `PUT /api/journal/{id}` creates or changes it (`title`, `content`, `entry_date` as `YYYY-MM-DD`); `DELETE /api/journal/{id}` removes it.
 - Title and text are encrypted at rest. At most 1000 entries per user and `JOURNAL_RATE_LIMIT` (120) requests a minute. Entries are written on the Journal page, or offered from a chat: when a message tells about something that happened ("Finished the client proposal yesterday"), the same approval card that offers facts shows a separate "Save to your journal?" group with an editable title, text and date. The model only copies the date words; `journal_dates.py` works out the day in the browser's time zone, and a vague day is shown for the user to check. Nothing is saved until approved. Forgetting or deleting the message removes its entry unless the entry was edited on the Journal page. The chat does not answer questions from the journal yet.
 
-**Expense Tracker records** (needs a login; the user is always the session's):
+**Tracker records** (needs a login; the user is always the session's):
 
 - `GET /api/records?from=&to=&category=&limit=` lists records, newest first. `GET /api/records/totals?from=&to=&category=` returns the totals per category and unit, added up by the server from the saved records (both dates are required). `GET /api/records/units` lists the units you have used, for suggestions.
 - `GET /api/records/lists` returns your lists with their record counts; `POST /api/records/lists` creates one (`name`, `kind` = `spending` or `workout`, and `checklist` for a spending list); `PATCH /api/records/lists/{id}` renames it; `DELETE /api/records/lists/{id}` deletes it with its records (the default "Expenses" list cannot be deleted). `GET /api/records` and `GET /api/records/totals` take an optional `list_id`. `PUT /api/records/{id}/done` ticks a checklist item as bought or not.
@@ -491,7 +491,7 @@ All limits are sliding windows kept in the orchestrator's memory. Over a limit t
 | Failed logins, per email and address | 5 per 15 min | `LOGIN_FAILURE_LIMIT`, `LOGIN_FAILURE_WINDOW_SECONDS` |
 | Failed logins, per email from all addresses | 50 per 15 min | `LOGIN_ACCOUNT_LIMIT` |
 | Fact changes, forget / remember, per user | 30 per 60 s | `AI_WRITE_LIMIT` |
-| Expense Tracker requests, per user | 120 per 60 s | `RECORDS_RATE_LIMIT` |
+| Tracker requests, per user | 120 per 60 s | `RECORDS_RATE_LIMIT` |
 | Chat messages, per user per day | 300 per 24 h | `CHAT_DAILY_LIMIT` |
 | Request body (not uploads) | 64 KB | `MAX_BODY_BYTES` |
 | Open chat connections, per user | 10 | `MAX_SOCKETS_PER_USER` |
@@ -917,7 +917,7 @@ The ingestion worker will not start without `GEMINI_API_KEY`, the ingestion serv
 | `INGEST_SERVICE_ADDRESS`, `INGEST_TLS_CA` (orchestrator) | Where and how the orchestrator reaches the ingestion API. |
 | `HISTORY_TIMEOUT_SECONDS` (orchestrator) | How long loading a chat may take. Default 25. |
 | `JOURNAL_SUMMARY_RATE_LIMIT`, `JOURNAL_SUMMARY_TIMEOUT_SECONDS` (orchestrator) | Journal summaries ask the model: per user per minute (default 6), and how long one may take (default 60 s). |
-| `RECORDS_RATE_LIMIT` (orchestrator) | Expense Tracker requests per user per 60 seconds. Default 120. |
+| `RECORDS_RATE_LIMIT` (orchestrator) | Tracker requests per user per 60 seconds. Default 120. |
 | `TRACKER_MODEL`, `TRACKER_TIMEOUT_SECONDS` (retriever) | The model that reads a number record out of a message (empty = the chat model) and how long to wait for it (default 5 s). If it fails, the message is answered as an ordinary chat message. |
 | `DOC_UPLOAD_RATE_LIMIT` (orchestrator) | Uploads per user per 60 seconds. Default 5. |
 
@@ -1313,7 +1313,7 @@ citation popup:
 
 ## Number trackers
 
-Log things with a number, in chat or on the **Expense Tracker** page (`/expenses`). A record has an **amount**, a **unit** (free text), a **category** and a **date**.
+Log things with a number, in chat or on the **Tracker** page (`/expenses`). A record has an **amount**, a **unit** (free text), a **category** and a **date**.
 
 **In chat.**
 
@@ -1322,7 +1322,7 @@ Log things with a number, in chat or on the **Expense Tracker** page (`/expenses
 - "Ran 5 km and spent 300 on coffee" gives two separate records on one card (at most 5 per message).
 - "Spent 450" with no category gets one short question ("What was the 450 for?"), and a record with no unit gets "What unit is the 450 in?". Answer with a unit, or say "no unit" to leave it empty. Your answer is joined to your earlier message, so the record completes (up to 4 questions in a row). The app never fills in a value you did not say: the amount, unit and category must be words that are in your own message.
 - "Sorry, it was 350" changes the latest record of the chat (the card shows the old values), instead of adding a second one.
-- A **list** works too: put one item per line ("coffee 50 inr", "lunch 200 inr", "taxi 120 inr") and every item becomes a record on one approval card (up to 20). If some items have no category, each is asked about in turn ("What was the 300 for?"); if several have no unit, one question covers them all ("What unit are the 2 amounts without one in?"), and one answer, or "no unit", applies to each. Nothing is saved until you approve the card, and the records then show on the Expense Tracker page.
+- A **list** works too: put one item per line ("coffee 50 inr", "lunch 200 inr", "taxi 120 inr") and every item becomes a record on one approval card (up to 20). If some items have no category, each is asked about in turn ("What was the 300 for?"); if several have no unit, one question covers them all ("What unit are the 2 amounts without one in?"), and one answer, or "no unit", applies to each. Nothing is saved until you approve the card, and the records then show on the Tracker page.
 - "Change my lunch to 500" or "update the coffee from yesterday to 250" changes an older record. The app finds it by its category (and day, if you say one), and only categories you already use count. If several fit it lists them and asks which one ("yesterday", "5 Dec"); if none fits it says nothing was changed. You approve the change on a card first.
 - Sending the same message twice saves nothing new: a replayed message is answered with the saved reply, and the same amount, unit, category and day logged within 10 minutes in the same chat is reported as "already saved". Approving the same card twice saves one record.
 - "How much did I spend on food this week?" is answered with totals added up by code from your saved records (with the same period words as the Journal, such as "this month" or "last week"). The reply is fixed text; the AI does not do the sums.
