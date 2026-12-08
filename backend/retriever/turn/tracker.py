@@ -32,6 +32,7 @@ import journal_update
 import llm
 import repository
 import tracker_browse
+import tracker_intent
 import tracker_lists
 import tracker_newlist
 import tracker_parse
@@ -166,6 +167,34 @@ async def _find_target(user_id: str, item: dict, text: str, today: date) -> dict
 
 @_logged("read_tracker")
 async def node_read_tracker(state: TurnState) -> dict:
+    """The rules read the message first. Only if they find nothing does a
+    model reword it as a command, which the same rules then read."""
+
+    found = await _read_by_rules(state)
+    message = state["query"]
+
+    if found.get("tracker") or state.get("document_ids") or care.looks_at_risk(message):
+        return found
+
+    # Checked before reading the lists, which creates the main list for a new user
+    if not tracker_intent.worth_asking(message):
+        return found
+
+    lists = [entry["name"] for entry in await asyncio.to_thread(tracker_lists.all_lists, state["user_id"])]
+
+    command = await tracker_intent.to_command(message, lists)
+
+    if not command:
+        return found
+
+    # "yes" re-reads the user's own message, so the user has to send a deletion themselves
+    if command.casefold().startswith("delete "):
+        return {"tracker": {"kind": "say", "text": f'To do that, send: "{command}"'}}
+
+    return await _read_by_rules({**state, "query": command})
+
+
+async def _read_by_rules(state: TurnState) -> dict:
     """Decide, by code, whether this message is for the trackers. Most are not."""
 
     message = state["query"]
