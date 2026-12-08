@@ -193,3 +193,27 @@ def test_longer_item_names(setup, message, wanted):
     card = card_of(ask(message))
 
     assert card and sorted(i["category"] for i in card.items) == wanted
+
+
+@pytest.mark.parametrize("message", [
+    "create a list called Party with elements milk and eggs.", "make a checklist called Party with milk, eggs",
+    "create a list named Party with the items: milk and eggs", "make a list called Party and add milk and eggs",
+    "create a list called Party containing milk and eggs",
+])
+def test_a_list_made_with_its_items(setup, message):
+    card = card_of(ask(message))
+
+    assert "Party" in names()
+    assert card and sorted(i["category"] for i in card.items) == ["eggs", "milk"]
+
+
+def test_a_name_that_merely_has_with_in_it_is_kept(setup):
+    ask("make a checklist called Trip with friends")
+
+    assert "Trip with friends" in names()
+
+
+def test_items_for_a_list_that_exists_are_not_added_silently(setup):
+    events = ask("create a list called Groceries with items milk and eggs")
+
+    assert card_of(events) is None and "already have" in done_of(events).answer

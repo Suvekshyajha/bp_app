@@ -182,6 +182,16 @@ async def node_read_tracker(state: TurnState) -> dict:
     if len(message) <= 2 * tracker_newlist.MAX_ANSWER_CHARS:
         history = await asyncio.to_thread(repository.recent_messages, state["conversation_id"], 2)
         today = journal_dates.local_today(state.get("time_zone") or "")
+        wanted = tracker_newlist.read_request(message)
+
+        if wanted and wanted["name"] and wanted["items"]:
+            problem = await asyncio.to_thread(tracker_newlist.create_with_items, state["user_id"], wanted)
+
+            if problem:
+                return {"tracker": {"kind": "say", "text": problem}}
+
+            return await _add_to_list(state, wanted["items"], wanted["name"])
+
         said = (
             await asyncio.to_thread(chat_actions.reply, state["user_id"], message, history, today)
             or await asyncio.to_thread(tracker_browse.reply, state["user_id"], message, history)

@@ -87,6 +87,15 @@ def _name(text: str) -> str:
     return name[:1].upper() + name[1:]
 
 
+# "... with elements milk and eggs": what follows is the items, not the name.
+# Plain "with" counts only before several things, so "Trip with friends" is a name
+_ITEMS = re.compile(
+    r"[\s,]+(?:(?:with|containing|having)\s+(?:the\s+)?(?:elements?|items?|things?)\b\s*:?"
+    r"|containing\b|and\s+add\b|with(?=\s+[^,]+(?:,|\s+and\s+)))\s*(?P<items>.+)$",
+    re.IGNORECASE,
+)
+
+
 def read_request(message: str) -> dict | None:
     """{"name", "checklist", "kind"} for a request to make a list, else None.
     A name or checklist not said is None. "a list of movies" is not a request."""
@@ -100,6 +109,12 @@ def read_request(message: str) -> dict | None:
     rest, checklist = _without_checklist(found["rest"])
     rest = rest.strip(" ,")
     name = None
+    items = ""
+    given = _ITEMS.search(rest)
+
+    if given:
+        rest, items = rest[: given.start()].strip(" ,"), given["items"]
+        checklist = True if checklist is None else checklist
 
     if rest:
         called = re.match(r"^(?:called|named)\s+(.+)$", rest, re.IGNORECASE)
@@ -123,7 +138,7 @@ def read_request(message: str) -> dict | None:
     if checklist is not True and {"workout", "gym", "exercise"} & set(words):
         kind, checklist = "workout", False
 
-    return {"name": name, "checklist": checklist, "kind": kind}
+    return {"name": name, "checklist": checklist, "kind": kind, "items": items}
 
 
 def read_add(message: str) -> tuple[str, str, bool] | None:
@@ -198,6 +213,23 @@ def _next(user_id: str, wanted: dict) -> str:
         return _CHECK_QUESTION.format(name=wanted["name"])
 
     return _create(user_id, wanted["name"], wanted["kind"], wanted["checklist"])
+
+
+def create_with_items(user_id: str, wanted: dict) -> str | None:
+    """Make the list a request names together with its items. The reply when it
+    could not be made, else None: the items are then offered for approval."""
+
+    refusal = _refusal(user_id, wanted["name"])
+
+    if refusal:
+        return refusal
+
+    made = _create(user_id, wanted["name"], wanted["kind"], wanted["checklist"])
+
+    if wanted["checklist"] and plain_items(wanted["items"]):
+        return None
+
+    return f"{made} I could not read the items, so add them one message at a time."
 
 
 def reply(user_id: str, message: str, history: list[dict]) -> str | None:
