@@ -832,6 +832,25 @@ def list_conversations(
     return items, next_cursor
 
 
+MAX_CARDS_PER_MESSAGE = 5
+
+
+def add_card(message_id: str, card: dict) -> None:
+    """Keep a budget card with an assistant message, as it is now. A card for
+    a list the message already has one for replaces it. Nothing happens when
+    the message does not exist."""
+
+    with SessionLocal() as db:
+        row = db.get(Message, message_id)
+
+        if row is None or row.role != "assistant":
+            return
+
+        cards = [c for c in parse_context(row.cards) if c.get("list_id") != card.get("list_id")]
+        row.cards = json.dumps((cards + [card])[-MAX_CARDS_PER_MESSAGE:])
+        db.commit()
+
+
 def list_messages(
     user_id: str,
     conversation_id: str,
@@ -893,6 +912,7 @@ def list_messages(
                 "context": _without(context, hidden),
                 "forgotten": bool(row.forgotten),
                 "attachments": parse_context(row.attachments),
+                "cards": parse_context(row.cards),
             }
             for row, context in zip(rows, contexts)
         ]

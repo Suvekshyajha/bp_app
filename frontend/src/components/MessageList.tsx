@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ChatMessage } from "../types";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { BudgetCardData, BudgetTickResult, ChatMessage } from "../types";
 import type { HistoryStatus } from "../hooks/useChatMessages";
+import { newestCardMessages } from "./budgetCards";
 import { MessageBubble } from "./MessageBubble";
 import { TypingIndicator } from "./TypingIndicator";
 import { LogoIcon } from "./Icons";
@@ -10,6 +11,13 @@ const prompts = [
   "What patterns do you notice in my past conversations?",
   "Help me write a clear follow-up message.",
 ];
+
+// The lists whose live card is on this message (none for most messages)
+function liveListsOf(message: ChatMessage, newest: Map<string, string>): ReadonlySet<string> | undefined {
+  if (!message.cards?.length) return undefined;
+
+  return new Set(message.cards.filter((card) => newest.get(card.list_id) === message.id).map((card) => card.list_id));
+}
 
 export function MessageList({
   messages,
@@ -26,6 +34,7 @@ export function MessageList({
   onForget,
   onProposalResolved,
   onAuthError,
+  onBudgetTick,
   actionsDisabled,
   onPrompt,
 }: {
@@ -41,11 +50,14 @@ export function MessageList({
   onRegenerate: (id: string) => void;
   onSearchWeb?: (id: string) => void;
   onForget?: (id: string, forgotten: boolean) => void;
-  onProposalResolved?: (id: string, remembered: string[], journaled: number, recorded: number, listId?: string) => void;
+  onProposalResolved?: (id: string, remembered: string[], journaled: number, recorded: number, listId?: string, cards?: BudgetCardData[]) => void;
   onAuthError?: () => void;
+  onBudgetTick?: (recordId: string, done: boolean, amount?: string) => Promise<BudgetTickResult>;
   actionsDisabled: boolean;
   onPrompt: (prompt: string) => void;
 }) {
+  // Which message holds the live (newest) budget card of each list
+  const newestCards = useMemo(() => newestCardMessages(messages), [messages]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const shouldStickRef = useRef(true);
@@ -140,6 +152,8 @@ export function MessageList({
               onForget={onForget}
               onProposalResolved={onProposalResolved}
               onAuthError={onAuthError}
+              liveLists={liveListsOf(message, newestCards)}
+              onBudgetTick={onBudgetTick}
               actionsDisabled={actionsDisabled}
               canRegenerate={message.role === "assistant" && messages[index - 1]?.role === "user"}
               isLast={index === messages.length - 1}

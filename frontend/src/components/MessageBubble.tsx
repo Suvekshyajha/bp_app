@@ -2,9 +2,10 @@ import { createContext, useContext, useEffect, useRef, useState, type ComponentP
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Link } from "react-router-dom";
-import type { ChatMessage, RetrievedMessage } from "../types";
+import type { BudgetCardData, BudgetTickResult, ChatMessage, RetrievedMessage } from "../types";
 import { Citation } from "./Citation";
 import { ContextPanel } from "./ContextPanel";
+import { BudgetCard } from "./BudgetCard";
 import { FactApproval } from "./FactApproval";
 import { LogoIcon, FileIcon } from "./Icons";
 import { ImageAttachment } from "./ImageAttachment";
@@ -156,6 +157,8 @@ export function MessageBubble({
   onForget,
   onProposalResolved,
   onAuthError,
+  liveLists,
+  onBudgetTick,
 }: {
   message: ChatMessage;
   onRetry: (id: string) => void;
@@ -166,8 +169,10 @@ export function MessageBubble({
   canRegenerate: boolean;
   isLast?: boolean; // the newest message in the chat
   onForget?: (id: string, forgotten: boolean) => void;
-  onProposalResolved?: (id: string, remembered: string[], journaled: number, recorded: number, listId?: string) => void;
+  onProposalResolved?: (id: string, remembered: string[], journaled: number, recorded: number, listId?: string, cards?: BudgetCardData[]) => void;
   onAuthError?: () => void;
+  liveLists?: ReadonlySet<string>; // lists whose newest budget card in the chat is on this message
+  onBudgetTick?: (recordId: string, done: boolean, amount?: string) => Promise<BudgetTickResult>;
 }) {
   const isUser = message.role === "user";
   const sources = documentSources(message.context);
@@ -364,11 +369,21 @@ export function MessageBubble({
 
         {!isUser && !editing && <WebSources items={web} />}
 
+        {!isUser && message.cards?.map((card) => (
+          <BudgetCard
+            key={card.list_id}
+            card={card}
+            live={liveLists?.has(card.list_id) ?? false}
+            onTick={onBudgetTick}
+            onAuthError={onAuthError}
+          />
+        ))}
+
         {!isUser && message.proposal && onProposalResolved && (
           <FactApproval
             proposal={message.proposal}
-            onResolved={(remembered, journaled, recorded, listId) =>
-              onProposalResolved(message.id, remembered, journaled, recorded, listId)}
+            onResolved={(remembered, journaled, recorded, listId, cards) =>
+              onProposalResolved(message.id, remembered, journaled, recorded, listId, ...(cards ? [cards] as const : []))}
             onAuthError={onAuthError}
           />
         )}

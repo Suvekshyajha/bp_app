@@ -33,6 +33,7 @@ function fromServer(item: ServerMessage): ChatMessage {
     forgotten: item.forgotten || undefined,
     attachments: item.attachments?.length ? item.attachments : undefined,
     proposal: item.proposal ?? undefined,
+    cards: item.cards?.length ? item.cards : undefined,
   };
 }
 

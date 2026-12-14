@@ -60,6 +60,15 @@ class FactsProposed:
     items: list[dict] = field(default_factory=list)  # [{"index", "op", "text", "previous"}]
 
 
+@dataclass
+class BudgetShown:
+    """Sent after Done when the reply is about a list's budget: where it stands
+    now (tracker_budget.snapshot). It is also saved with the assistant message."""
+
+    assistant_message_id: str
+    card: dict
+
+
 class ProposalNotFound(Exception):
     """No waiting proposal with this id for this user (or already decided)."""
 
@@ -133,6 +142,7 @@ class TurnState(TypedDict, total=False):
     remembered: list[str]  # the facts saved after approval
     journaled: int  # journal entries saved after approval
     recorded: int  # number records saved after approval
+    recorded_lists: list[str]  # the ids of the lists those records went into
     injection_found: bool  # set by check_input
     tracker: dict | None  # what read_tracker found in the message (text only: it is saved when the graph pauses)
     care_level: str  # set by assess_care, one of CARE_LEVELS

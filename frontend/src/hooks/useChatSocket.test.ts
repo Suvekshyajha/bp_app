@@ -272,3 +272,37 @@ describe("send", () => {
     await expect(result.current.send({ query: "hi" })).rejects.toThrow("No chat is selected");
   });
 });
+
+describe("budget cards", () => {
+  const CARD = { list_id: "l1", list_name: "Groceries", sentence: "Groceries: 5,000 left of 5,000." };
+
+  it("hands a budget card to the chat and message it belongs to, with no reply pending", () => {
+    const onBudgetCard = vi.fn();
+    renderHook(() => useChatSocket(undefined, undefined, onBudgetCard));
+    act(() => handlers.onOpen());
+
+    act(() => handlers.onData(message({ type: "budget_card", conversation_id: "c1", assistant_message_id: "a1", card: CARD })));
+
+    expect(onBudgetCard).toHaveBeenCalledWith("c1", "a1", CARD);
+  });
+
+  it("ignores a budget card that has no chat, message or card, and does not end a pending reply", async () => {
+    const onBudgetCard = vi.fn();
+    const { result } = renderHook(() => useChatSocket(undefined, undefined, onBudgetCard));
+    act(() => handlers.onOpen());
+    const promise = result.current.send({ query: "hi", conversation_id: "c1" });
+
+    act(() => {
+      handlers.onData(message({ type: "budget_card", assistant_message_id: "a1", card: CARD }));
+      handlers.onData(message({ type: "budget_card", conversation_id: "c1", card: CARD }));
+      handlers.onData(message({ type: "budget_card", conversation_id: "c1", assistant_message_id: "a1" }));
+      handlers.onData(message({ type: "budget_card", conversation_id: "c1", assistant_message_id: "a1", card: "x" }));
+    });
+
+    expect(onBudgetCard).not.toHaveBeenCalled();
+
+    act(() => handlers.onData(message({ type: "done", answer: "Hello", conversation_id: "c1" })));
+
+    await expect(promise).resolves.toMatchObject({ answer: "Hello" });
+  });
+});

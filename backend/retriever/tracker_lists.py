@@ -33,7 +33,7 @@ def _key(name: str) -> str:
 def _dict(row: TrackerList, count: int = 0) -> dict:
     return {
         "id": row.id, "name": row.name, "kind": row.kind, "is_default": bool(row.is_default), "count": count,
-        "checklist": bool(row.checklist),
+        "checklist": bool(row.checklist), "budget": row.budget or "", "budget_unit": row.budget_unit or "",
     }
 
 
@@ -155,6 +155,24 @@ def rename_list(user_id: str, list_id: str, name: str) -> dict | None:
             return None
 
         row.name = name
+        db.commit()
+
+        return _dict(row)
+
+
+def write_budget(user_id: str, list_id: str, amount: str | None, unit: str) -> dict | None:
+    """Store (or, with amount None, remove) a spending list's budget. None when
+    the list is not theirs or is not a spending list. Checking the amount is
+    tracker_budget's job."""
+
+    with SessionLocal() as db:
+        row = _mine(db, user_id).filter(TrackerList.id == list_id).first()
+
+        if row is None or row.kind != "spending":
+            return None
+
+        row.budget = amount
+        row.budget_unit = unit if amount is not None else None
         db.commit()
 
         return _dict(row)

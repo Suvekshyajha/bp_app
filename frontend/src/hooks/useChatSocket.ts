@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { connectChatSocket, sendChatRequest } from "../services/chatSocket";
-import type { ChatRequest, ChatResponse, ConnectionStatus, FactProposal } from "../types";
+import type { BudgetCardData, ChatRequest, ChatResponse, ConnectionStatus, FactProposal } from "../types";
 
 interface PendingRequest {
   conversationId: string;
@@ -36,6 +36,8 @@ export function useChatSocket(
   onAuthError?: () => void,
   // Facts proposed after an answer arrive later, on their own
   onFactsProposed?: (conversationId: string, proposal: FactProposal) => void,
+  // A list's budget, shown after the answer that changed or asked about it
+  onBudgetCard?: (conversationId: string, assistantMessageId: string, card: BudgetCardData) => void,
 ): {
   status: ConnectionStatus;
   send: (
@@ -45,10 +47,12 @@ export function useChatSocket(
   cancel: (conversationId: string) => void;
 } {
   const onFactsProposedRef = useRef(onFactsProposed);
+  const onBudgetCardRef = useRef(onBudgetCard);
 
   useEffect(() => {
     onFactsProposedRef.current = onFactsProposed;
-  }, [onFactsProposed]);
+    onBudgetCardRef.current = onBudgetCard;
+  }, [onFactsProposed, onBudgetCard]);
 
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const socketRef = useRef<WebSocket | null>(null);
@@ -176,6 +180,18 @@ export function useChatSocket(
               if (value.type === "facts_proposed") {
                 if (conversationId && value.proposal && typeof value.proposal === "object") {
                   onFactsProposedRef.current?.(conversationId, value.proposal as FactProposal);
+                }
+                return;
+              }
+
+              // Also after "done"
+              if (value.type === "budget_card") {
+                if (
+                  conversationId &&
+                  typeof value.assistant_message_id === "string" &&
+                  value.card && typeof value.card === "object"
+                ) {
+                  onBudgetCardRef.current?.(conversationId, value.assistant_message_id, value.card as BudgetCardData);
                 }
                 return;
               }

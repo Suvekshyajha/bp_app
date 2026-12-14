@@ -136,6 +136,15 @@ def update_record(
         return _record(row)
 
 
+def get_record(user_id: str, record_id: str) -> dict | None:
+    """One of the user's records, or None when it is not theirs."""
+
+    with SessionLocal() as db:
+        row = _mine(db, user_id).filter(TrackerRecord.id == record_id).first()
+
+        return _record(row) if row else None
+
+
 def set_done(user_id: str, record_id: str, done: bool) -> dict | None:
     """Tick a record off (or back on) the user's list. None when it is not theirs."""
 

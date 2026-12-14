@@ -43,6 +43,42 @@ export interface ChatMessage {
   recordedList?: string; // the one list they went into
   attachments?: Attachment[]; // documents sent with a question
   proposal?: FactProposal; // answers only: facts waiting for the user's approval
+  cards?: BudgetCardData[]; // answers only: the budgets this answer showed
+}
+
+// One item of a checklist that has a budget
+export interface BudgetItem {
+  id: string;
+  name: string;
+  amount: string; // "0" = no price yet
+  unit: string;
+  done: boolean;
+}
+
+// Where one list's budget stood at `as_of`. Amounts are text, worked out by the server.
+export interface BudgetCardData {
+  list_id: string;
+  list_name: string;
+  checklist: boolean;
+  budget: string;
+  unit: string;
+  spent: string;
+  planned: string;
+  remaining: string; // negative when over
+  over: boolean;
+  skipped: number;
+  missing: string[]; // units with no rate yet
+  converted: string[]; // units counted through a rate
+  items: BudgetItem[]; // checklist only
+  as_of: string;
+  sentence: string; // the fixed one-line text, notes about rates included
+}
+
+// The reply to ticking an item from its card
+export interface BudgetTickResult {
+  message_id: string; // the confirmation added to the chat; "" when nothing changed
+  text: string;
+  card: BudgetCardData | null;
 }
 
 // One fact the AI would like to remember (nothing is saved until approved)
@@ -123,6 +159,7 @@ export interface ServerMessage {
   forgotten?: boolean;
   attachments?: Attachment[];
   proposal?: FactProposal | null;
+  cards?: BudgetCardData[];
 }
 
 export type WebMode = "auto" | "always";

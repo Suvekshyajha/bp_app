@@ -190,10 +190,11 @@ def _edited_detail(proposed: dict, decision: dict) -> dict:
     return tracker_workout.clean(detail)
 
 
-async def _save_records(state: TurnState, approved: list[dict]) -> int:
+async def _save_records(state: TurnState, approved: list[dict], touched: list[str] | None = None) -> int:
     """Save the approved number records, with the values the user saw (and
     edited) on the card. An edit that is not valid keeps the proposed value.
-    Returns how many were saved or changed."""
+    Returns how many were saved or changed. The ids of the lists they went
+    into are added to `touched` (the budget cards to show)."""
 
     ready = []
 
@@ -249,6 +250,7 @@ async def _save_records(state: TurnState, approved: list[dict]) -> int:
                 amount=r["amount"], unit=r["unit"], category=r["category"], day=r["day"],
             )
             saved += 1 if done else 0
+            _note(touched, (done or {}).get("list_id"))
             continue
 
         # One id per message and item: approving again cannot add a second
@@ -262,7 +264,16 @@ async def _save_records(state: TurnState, approved: list[dict]) -> int:
         ):
             saved += 1
 
+            if touched is not None:
+                # no list on the card means the default list
+                _note(touched, r["list_id"] or (await asyncio.to_thread(tracker_lists.default_list, state["user_id"]))["id"])
+
     return saved
+
+
+def _note(touched: list[str] | None, list_id: str | None) -> None:
+    if touched is not None and list_id and list_id not in touched:
+        touched.append(list_id)
 
 
 def route_after_propose(state: TurnState) -> str:
@@ -327,7 +338,8 @@ async def node_save_facts(state: TurnState) -> dict:
 
     # The journal first: it needs no outside service, and a proposal can be
     # decided only once, so a failure saving facts must not lose the entries
-    recorded = await _save_records(state, approved_records) if approved_records else 0
+    lists_touched: list[str] = []
+    recorded = await _save_records(state, approved_records, lists_touched) if approved_records else 0
     journaled = await _save_journal(state, approved_entries) if approved_entries else 0
     remembered = await facts.save_approved_facts(
         state["user_id"],
@@ -337,6 +349,6 @@ async def node_save_facts(state: TurnState) -> dict:
     )
 
     return {
-        "remembered": remembered, "journaled": journaled, "recorded": recorded,
+        "remembered": remembered, "journaled": journaled, "recorded": recorded, "recorded_lists": lists_touched,
         "fact_changes": [], "fact_decisions": [],
     }

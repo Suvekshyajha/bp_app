@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { FactProposal, ProposedFact, TrackerList } from "../types";
+import type { BudgetCardData, FactProposal, ProposedFact, TrackerList } from "../types";
 import { UnauthorizedError, getTrackerLists, resolveFactProposal } from "../api";
 import { NO_UNIT, MAX_CATEGORY_CHARS, MAX_UNIT_CHARS, cleanCategory, cleanUnit, parseAmount } from "../services/expenseText";
 import { localDate, readableDate } from "../services/journalText";
@@ -51,7 +51,7 @@ export function FactApproval({
   onAuthError,
 }: {
   proposal: FactProposal;
-  onResolved: (remembered: string[], journaled: number, recorded: number, listId?: string) => void;
+  onResolved: (remembered: string[], journaled: number, recorded: number, listId?: string, cards?: BudgetCardData[]) => void;
   onAuthError?: () => void;
 }) {
   const [choices, setChoices] = useState<Choice[]>(() =>
@@ -151,7 +151,14 @@ export function FactApproval({
     const listId = savedLists.length === 1 ? savedLists[0] : undefined;
 
     resolveFactProposal(proposal.thread_id, decisions)
-      .then((result) => onResolved(result.remembered, result.journaled, result.recorded, ...(listId ? [listId] as const : [])))
+      .then((result) => {
+        // The budgets of the lists the records went into come last, and only when there are some
+        const cards = result.cards ?? [];
+
+        if (cards.length > 0) onResolved(result.remembered, result.journaled, result.recorded, listId, cards);
+        else if (listId) onResolved(result.remembered, result.journaled, result.recorded, listId);
+        else onResolved(result.remembered, result.journaled, result.recorded);
+      })
       .catch((problem: unknown) => {
         if (problem instanceof UnauthorizedError) onAuthError?.();
         else setError("Could not save your choice. Please try again.");

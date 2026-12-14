@@ -35,6 +35,8 @@ import llm
 import repository
 import tracker_browse
 import tracker_lists
+import tracker_budget
+import tracker_budget_chat
 import tracker_newlist
 import tracker_parse
 import tracker_repo
@@ -42,7 +44,7 @@ import understand
 from turn import answer as answering
 from turn import approval, care, shared
 from turn.replay import answer_id_for
-from turn.shared import Context, Done, FactsProposed, Token, TurnState, _logged
+from turn.shared import BudgetShown, Context, Done, FactsProposed, Token, TurnState, _logged
 
 logger = logging.getLogger("turn")
 
@@ -260,9 +262,35 @@ async def _read_with_side(state: TurnState, answering: bool = True) -> dict:
     return await _read_message(state, answering)
 
 
+async def _budget_first(state: TurnState) -> dict | None:
+    """A budget said in chat is read by code before anything else, so "my
+    groceries budget is 5000" is never taken for a 5000 expense and "remove the
+    groceries budget" is never taken for a deletion of records."""
+
+    message = state["query"]
+
+    if state.get("document_ids") or care.looks_at_risk(message):
+        return None
+
+    history = await asyncio.to_thread(repository.recent_messages, state["conversation_id"], 2)
+    said = None
+
+    if tracker_budget_chat.concerns(message, history):
+        said = await asyncio.to_thread(tracker_budget_chat.reply, state["user_id"], message, history)
+
+    # "tick milk", "I bought milk" and the answer to "How much was the milk?"
+    if said is None and chat_actions.concerns_ticking(message, history):
+        said = await asyncio.to_thread(chat_actions.tick_reply, state["user_id"], message, history)
+
+    if said is None:
+        return None
+
+    return {"tracker": {"kind": "say", "text": said["text"], "card_list_ids": said["list_ids"]}}
+
+
 @_logged("read_tracker")
 async def node_read_tracker(state: TurnState) -> dict:
-    return await _delete_and_more(state) or await _read_with_side(state)
+    return await _budget_first(state) or await _delete_and_more(state) or await _read_with_side(state)
 
 
 async def _read_message(state: TurnState, answering: bool = True) -> dict:
@@ -774,6 +802,16 @@ async def node_answer_tracker(state: TurnState) -> dict:
         repository.add_message, state["conversation_id"], "assistant", reply, [], answer_id_for(question_id)
     )
     write(Done(user_message_id=question_id, assistant_message_id=answer_id, answer=reply))
+
+    # A reply about a budget carries a card with where it stands now; the same
+    # card is kept with the message so a reload shows it again
+    for list_id in found.get("card_list_ids") or []:
+        card = await asyncio.to_thread(tracker_budget.snapshot, state["user_id"], list_id)
+
+        if card is not None:
+            await asyncio.to_thread(repository.add_card, answer_id, card)
+            write(BudgetShown(assistant_message_id=answer_id, card=card))
+
     logger.info("Number records: kind=%s items=%d", found.get("kind"), len(changes))
 
     result = {"user_message_id": question_id, "assistant_message_id": answer_id, "answer": reply, "tracker": None}

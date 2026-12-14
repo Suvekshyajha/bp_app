@@ -93,6 +93,11 @@ class Message(Base):
     # [{"document_id", "filename"}], encrypted (file names are user text).
     # NULL = no documents.
     attachments = Column(EncryptedText, nullable=True)
+
+    # Assistant messages only: the budget cards shown with the answer, as they
+    # were then, as JSON (see tracker_budget.snapshot), encrypted (list names,
+    # items and amounts are user text). NULL = none.
+    cards = Column(EncryptedText, nullable=True)
     created_at = Column(
         UTCDateTime,
         default=lambda: datetime.now(timezone.utc),
@@ -228,6 +233,22 @@ class TrackerList(Base):
     kind = Column(String, nullable=False)  # "spending" or "workout"
     is_default = Column(Boolean, nullable=False, default=False)
     checklist = Column(Boolean, nullable=True)  # a spending list whose items are ticked off as bought
+    budget = Column(EncryptedText, nullable=True)  # a decimal number as text; NULL = no budget
+    budget_unit = Column(EncryptedText, nullable=True)  # "Rs"; NULL or "" = counts every record
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class UnitRate(Base):
+    """How the user's units relate: 1 unit_a = per unit_b (see tracker_rates.py).
+    Units are stored in lower case. All three values are encrypted."""
+
+    __tablename__ = "unit_rates"
+
+    id = Column(String, primary_key=True)
+    user_id = Column(String, nullable=False, index=True)
+    unit_a = Column(EncryptedText, nullable=False)
+    unit_b = Column(EncryptedText, nullable=False)
+    per = Column(EncryptedText, nullable=False)  # a decimal number as text
     created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
 
 

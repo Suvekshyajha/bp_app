@@ -1,5 +1,7 @@
 import { API_BASE_URL } from "./config";
 import type {
+  BudgetCardData,
+  BudgetTickResult,
   DocumentInfo,
   ExpenseRecord,
   ExpenseTotal,
@@ -340,13 +342,32 @@ export async function resolveFactProposal(
     amount?: string; unit?: string; category?: string; // number records only
     sets?: string; reps?: string; weight?: string; weight_unit?: string; minutes?: string; // workouts only
   }[],
-): Promise<{ remembered: string[]; journaled: number; recorded: number }> {
-  const body = await sendJson<{ remembered: string[]; journaled?: number; recorded?: number }>(
+): Promise<{ remembered: string[]; journaled: number; recorded: number; cards: BudgetCardData[] }> {
+  const body = await sendJson<{ remembered: string[]; journaled?: number; recorded?: number; cards?: BudgetCardData[] }>(
     "POST",
     "/api/facts/proposals/" + encodeURIComponent(threadId),
     { decisions },
   );
-  return { remembered: body?.remembered ?? [], journaled: body?.journaled ?? 0, recorded: body?.recorded ?? 0 };
+  return {
+    remembered: body?.remembered ?? [], journaled: body?.journaled ?? 0, recorded: body?.recorded ?? 0,
+    cards: body?.cards ?? [],
+  };
+}
+
+// ---------- List budgets ----------
+
+// Where a list's budget stands now. NotFoundError: no such list, or it has no budget.
+export async function getBudget(listId: string): Promise<BudgetCardData> {
+  return getJson<BudgetCardData>("/api/budgets/" + encodeURIComponent(listId));
+}
+
+// Tick or untick an item from its card in a chat. `amount` is what it cost; it is
+// needed to tick an item that has no price yet.
+export async function tickBudgetItem(
+  recordId: string,
+  body: { conversation_id: string; done: boolean; amount?: string; unit?: string },
+): Promise<BudgetTickResult> {
+  return (await sendJson<BudgetTickResult>("POST", "/api/budgets/items/" + encodeURIComponent(recordId), body))!;
 }
 
 export async function createFact(content: string): Promise<Fact> {

@@ -7,11 +7,14 @@ carried out. Ticking an item off can be undone, so it happens at once.
 
 import re
 from datetime import date
+from decimal import Decimal, InvalidOperation
 
 import journal_repo
 import journal_update
+import tracker_budget_chat
 import tracker_lists
 import tracker_repo
+import tracker_tick
 
 CONFIRM = 'This cannot be undone. Reply "yes" to delete, or "no" to keep it.'
 KEPT = "Okay, nothing was deleted."
@@ -167,7 +170,10 @@ def _tracker(user_id: str, verb: str, rest: str):
     return f"Delete {count}? {_show([_label(r) for r in found])}", remove
 
 
-def _tick(user_id: str, verb: str, rest: str) -> str | None:
+def tick(user_id: str, verb: str, rest: str) -> tuple[str, list[str]] | None:
+    """Tick or untick what a message names: (the reply, the ids of the budgeted
+    lists whose card to show), or None when the message is not about ticking."""
+
     done = not verb.startswith("un")
 
     if verb == "mark":
@@ -184,7 +190,7 @@ def _tick(user_id: str, verb: str, rest: str) -> str | None:
     checklists = {e["id"]: e for e in lists if e.get("checklist") and (not chosen or e["id"] == chosen["id"])}
 
     if not checklists:
-        return "Only items on a checklist can be ticked off."
+        return "Only items on a checklist can be ticked off.", []
 
     found = [r for r in _records(user_id) if r["list_id"] in checklists]
     wanted = {_single(w.strip()) for w in re.split(r",|\band\b", left) if w.strip()}
@@ -192,15 +198,18 @@ def _tick(user_id: str, verb: str, rest: str) -> str | None:
     if wanted - {"all", "everything", "all item", "it"}:
         found = [r for r in found if _single(r["category"]) in wanted]
     elif not chosen:
-        return "Which list? For example: tick off all in groceries."
+        return "Which list? For example: tick off all in groceries.", []
 
     if not found:
-        return "I found no such item on a checklist."
+        return "I found no such item on a checklist.", []
 
-    for record in found:
-        tracker_repo.set_done(user_id, record["id"], done)
+    return tracker_tick.apply(user_id, found, done)
 
-    return f"{'Ticked off' if done else 'Unticked'}: {_show([r['category'] for r in found])}."
+
+def _tick(user_id: str, verb: str, rest: str) -> str | None:
+    found = tick(user_id, verb, rest)
+
+    return found[0] if found else None
 
 
 def _plan(user_id: str, text: str, today: date):
@@ -245,3 +254,136 @@ def reply(user_id: str, message: str, history: list[dict], today: date) -> str |
     plan = _plan(user_id, text, today)
 
     return f"{plan[0]}\n\n{CONFIRM}" if isinstance(plan, tuple) else plan
+
+
+# ---------- Ticking and buying, with a card when the list has a budget ----------
+
+_BOUGHT = re.compile(
+    r"^(?:(?:and|also|just|already|now|i|we|have|had|ive|i've)\s+)*(?:bought|purchased|picked up|got)\s+(?P<rest>.+)$"
+)
+_PRICED = re.compile(
+    r"^(?P<what>.+?)\s+(?:for|at|@)\s+(?:rs\.?\s*|[$€£]\s*)?(?P<price>-?\d[\d,]*(?:\.\d+)?)(?:\s*(?P<unit>[a-z]{1,8}))?$"
+)
+_ARTICLE = re.compile(r"^(?:the|some|a|an|my)\s+")
+# A tick said along with something to save ("tick eggs and add milk 30") is read elsewhere
+_MIXED = re.compile(r"\d|\badd\b")
+MAX_BOUGHT_NAMES = 10
+
+
+def tick_request(message: str) -> tuple[str, str] | None:
+    """(verb, the rest) when the message starts with a tick or untick command."""
+
+    found = _TICK.match(_clean(message))
+
+    return (found[1], found[2]) if found else None
+
+
+def concerns_ticking(message: str, history: list[dict]) -> bool:
+    """Whether this message may tick or buy an item, or answers "How much was
+    the milk?". No database, so it is cheap."""
+
+    text = _clean(message)
+    last = history[-1] if history and history[-1]["role"] == "assistant" else None
+
+    return bool(
+        _TICK.match(text) or _BOUGHT.match(text) or (last and tracker_tick.PRICE_ASKED.search(last["content"]))
+    )
+
+
+def _checklist_ids(user_id: str) -> set[str]:
+    return {entry["id"] for entry in tracker_lists.existing(user_id) if entry.get("checklist")}
+
+
+def _decimal(text: str) -> Decimal | None:
+    try:
+        return Decimal(text.replace(",", ""))
+    except InvalidOperation:
+        return None
+
+
+def bought(user_id: str, message: str) -> tuple[str, list[str]] | None:
+    """"I bought milk" ticks the item `milk` of a checklist (the oldest, when
+    there are several); "I bought milk for 60 rs" also sets what it cost. None
+    unless every name is an item still to buy on a checklist, so "I bought milk
+    for 60" with no such item stays an ordinary expense."""
+
+    found = _BOUGHT.match(_clean(message))
+
+    if not found:
+        return None
+
+    priced = _PRICED.match(found["rest"])
+    what, price, unit = (priced["what"], priced["price"], priced["unit"]) if priced else (found["rest"], None, None)
+    names = [_single(_ARTICLE.sub("", part.strip())) for part in re.split(r",|\band\b|&", what) if part.strip()]
+
+    if not names or len(names) > MAX_BOUGHT_NAMES or (price is not None and len(names) != 1):
+        return None
+
+    checklists = _checklist_ids(user_id)
+    pending = [r for r in _records(user_id) if r["list_id"] in checklists and not r["done"]]
+    chosen: dict[str, dict] = {}
+
+    for name in names:
+        same = [r for r in pending if _single(r["category"].casefold()) == name]
+
+        if not same:
+            return None
+
+        chosen[same[-1]["id"]] = same[-1]  # newest first, so the last is the oldest
+
+    amount = None
+
+    if price is not None:
+        amount = _decimal(price)
+
+        if amount is None or amount <= 0:
+            return tracker_tick.BAD_PRICE, []
+
+    return tracker_tick.apply(user_id, list(chosen.values()), True, amount, unit if unit in tracker_budget_chat.UNITS else None)
+
+
+def answered_price(user_id: str, message: str, history: list[dict]) -> tuple[str, list[str]] | None:
+    """The answer to "How much was the milk?": it sets the price and ticks the item."""
+
+    last = history[-1] if history and history[-1]["role"] == "assistant" else None
+    asked = tracker_tick.PRICE_ASKED.search(last["content"]) if last else None
+
+    if not asked:
+        return None
+
+    amount, unit = tracker_budget_chat.read_number_answer(message)
+
+    if amount is None:
+        return None
+
+    if amount <= 0:
+        return tracker_tick.BAD_PRICE, []
+
+    name, checklists = _single(asked["name"].strip().casefold()), _checklist_ids(user_id)
+    waiting = [
+        r for r in _records(user_id)
+        if r["list_id"] in checklists and not r["done"] and r["amount"] <= 0 and _single(r["category"].casefold()) == name
+    ]
+
+    if not waiting:
+        return None
+
+    return tracker_tick.apply(user_id, [waiting[-1]], True, amount, unit)
+
+
+def tick_reply(user_id: str, message: str, history: list[dict]) -> dict | None:
+    """{"text", "list_ids"} when this message ticks or buys an item or answers
+    the question about a price, else None. `history` is the messages before it."""
+
+    found = answered_price(user_id, message, history)
+
+    if found is None:
+        request = tick_request(message)
+
+        if request and not _MIXED.search(_clean(message)):
+            found = tick(user_id, *request)
+
+    if found is None:
+        found = bought(user_id, message)
+
+    return {"text": found[0], "list_ids": found[1]} if found else None

@@ -131,6 +131,22 @@ def _iso(timestamp) -> str:
     return timestamp.ToDatetime(tzinfo=timezone.utc).isoformat()
 
 
+def _budget_card(card) -> dict:
+    """A list's budget as the browser reads it. Amounts stay text."""
+
+    return {
+        "list_id": card.list_id, "list_name": card.list_name, "checklist": card.checklist,
+        "budget": card.budget, "unit": card.unit, "spent": card.spent, "planned": card.planned,
+        "remaining": card.remaining, "over": card.over, "skipped": card.skipped,
+        "missing": list(card.missing), "converted": list(card.converted),
+        "items": [
+            {"id": i.id, "name": i.name, "amount": i.amount, "unit": i.unit, "done": i.done}
+            for i in card.items
+        ],
+        "as_of": _iso(card.as_of), "sentence": card.sentence,
+    }
+
+
 def _result_for_frontend(message) -> dict:
     """The shape the frontend's ContextPanel already reads."""
 
@@ -193,6 +209,7 @@ async def chat(
         ("token", "text")              many
         ("done", {"answer": ..., ...}) once, when the answer is complete
         ("facts_proposed", {...})      optional, after done: facts to approve
+        ("budget_card", {...})         optional, after done: a list's budget as it stands
 
     `user_message_id` is the idempotency key. Sending the same id and text
     again returns the saved answer instead of asking the model again.
@@ -241,6 +258,12 @@ async def chat(
 
             elif kind == "facts_proposed":
                 yield "facts_proposed", _proposal(event.facts_proposed.proposal)
+
+            elif kind == "budget_card":
+                yield "budget_card", {
+                    "assistant_message_id": event.budget_card.assistant_message_id,
+                    "card": _budget_card(event.budget_card.card),
+                }
 
     except grpc.aio.AioRpcError as error:
         raise ChatServiceError(error.code(), error.details() or "") from error
@@ -327,6 +350,8 @@ async def list_messages(
                 "proposal": (
                     _proposal(message.proposal) if message.HasField("proposal") else None
                 ),
+                # The budgets this answer showed, as they were then
+                "cards": [_budget_card(card) for card in message.cards],
             }
             for message in response.messages
         ],
@@ -535,6 +560,32 @@ async def resolve_fact_proposal(user_id: str, thread_id: str, decisions: list[di
     )
     return {
         "remembered": list(response.remembered), "journaled": response.journaled, "recorded": response.recorded,
+        "cards": [_budget_card(card) for card in response.cards],
+    }
+
+
+async def get_budget_status(user_id: str, list_id: str) -> dict:
+    """Where a list's budget stands now. NOT_FOUND: not the user's, or no budget."""
+
+    return _budget_card(await _history_call(
+        "GetBudgetStatus", chat_pb2.BudgetStatusRequest(user_id=user_id, list_id=list_id),
+    ))
+
+
+async def tick_budget_item(
+    user_id: str, conversation_id: str, record_id: str, done: bool, amount: str = "", unit: str = "",
+) -> dict:
+    """Tick or untick an item from its card. {"message_id": the confirmation added
+    to the chat (empty when nothing changed), "text", "card": the budget now or None}."""
+
+    response = await _history_call("TickBudgetItem", chat_pb2.TickBudgetRequest(
+        user_id=user_id, conversation_id=conversation_id, record_id=record_id, done=done,
+        amount=amount, unit=unit,
+    ))
+
+    return {
+        "message_id": response.message_id, "text": response.text,
+        "card": _budget_card(response.card) if response.HasField("card") else None,
     }
 
 

@@ -5,6 +5,7 @@ import os
 import uuid
 from contextlib import aclosing
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 
 import grpc
 import groq
@@ -16,9 +17,11 @@ import chat_pb2_grpc
 import facts
 import facts_repo
 import journal_repo
+import tracker_budget
 import tracker_lists
 import tracker_parse
 import tracker_repo
+import tracker_tick
 import tracker_workout
 import journal_search
 import repository
@@ -36,6 +39,7 @@ from service_auth import require_service_token
 from turn import (
     DOC_FIELDS,
     WEB_FIELDS,
+    BudgetShown,
     Context,
     DocumentNotFound,
     DocumentNotReady,
@@ -412,6 +416,14 @@ class ChatServicer(chat_pb2_grpc.ChatServiceServicer):
                             )
                         )
 
+                    elif isinstance(event, BudgetShown):
+                        yield chat_pb2.ChatEvent(
+                            budget_card=chat_pb2.BudgetShown(
+                                assistant_message_id=event.assistant_message_id,
+                                card=to_budget_card(event.card),
+                            )
+                        )
+
                     elif isinstance(event, FactsProposed):
                         yield chat_pb2.ChatEvent(
                             facts_proposed=chat_pb2.FactsProposed(
@@ -561,6 +573,7 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
                     proposal=(
                         to_proposal(by_answer[item["id"]]) if item["id"] in by_answer else None
                     ),
+                    cards=[to_budget_card(card) for card in item.get("cards") or [] if isinstance(card, dict)],
                 )
                 for item in items
             ],
@@ -794,8 +807,74 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             await context.abort(grpc.StatusCode.UNAVAILABLE, "Could not save the facts.")
 
         return chat_pb2.ResolveFactProposalResponse(
-            remembered=result["remembered"], journaled=result["journaled"], recorded=result["recorded"]
+            remembered=result["remembered"], journaled=result["journaled"], recorded=result["recorded"],
+            cards=await _budget_cards_after_save(request.user_id, result),
         )
+
+    async def GetBudgetStatus(self, request, context):
+        if not request.user_id or not request.list_id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id and list_id are required")
+
+        card = await asyncio.to_thread(tracker_budget.snapshot, request.user_id, request.list_id)
+
+        if card is None:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Budget not found.")
+
+        return to_budget_card(card)
+
+    async def TickBudgetItem(self, request, context):
+        if not request.user_id or not request.conversation_id or not request.record_id:
+            await context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT, "user_id, conversation_id and record_id are required"
+            )
+
+        amount = None
+
+        if request.amount:
+            try:
+                amount = Decimal(request.amount.strip().replace(",", ""))
+            except InvalidOperation:
+                amount = None
+
+            if amount is None or not amount.is_finite() or not 0 < amount < Decimal("1e12"):
+                await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid amount.")
+
+        # Not the user's chat, record or list: the same answer as for one that does not exist
+        if not await asyncio.to_thread(repository.owns_conversation, request.user_id, request.conversation_id):
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Chat not found.")
+
+        record = await asyncio.to_thread(tracker_repo.get_record, request.user_id, request.record_id)
+        lists = await asyncio.to_thread(tracker_lists.existing, request.user_id)
+        entry = next((e for e in lists if record and e["id"] == record["list_id"]), None)
+
+        if record is None or entry is None or not entry.get("budget") or not entry.get("checklist"):
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Item not found.")
+
+        list_id = record["list_id"]
+
+        if request.done == record["done"] and amount is None:
+            card = await asyncio.to_thread(tracker_budget.snapshot, request.user_id, list_id)
+
+            return chat_pb2.TickBudgetResponse(card=to_budget_card(card) if card else None)
+
+        unit = _record_text(request.unit, tracker_parse.MAX_UNIT_CHARS) or None
+        text, _ = await asyncio.to_thread(
+            tracker_tick.apply, request.user_id, [record], request.done, amount if request.done else None, unit,
+        )
+        after = await asyncio.to_thread(tracker_repo.get_record, request.user_id, request.record_id)
+        card = await asyncio.to_thread(tracker_budget.snapshot, request.user_id, list_id)
+        shown = to_budget_card(card) if card else None
+
+        if after is None or after["done"] != request.done:
+            # Not changed: an item with no price yet. The card asks for it; nothing is added to the chat.
+            return chat_pb2.TickBudgetResponse(text=text, card=shown)
+
+        message_id = await asyncio.to_thread(repository.add_message, request.conversation_id, "assistant", text)
+
+        if card:
+            await asyncio.to_thread(repository.add_card, message_id, card)
+
+        return chat_pb2.TickBudgetResponse(message_id=message_id, text=text, card=shown)
 
     async def ListJournal(self, request, context):
         try:
@@ -1280,6 +1359,62 @@ def to_proposal(item: dict):
             for entry in item["items"]
         ],
         created_at=to_timestamp(item["created_at"]),
+    )
+
+
+async def _budget_cards_after_save(user_id: str, result: dict) -> list:
+    """The budget cards of the lists an approved card saved records into: kept
+    with the answer to the question and returned. The records are already
+    saved, so a failure here only loses the cards."""
+
+    shown = []
+
+    try:
+        for list_id in result.get("recorded_lists") or []:
+            card = await asyncio.to_thread(tracker_budget.snapshot, user_id, list_id)
+
+            if card is None:
+                continue
+
+            if result.get("assistant_message_id"):
+                await asyncio.to_thread(repository.add_card, result["assistant_message_id"], card)
+
+            shown.append(to_budget_card(card))
+    except Exception:
+        logger.exception("Could not show the budget cards")
+
+    return shown
+
+
+def to_budget_card(card: dict):
+    """A saved or fresh budget card (tracker_budget.snapshot) as a message."""
+
+    return chat_pb2.BudgetCard(
+        list_id=str(card.get("list_id", "")),
+        list_name=str(card.get("list_name", "")),
+        checklist=bool(card.get("checklist")),
+        budget=str(card.get("budget", "")),
+        unit=str(card.get("unit", "")),
+        spent=str(card.get("spent", "")),
+        planned=str(card.get("planned", "")),
+        remaining=str(card.get("remaining", "")),
+        over=bool(card.get("over")),
+        skipped=int(card.get("skipped") or 0),
+        missing=[str(unit) for unit in card.get("missing") or []],
+        converted=[str(unit) for unit in card.get("converted") or []],
+        items=[
+            chat_pb2.BudgetItem(
+                id=str(entry.get("id", "")),
+                name=str(entry.get("name", "")),
+                amount=str(entry.get("amount", "")),
+                unit=str(entry.get("unit", "")),
+                done=bool(entry.get("done")),
+            )
+            for entry in card.get("items") or []
+            if isinstance(entry, dict)
+        ],
+        as_of=to_timestamp(card.get("as_of")),
+        sentence=str(card.get("sentence", "")),
     )
 
 

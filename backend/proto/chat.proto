@@ -51,6 +51,9 @@ service HistoryService {
     rpc RenameTrackerList (TrackerListItem) returns (TrackerListItem);
     rpc DeleteTrackerList (RecordIdRequest) returns (DeleteRecordResponse);
     rpc ClearTrackerList (RecordIdRequest) returns (DeleteRecordResponse);   // every record, the list stays
+    // A list's budget: where it stands now, and ticking one of its items from the card in the chat
+    rpc GetBudgetStatus (BudgetStatusRequest) returns (BudgetCard);
+    rpc TickBudgetItem (TickBudgetRequest) returns (TickBudgetResponse);
 }
 
 enum Role {
@@ -92,7 +95,63 @@ message ChatEvent {
         Token token = 2;       // many
         Done done = 3;         // sent once, when the answer is complete
         FactsProposed facts_proposed = 4;  // optional, after done: facts to approve
+        BudgetShown budget_card = 5;       // optional, after done: where a list's budget stands
     }
+}
+
+// One line of a checklist on a budget card.
+message BudgetItem {
+    string id = 1;
+    string name = 2;
+    string amount = 3;       // a decimal number as text, in the unit it was written in
+    string unit = 4;
+    bool done = 5;
+}
+
+// Where a list's budget stands. Amounts are decimal numbers as text, added up
+// by code in the budget's unit.
+message BudgetCard {
+    string list_id = 1;
+    string list_name = 2;
+    bool checklist = 3;
+    string budget = 4;
+    string unit = 5;
+    string spent = 6;
+    string planned = 7;               // checklists: priced items not ticked yet
+    string remaining = 8;             // negative when over
+    bool over = 9;
+    int32 skipped = 10;               // records left out because no rate was given
+    repeated string missing = 11;     // the units that need a rate
+    repeated string converted = 12;   // the units that were converted
+    repeated BudgetItem items = 13;   // checklists only, oldest first
+    google.protobuf.Timestamp as_of = 14;
+    string sentence = 15;             // the fixed one-line status
+}
+
+message BudgetShown {
+    string assistant_message_id = 1;
+    BudgetCard card = 2;
+}
+
+message BudgetStatusRequest {
+    string user_id = 1;
+    string list_id = 2;
+}
+
+// Tick or untick one item of a list that has a budget, from its card in a chat.
+message TickBudgetRequest {
+    string user_id = 1;
+    string conversation_id = 2;   // the chat the confirmation is added to
+    string record_id = 3;
+    bool done = 4;
+    string amount = 5;            // what it cost, a decimal number as text; needed to tick an item with no price yet
+    string unit = 6;              // optional, with the amount
+}
+
+message TickBudgetResponse {
+    string message_id = 1;        // the confirmation added to the chat; empty when nothing changed
+    string text = 2;
+    BudgetCard card = 3;
 }
 
 message Context {
@@ -207,6 +266,7 @@ message Message {
     bool forgotten = 6;                      // not used as memory or history
     repeated Attachment attachments = 7;     // documents sent with a question
     FactProposal proposal = 8;               // answers only: facts waiting for approval
+    repeated BudgetCard cards = 9;           // answers only: budget cards shown with it, as they were then
 }
 
 message Attachment {
@@ -330,6 +390,7 @@ message ResolveFactProposalResponse {
     repeated string remembered = 1;        // the facts that were saved
     int32 journaled = 2;                   // journal entries that were saved
     int32 recorded = 3;                    // number records that were saved
+    repeated BudgetCard cards = 4;         // the budgets of the lists those records went into, as they stand now
 }
 
 message CreateFactRequest {

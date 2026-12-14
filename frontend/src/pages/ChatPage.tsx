@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import type { FactProposal, Identity } from "../types";
+import type { BudgetCardData, BudgetTickResult, FactProposal, Identity } from "../types";
 import {
   UnauthorizedError,
   continueConversation,
   deleteChat,
   getHealth,
   setMessageForgotten,
+  tickBudgetItem,
 } from "../api";
+import { mergeCard, mergeCards } from "../components/budgetCards";
 import { isForgetCommand } from "../services/forgetCommand";
 import { RateLimitError, useChatSocket } from "../hooks/useChatSocket";
 import { useConversations } from "../hooks/useConversations";
@@ -101,11 +103,25 @@ export function ChatPage({
     [updateMessage],
   );
 
-  const { status, send, cancel } = useChatSocket(onLogout, handleFactsProposed);
+  // A list's budget shown after an answer: kept on that answer
+  const handleBudgetCard = useCallback(
+    (conversationId: string, assistantMessageId: string, card: BudgetCardData) => {
+      updateMessage(conversationId, assistantMessageId, (message) => ({
+        ...message,
+        cards: mergeCard(message.cards, card),
+      }));
+    },
+    [updateMessage],
+  );
+
+  const { status, send, cancel } = useChatSocket(onLogout, handleFactsProposed, handleBudgetCard);
 
   // The user decided: the card goes, and what was kept is noted on the answer
   const handleProposalResolved = useCallback(
-    (messageId: string, remembered: string[], journaled: number, recorded: number, listId?: string) => {
+    (
+      messageId: string, remembered: string[], journaled: number, recorded: number, listId?: string,
+      cards?: BudgetCardData[],
+    ) => {
       updateMessage(selectedId, messageId, (message) => ({
         ...message,
         proposal: undefined,
@@ -113,9 +129,34 @@ export function ChatPage({
         journaled: journaled > 0 ? journaled : undefined,
         recorded: recorded > 0 ? recorded : undefined,
         recordedList: listId,
+        // The budgets of the lists the records went into
+        cards: cards?.length ? mergeCards(message.cards, cards) : message.cards,
       }));
     },
     [selectedId, updateMessage],
+  );
+
+  // An item ticked on a budget card: the confirmation joins the chat, with the new card
+  const handleBudgetTick = useCallback(
+    async (recordId: string, done: boolean, amount?: string): Promise<BudgetTickResult> => {
+      const chatId = selectedId;
+      const result = await tickBudgetItem(recordId, {
+        conversation_id: chatId, done, ...(amount ? { amount } : {}),
+      });
+
+      if (result.message_id && result.card) {
+        addMessage(chatId, {
+          id: result.message_id,
+          role: "assistant",
+          content: result.text,
+          createdAt: new Date().toISOString(),
+          cards: [result.card],
+        });
+      }
+
+      return result;
+    },
+    [addMessage, selectedId],
   );
 
   const {
@@ -1016,6 +1057,7 @@ export function ChatPage({
           onSearchWeb={webMode === "off" ? undefined : handleSearchWeb}
           onForget={handleForget}
           onProposalResolved={handleProposalResolved}
+          onBudgetTick={handleBudgetTick}
           onAuthError={onLogout}
           actionsDisabled={isSending || cooldownSeconds > 0}
           onPrompt={(prompt) => {

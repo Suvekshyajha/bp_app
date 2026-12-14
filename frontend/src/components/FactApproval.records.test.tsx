@@ -253,3 +253,27 @@ describe("FactApproval with number records", () => {
     expect(save(/^Save/).disabled).toBe(true);
   });
 });
+
+describe("FactApproval with budget cards", () => {
+  const budget = { list_id: "g1", list_name: "Groceries", sentence: "Groceries: 4,550 left of 5,000." };
+
+  it("hands the budget cards of an approved save to the chat", async () => {
+    api.resolveFactProposal.mockResolvedValue({ remembered: [], journaled: 0, recorded: 1, cards: [budget] });
+    const onResolved = vi.fn();
+    render(<FactApproval proposal={proposal(lunch)} onResolved={onResolved} />);
+
+    fireEvent.click(save(/Save record/));
+
+    await waitFor(() => expect(onResolved).toHaveBeenCalledWith([], 0, 1, undefined, [budget]));
+  });
+
+  it("calls as before when there are no cards", async () => {
+    api.resolveFactProposal.mockResolvedValue({ remembered: [], journaled: 0, recorded: 1, cards: [] });
+    const onResolved = vi.fn();
+    render(<FactApproval proposal={proposal(lunch)} onResolved={onResolved} />);
+
+    fireEvent.click(save(/Save record/));
+
+    await waitFor(() => expect(onResolved).toHaveBeenCalledWith([], 0, 1));
+  });
+});

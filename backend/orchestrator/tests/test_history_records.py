@@ -53,7 +53,7 @@ def test_the_client_sends_the_record_fields_and_returns_how_many_were_recorded(m
         {"index": 1, "approve": False},
     ]))
 
-    assert result == {"remembered": ["x"], "journaled": 1, "recorded": 2}
+    assert result == {"remembered": ["x"], "journaled": 1, "recorded": 2, "cards": []}
     first, second = seen["request"].decisions
     assert (first.amount, first.unit, first.category, first.date) == ("500", "inr", "dinner", "2026-12-05")
     assert (second.amount, second.unit, second.category) == ("", "", "")

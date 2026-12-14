@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  NotFoundError,
   UnauthorizedError,
   deleteRecord,
+  getBudget,
   getRecordTotals,
   getRecordUnits,
   getRecords,
+  resolveFactProposal,
   saveRecord,
+  tickBudgetItem,
 } from "./api";
 import { API_BASE_URL } from "./config";
 
@@ -91,5 +95,44 @@ describe("Tracker api", () => {
     await expect(
       saveRecord("r1", { amount: "1", unit: "", category: "x", entryDate: "2026-12-05" }),
     ).rejects.toThrow("You can keep at most 5000 records.");
+  });
+});
+
+describe("Budget api", () => {
+  const card = { list_id: "l1", list_name: "Groceries", sentence: "Groceries: 5,000 left of 5,000." };
+
+  it("reads one list's budget", async () => {
+    const fetchMock = mockFetch(200, card);
+
+    await expect(getBudget("l1")).resolves.toEqual(card);
+
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/api\/budgets\/l1$/);
+  });
+
+  it("says not found for a list with no budget", async () => {
+    mockFetch(404, { detail: "Budget not found." });
+
+    await expect(getBudget("l1")).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("ticks an item with the chat, and the price only when given", async () => {
+    const fetchMock = mockFetch(200, { message_id: "m1", text: "Ticked off: milk.", card });
+
+    await expect(tickBudgetItem("r1", { conversation_id: "c1", done: true })).resolves.toEqual({ message_id: "m1", text: "Ticked off: milk.", card });
+    await tickBudgetItem("r1", { conversation_id: "c1", done: true, amount: "45", unit: "rs" });
+
+    const [url, first] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/api\/budgets\/items\/r1$/);
+    expect(first.method).toBe("POST");
+    expect(JSON.parse(first.body)).toEqual({ conversation_id: "c1", done: true });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ conversation_id: "c1", done: true, amount: "45", unit: "rs" });
+  });
+
+  it("gives the cards of an approved save, and none when the server sends none", async () => {
+    mockFetch(200, { remembered: [], journaled: 0, recorded: 1, cards: [card] });
+    await expect(resolveFactProposal("t1", [{ index: 0, approve: true }])).resolves.toMatchObject({ recorded: 1, cards: [card] });
+
+    mockFetch(200, { remembered: [], journaled: 0, recorded: 1 });
+    await expect(resolveFactProposal("t1", [{ index: 0, approve: true }])).resolves.toMatchObject({ cards: [] });
   });
 });

@@ -39,6 +39,7 @@ from turn.run import resolve_facts, resolve_proposal, run_turn
 from turn.shared import (
     DOC_FIELDS,
     WEB_FIELDS,
+    BudgetShown,
     Context,
     DocumentNotFound,
     DocumentNotReady,
@@ -51,7 +52,7 @@ from turn.shared import (
 )
 
 __all__ = [
-    "DOC_FIELDS", "Context", "DocumentNotFound", "DocumentNotReady", "Done",
+    "DOC_FIELDS", "BudgetShown", "Context", "DocumentNotFound", "DocumentNotReady", "Done",
     "FactsProposed", "MessageNotFound", "ProposalNotFound", "Token",
     "TurnInProgress", "WEB_FIELDS", "answer_id_for", "resolve_facts", "resolve_proposal", "run_turn",
     "search_memories", "set_message_forgotten", "summarize_journal",

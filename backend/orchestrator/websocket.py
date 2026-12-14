@@ -250,6 +250,14 @@ async def answer_question(
                     "proposal": value,
                 })
 
+            elif kind == "budget_card":
+                await send({
+                    "type": "budget_card",
+                    "conversation_id": conversation_id,
+                    "assistant_message_id": value["assistant_message_id"],
+                    "card": value["card"],
+                })
+
     except asyncio.CancelledError:
         if not turn.streaming:
             raise  # the connection closed before anything started

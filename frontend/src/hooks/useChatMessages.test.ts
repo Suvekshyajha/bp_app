@@ -56,6 +56,24 @@ describe("loading the latest page", () => {
     ]);
   });
 
+  it("keeps the budget cards a saved answer showed, and none for a message without any", async () => {
+    const card = { list_id: "l1", list_name: "Groceries", sentence: "Groceries: 5,000 left of 5,000." };
+    getMessagesMock.mockResolvedValue({
+      items: [
+        { ...serverMessage("m1", "assistant"), cards: [card as never] },
+        { ...serverMessage("m2", "assistant"), cards: [] },
+        serverMessage("m3", "assistant"),
+      ],
+      next_cursor: null,
+    });
+
+    const { result } = renderHook(() => useChatMessages("chat-a", false));
+
+    await waitFor(() => expect(result.current.historyStatus).toBe("ready"));
+
+    expect(result.current.messages.map((m) => m.cards)).toEqual([[card], undefined, undefined]);
+  });
+
   it("does not call the server for a brand-new local chat", () => {
     const { result } = renderHook(() => useChatMessages("new-chat", true));
 
