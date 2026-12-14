@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BudgetCardData, ChatMessage } from "../types";
-import { formatAmount, hasNoPrice, mergeCard, mergeCards, newestCardMessages } from "./budgetCards";
+import { budgetAlert, formatAmount, hasNoPrice, mergeCard, mergeCards, newestCardMessages } from "./budgetCards";
 
 function card(list_id: string, sentence = "s"): BudgetCardData {
   return {
@@ -62,5 +62,27 @@ describe("amounts", () => {
     expect(hasNoPrice("abc")).toBe(true);
     expect(hasNoPrice("60")).toBe(false);
     expect(hasNoPrice("0.5")).toBe(false);
+  });
+});
+
+describe("budgetAlert", () => {
+  const base = { ...card("a"), budget: "100", unit: "Rs" };
+
+  it("says nothing while the budget holds", () => {
+    expect(budgetAlert({ ...base, spent: "40", remaining: "60" })).toBeNull();
+  });
+
+  it("says how far over the budget a list is", () => {
+    expect(budgetAlert({ ...base, spent: "150", remaining: "-50", over: true })).toEqual({ kind: "over", text: "Over budget by 50 Rs" });
+  });
+
+  it("warns when the items still to buy would pass the budget", () => {
+    expect(budgetAlert({ ...base, checklist: true, spent: "20", planned: "150", remaining: "80" }))
+      .toEqual({ kind: "planned", text: "The items still to buy would go over budget by 70 Rs" });
+  });
+
+  it("does not warn about planned items on a list that is not a checklist, or when they fit", () => {
+    expect(budgetAlert({ ...base, checklist: false, spent: "0", planned: "500", remaining: "100" })).toBeNull();
+    expect(budgetAlert({ ...base, checklist: true, spent: "20", planned: "80", remaining: "80" })).toBeNull();
   });
 });

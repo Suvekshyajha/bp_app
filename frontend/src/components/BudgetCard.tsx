@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { UnauthorizedError, getBudget } from "../api";
 import type { BudgetCardData, BudgetItem, BudgetTickResult } from "../types";
-import { formatAmount, hasNoPrice } from "./budgetCards";
+import { budgetAlert, formatAmount, hasNoPrice } from "./budgetCards";
 
 const PRICE = /^\d{1,10}(\.\d{1,2})?$/;
 
@@ -95,6 +95,7 @@ export function BudgetCard({
   const total = Number(shown.budget);
   const percent = total > 0 ? Math.min(100, Math.max(0, (Number(shown.spent) / total) * 100)) : 0;
   const left = shown.over ? Math.abs(Number(shown.remaining)) : Number(shown.remaining);
+  const alert = budgetAlert(shown);
 
   return (
     <section className={"budget-card" + (shown.over ? " is-over" : "") + (canTick ? "" : " is-snapshot")} aria-label={"Budget for " + shown.list_name}>
@@ -104,6 +105,12 @@ export function BudgetCard({
           <p className="budget-card-asof">As of {new Date(shown.as_of).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</p>
         )}
       </header>
+
+      {alert && (
+        <p className={"budget-card-alert is-" + alert.kind}>
+          <span aria-hidden="true">⚠</span> {alert.text}
+        </p>
+      )}
 
       <p className="budget-card-sentence">{shown.sentence}</p>
 

@@ -1,5 +1,5 @@
 import type { BudgetCardData } from "../types";
-import { formatAmount } from "./budgetCards";
+import { budgetAlert, formatAmount } from "./budgetCards";
 
 function money(amount: string, unit: string): string {
   return formatAmount(amount) + (unit ? " " + unit : "");
@@ -11,12 +11,19 @@ export function BudgetSummary({ card }: { card: BudgetCardData }) {
   const total = Number(card.budget);
   const percent = total > 0 ? Math.min(100, Math.max(0, (Number(card.spent) / total) * 100)) : 0;
   const left = card.over ? Math.abs(Number(card.remaining)) : Number(card.remaining);
+  const alert = budgetAlert(card);
 
   return (
     <section className={"budget-card budget-summary" + (card.over ? " is-over" : "")} aria-label={"Budget for " + card.list_name}>
       <header className="budget-card-header">
         <p className="budget-card-title">Budget</p>
       </header>
+
+      {alert && (
+        <p className={"budget-card-alert is-" + alert.kind}>
+          <span aria-hidden="true">⚠</span> {alert.text}
+        </p>
+      )}
 
       <p className="budget-card-sentence">{card.sentence}</p>
 

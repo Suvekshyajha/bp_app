@@ -39,3 +39,22 @@ export function hasNoPrice(amount: string): boolean {
 
   return !Number.isFinite(number) || number <= 0;
 }
+
+// The warning a card and the Tracker page show: spent is already past the budget, or (on a
+// checklist) the items still to buy would take it past. Worked out from the numbers, so it
+// also fits cards saved earlier.
+export function budgetAlert(card: BudgetCardData): { kind: "over" | "planned"; text: string } | null {
+  const unit = card.unit ? " " + card.unit : "";
+
+  if (card.over) {
+    return { kind: "over", text: "Over budget by " + formatAmount(String(Math.abs(Number(card.remaining)))) + unit };
+  }
+
+  const coming = Number(card.spent) + Number(card.planned) - Number(card.budget);
+
+  if (card.checklist && Number.isFinite(coming) && coming > 0) {
+    return { kind: "planned", text: "The items still to buy would go over budget by " + formatAmount(String(coming)) + unit };
+  }
+
+  return null;
+}

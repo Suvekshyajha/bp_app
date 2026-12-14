@@ -90,6 +90,35 @@ def test_over_budget_reports_over_and_the_sentence_says_over_by():
     assert "-" not in tracker_budget.sentence(found)
 
 
+def test_items_still_to_buy_that_would_pass_the_budget_are_said_in_the_sentence():
+    made = budgeted(budget="100", checklist=True)
+    add(made["id"], "milk", "60")
+    add(made["id"], "tv", "90")
+
+    found = tracker_budget.status(USER, made["id"])
+
+    assert found["over"] is False and found["spent"] == "0" and found["planned"] == "150"
+    assert "would go over the budget by 50" in tracker_budget.sentence(found)
+
+
+def test_items_still_to_buy_that_fit_the_budget_add_no_warning():
+    made = budgeted(budget="100", checklist=True)
+    add(made["id"], "milk", "60")
+
+    assert "would go over" not in tracker_budget.sentence(tracker_budget.status(USER, made["id"]))
+
+
+def test_ticking_the_items_turns_the_warning_into_over_budget():
+    made = budgeted(budget="100", checklist=True)
+    milk, tv = add(made["id"], "milk", "60"), add(made["id"], "tv", "90")
+    tracker_repo.set_done(USER, milk, True)
+    tracker_repo.set_done(USER, tv, True)
+
+    text = tracker_budget.sentence(tracker_budget.status(USER, made["id"]))
+
+    assert "over budget by 50" in text and "would go over" not in text
+
+
 def test_exactly_spent_is_not_over():
     made = budgeted(budget="500")
     add(made["id"], "tv", "500")

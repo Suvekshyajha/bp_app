@@ -843,6 +843,7 @@ describe("ExpensePage: the budget of a list", () => {
     expect(region.textContent).toContain("Over by");
     expect(region.textContent).toContain("300 rs");
     expect(region.className).toContain("is-over");
+    expect(region.querySelector(".budget-card-alert")?.textContent).toContain("Over budget by 300 rs");
     expect(screen.getByRole("progressbar", { name: "Budget used" }).getAttribute("aria-valuenow")).toBe("100");
   });
 

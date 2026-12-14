@@ -209,4 +209,22 @@ describe("BudgetCard", () => {
 
     expect(screen.getByText(note)).toBeTruthy();
   });
+
+  it("shows a warning when the list is over budget", () => {
+    render(<BudgetCard card={card({ over: true, remaining: "-300", spent: "5300", sentence: "Groceries is over budget by 300." })} live onTick={vi.fn()} />);
+
+    expect(document.querySelector(".budget-card-alert")?.textContent).toContain("Over budget by 300");
+  });
+
+  it("warns when the items still to buy would pass the budget", () => {
+    render(<BudgetCard card={card({ budget: "100", spent: "0", planned: "150", remaining: "100" })} live onTick={vi.fn()} />);
+
+    expect(document.querySelector(".budget-card-alert")?.textContent).toContain("would go over budget by 50");
+  });
+
+  it("shows no warning while the budget holds", () => {
+    render(<BudgetCard card={card()} live onTick={vi.fn()} />);
+
+    expect(document.querySelector(".budget-card-alert")).toBeNull();
+  });
 });

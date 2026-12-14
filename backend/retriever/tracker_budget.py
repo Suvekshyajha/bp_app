@@ -164,6 +164,15 @@ def sentence(card: dict) -> str:
     else:
         text = f"{name}: {money(Decimal(card['remaining']), unit)} left of {money(Decimal(card['budget']), unit)}."
 
+    # A checklist: items not ticked yet are not spent, but they may already add up to more than is left
+    coming = Decimal(card["spent"]) + Decimal(card["planned"]) - Decimal(card["budget"])
+
+    if not card["over"] and coming > 0:
+        text += (
+            f" The items still to buy come to {money(Decimal(card['planned']), unit)}"
+            f" and would go over the budget by {money(coming, unit)}."
+        )
+
     if card.get("converted"):
         text += f" Converted from {', '.join(card['converted'])}."
 
