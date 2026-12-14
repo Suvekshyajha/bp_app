@@ -2,6 +2,9 @@
 
 import asyncio
 import gc
+import os
+import subprocess
+import sys
 import types
 
 import pytest
@@ -99,9 +102,16 @@ def test_other_attributes_go_to_the_client_inside():
 
 
 def test_the_retriever_clients_are_guarded():
-    import llm
+    # A fresh process: the test setup replaces the clients of the imported llm module with fakes
+    code = (
+        "import os; os.environ['GROQ_API_KEY'] = 'dummy'; os.environ['GROQ_FALLBACK_API_KEY'] = 'dummy2';"
+        "os.environ['CARE_GROQ_API_KEY'] = 'dummy3';"
+        "import llm, groq_guard;"
+        "ok = all(isinstance(c, groq_guard.Guarded) for c in (llm.async_client, llm.care_client, llm.reader_client));"
+        "raise SystemExit(0 if ok else 1)"
+    )
 
-    assert isinstance(llm.async_client, groq_guard.Guarded)
+    assert subprocess.run([sys.executable, "-c", code], cwd=os.path.dirname(os.path.dirname(__file__))).returncode == 0
 
 
 def test_a_test_can_replace_create_on_the_wrapper():
