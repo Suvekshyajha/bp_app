@@ -523,6 +523,23 @@ def set_price(user_id: str, message: str) -> tuple[str, list[str]] | None:
     return " ".join([f"The price of {record['category']} is now {set_to}.", where]).strip(), list_ids
 
 
+def documents_tick_reply(user_id: str, message: str, history: list[dict]) -> dict | None:
+    """With documents chosen, "tick jam" and "I bought milk" are still read when they name an
+    item of a checklist; every other message is left to the documents."""
+
+    request = tick_request(message)
+
+    if request:
+        said = _clean(request[1])
+        words = {tracker_tick.key(word) for word in re.findall(r"[\w'-]+", said)}
+        pool = [r for r in _records(user_id) if r["list_id"] in _checklist_ids(user_id)]
+
+        if not any(tracker_tick.key(r["category"]) in words or tracker_tick.key(r["category"]) in tracker_tick.key(said) for r in pool):
+            return None
+
+    return tick_reply(user_id, message, history) if request or _BOUGHT.match(_clean(message)) else None
+
+
 def tick_reply(user_id: str, message: str, history: list[dict]) -> dict | None:
     """{"text", "list_ids"} when this message ticks or buys an item or answers
     the question about a price, else None. `history` is the messages before it."""

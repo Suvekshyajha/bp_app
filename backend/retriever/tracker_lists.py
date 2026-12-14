@@ -253,6 +253,26 @@ def _nearly_named(words: str, rows):
     return close[0] if len(close) == 1 else None
 
 
+def find_all_in_text(user_id: str, message: str) -> list[dict]:
+    """Every list a message names, whole names in the user's own words, in the order they are
+    said ("total groceries and lunch"). A longer name hides a shorter one inside it, so "Food
+    court" is not also "Food". Reads only: it never creates the default list."""
+
+    words = " ".join(str(message or "").casefold().split())
+    found: list[tuple[int, dict]] = []
+
+    with SessionLocal() as db:
+        for row in sorted(_mine(db, user_id).all(), key=lambda item: -len(_key(item.name))):
+            pattern = r"(?<!\w)" + re.escape(_key(row.name)) + r"(?!\w)"
+            hit = re.search(pattern, words)
+
+            if hit:
+                found.append((hit.start(), _dict(row)))
+                words = re.sub(pattern, lambda m: " " * len(m.group(0)), words)
+
+    return [entry for _, entry in sorted(found, key=lambda item: item[0])]
+
+
 def find_in_text(user_id: str, message: str) -> dict | None:
     """The list a message names ("add milk 60 to groceries"): a whole list name
     in the user's own words, the longest if several. After "add in ..." a

@@ -482,3 +482,31 @@ def test_with_no_checklist_a_set_price_is_ordinary_chat():
 
 def test_concerns_ticking_is_true_for_set_the_price():
     assert chat_actions.concerns_ticking("set the price of milk to 60", [])
+
+
+# ---------- With documents chosen ----------
+
+def test_with_documents_chosen_a_tick_that_names_an_item_still_ticks_it():
+    made = checklist(budget="5000")
+    jam = add(made["id"], "jam", "35")
+
+    found = chat_actions.documents_tick_reply(USER, "Tick jam", [])
+
+    assert record(jam)["done"] is True and found["text"].startswith("Ticked off: jam.") and found["list_ids"] == [made["id"]]
+
+
+@pytest.mark.parametrize("message", ["tick the box on page 3", "mark this section as done", "what does the document say", "tick"])
+def test_with_documents_chosen_other_messages_are_left_to_the_documents(message):
+    made = checklist(budget="5000")
+    add(made["id"], "jam", "35")
+
+    assert chat_actions.documents_tick_reply(USER, message, []) is None
+
+
+def test_with_documents_chosen_buying_an_item_is_read_and_a_stranger_is_not():
+    made = checklist(budget=None)
+    milk = add(made["id"], "milk", "60")
+
+    assert chat_actions.documents_tick_reply(USER, "I bought a car", []) is None
+    assert chat_actions.documents_tick_reply(USER, "I bought milk", [])["text"].startswith("Ticked off: milk.")
+    assert record(milk)["done"] is True

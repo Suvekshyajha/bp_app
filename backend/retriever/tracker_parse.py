@@ -33,7 +33,8 @@ _QUESTION_START = re.compile(
 )
 _TOTAL_START = re.compile(
     r"^(?:(?:please|hey|so|and|can you|could you) )*"
-    r"(?:how (?:much|many|far|long)|what(?:'s| is| was| were)? (?:my |the )?(?:total|sum)|total|sum)\b"
+    r"(?:how (?:much|many|far|long)|what(?:'s| is| was| were)? (?:my |the )?(?:total|sum)"
+    r"|(?:give|show|tell) (?:me )?(?:the |a |my )?(?:total|sum)|total|sum)\b"
 )
 # The new number must follow the trigger words directly ("sorry, it was 350"),
 # so "it was a lovely run of 5 km" stays an ordinary message
@@ -122,7 +123,9 @@ _TOTAL_TOPIC = re.compile(
     r"\b(?:spen[dt]|spending|paid|pay|cost|costs|earn(?:ed)?|ran|run|running|walk(?:ed)?|read|reading"
     r"|log(?:ged)?|work(?:ed)?|train(?:ed|ing)?|exercis\w*|cycl\w*|swam|swim\w*|total|sum)\b"
 )
-_ABOUT_ME = re.compile(r"\b(?:i|my|i've|ive|we|our)\b")
+# "give me the total of groceries": a total asked for in words, with no sum of numbers in it
+_GIVE_TOTAL = re.compile(r"^(?:(?:please|hey|so|and|can you|could you) )*(?:give|show|tell)(?: me)? (?:the |a |my )?total\b")
+_ABOUT_ME = re.compile(r"\b(?:i|my|i've|ive|we|our|them|those|these|both)\b")
 
 
 def asks_for_total(message: str) -> bool:
@@ -137,6 +140,7 @@ def asks_for_total(message: str) -> bool:
 
     return _TOTAL_TOPIC.search(text) is not None and (
         _ABOUT_ME.search(text) is not None or text.startswith(("total", "sum"))
+        or (_GIVE_TOTAL.match(text) is not None and not any(char.isdigit() for char in text))
     )
 
 
@@ -688,6 +692,32 @@ def total_sentence(rows: list[dict], label: str) -> str:
     ]
 
     return f"Your totals for {label}:\n" + "\n".join(lines)
+
+
+def lists_total_sentence(parts: list[tuple[str, list[dict]]], label: str) -> str:
+    """The totals of one or more lists, each on its own, then the final total added up here:
+    [(list name, the rows of its totals)]. Never model text."""
+
+    lines = [f"Your totals for {' and '.join(name for name, _ in parts)} ({label}):"]
+    sums: dict[str, list] = {}
+
+    for name, rows in parts:
+        lines.append(f"{name}:")
+
+        if not rows:
+            lines.append("- no records")
+
+        for row in rows:
+            lines.append(f"- {row['category']}: {(_number(row['total']) + ' ' + row['unit']).strip()} ({_count(row['count'])})")
+            line = sums.setdefault(row["unit"], [Decimal(0), 0])
+            line[0] += row["total"]
+            line[1] += row["count"]
+
+    if sums:
+        said = "; ".join(f"{(_number(total) + ' ' + unit).strip()} ({_count(count)})" for unit, (total, count) in sorted(sums.items()))
+        lines.append(("Final total: " if len(parts) > 1 else "Total: ") + said)
+
+    return chr(10).join(lines)
 
 
 def no_records(label: str) -> str:

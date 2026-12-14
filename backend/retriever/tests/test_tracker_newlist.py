@@ -240,3 +240,34 @@ def test_a_chat_that_starts_with_a_typed_command_is_given_a_short_title_too(trac
     say("create a list called Groceries")
 
     assert named == [(USER, CHAT)]
+
+
+@pytest.mark.parametrize("message, expected", [
+    ("create a list called Gym", ("Gym", "workout", False)),
+    ("make a new list called gym", ("Gym", "workout", False)),
+    ("create a list called Workouts", ("Workouts", "workout", False)),
+    ("make a list named Yoga", ("Yoga", "workout", False)),
+    ("create a spending list called Gym", ("Gym", "spending", None)),
+    ("make a list called Gym for spending", ("Gym", "spending", None)),
+    ("make a list called Gym: spending list, checklist ON", ("Gym", "spending", True)),
+    ("create a list called Groceries", ("Groceries", "spending", None)),
+    ("create a list called Gym equipment", ("Gym equipment", "spending", None)),
+    ("create a list called Gym log", ("Gym log", "workout", False)),
+])
+def test_a_list_named_like_a_workout_is_a_workout_list_unless_spending_is_said(message, expected):
+    found = newlist.read_request(message)
+
+    assert (found["name"], found["kind"], found["checklist"]) == expected
+
+
+def test_a_gym_list_asked_for_in_chat_is_made_as_a_workout_list(tracker):  # noqa: F811
+    say("create a list called Gym")
+
+    assert made() == [("Gym", "workout", False)]
+
+
+def test_a_name_given_after_the_question_is_a_workout_list_when_it_is_a_gym(tracker):  # noqa: F811
+    say("create a list")
+    say("Gym")
+
+    assert made() == [("Gym", "workout", False)]

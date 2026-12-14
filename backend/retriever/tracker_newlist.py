@@ -172,6 +172,23 @@ def _split_kind(name: str) -> tuple[str, str | None]:
     return name[: found.start()].strip(), kind
 
 
+# A list named only with words like these is for workouts, unless the user said it is for spending.
+# "Gym equipment" or "Odd: workout list, checklist on" is not: the name says more than a workout.
+_WORKOUT_CORE = frozenset({"gym", "workout", "workouts", "exercise", "exercises", "fitness", "training", "running", "yoga", "cardio", "lifting"})
+_WORKOUT_PLAIN = _WORKOUT_CORE | {"log", "tracker", "routine", "session", "sessions", "my", "daily", "the"}
+_SAID_SPENDING = re.compile(r"\b(?:spending|expenses?|shopping|money)\b", re.IGNORECASE)
+
+
+def _names_a_workout(name: str, said: str) -> bool:
+    words = re.findall(r"[a-z]+", name.casefold())
+
+    return (
+        bool(words) and any(word in _WORKOUT_CORE for word in words)
+        and all(word in _WORKOUT_PLAIN for word in words)
+        and not _SAID_SPENDING.search(said)
+    )
+
+
 def read_request(message: str) -> dict | None:
     """{"name", "checklist", "kind"} for a request to make a list, else None.
     A name or checklist not said is None. "a list of movies" is not a request."""
@@ -227,6 +244,9 @@ def read_request(message: str) -> dict | None:
     kind = "spending"
 
     if checklist is not True and {"workout", "gym", "exercise"} & set(words):
+        kind, checklist = "workout", False
+    elif name and checklist is not True and _names_a_workout(name, message):
+        # "create a list called Gym" is a workout list unless the user said spending
         kind, checklist = "workout", False
 
     return {"name": name, "checklist": checklist, "kind": kind, "items": items}
@@ -376,5 +396,8 @@ def reply(user_id: str, message: str, history: list[dict]) -> str | None:
 
     if said is not None:
         wanted = {**wanted, "checklist": said, "kind": "spending"}
+    elif wanted.get("checklist") is not True and _names_a_workout(name, history[-2]["content"] if len(history) > 1 else ""):
+        # "create a list", then "Gym": a workout list, as when the name came in the first message
+        wanted = {**wanted, "checklist": False, "kind": "workout"}
 
     return _next(user_id, {**wanted, "name": name})

@@ -292,6 +292,9 @@ async def _budget_first(state: TurnState) -> dict | None:
         said = await asyncio.to_thread(tracker_budget_chat.reply, state["user_id"], message, history)
 
     if documents:
+        # "tick jam" still ticks the item when documents are chosen, if jam is on a checklist
+        said = said or await asyncio.to_thread(chat_actions.documents_tick_reply, state["user_id"], message, history)
+
         return {"tracker": {"kind": "say", "text": said["text"], "card_list_ids": said["list_ids"]}} if said else None
 
     # "tick milk", "I bought milk" and the answer to "How much was the milk?"
@@ -546,8 +549,20 @@ async def _rules_for(state: TurnState) -> dict:
         if not asked:
             return {"tracker": None}
 
+        # "total the items in groceries and lunch": only the lists named; "give total for them" means the ones just named
+        named = await _lists_asked(state, message)
+        category = asked["category"]
+
+        # The words after "on" or "for" may be lists ("on groceries and lunch") or "them": not a category
+        if category and (category.casefold() in _REFERENCE_WORDS or (
+            named and category.casefold() not in {known.casefold() for known in categories}
+        )):
+            category = None
+
+        extra = {"list_ids": [entry["id"] for entry in named], "list_names": [entry["name"] for entry in named]} if named else {}
+
         return {"tracker": {"kind": "query", **_plain({k: asked[k] for k in ("from", "to")}),
-                            "category": asked["category"], "unit": asked["unit"], "label": asked["label"]}}
+                            "category": category, "unit": asked["unit"], "label": asked["label"], **extra}}
 
     last = None
 
@@ -760,7 +775,45 @@ def route_after_read(state: TurnState) -> str:
     return "tracker" if state.get("tracker") else "chat"
 
 
+_REFERENCE_WORDS = frozenset({"them", "those", "these", "both", "it"})
+_REFERS = re.compile(r"\b(?:them|those|these|both|same)\b", re.IGNORECASE)
+
+
+async def _lists_asked(state: TurnState, message: str) -> list[dict]:
+    """The lists a total question names. With none named and "them", "those" or "both" said,
+    the lists the user named last in this chat."""
+
+    user_id = state["user_id"]
+    named = await asyncio.to_thread(tracker_lists.find_all_in_text, user_id, message)
+
+    if named or not _REFERS.search(message):
+        return named
+
+    history = await asyncio.to_thread(repository.recent_messages, state["conversation_id"], 6)
+
+    for item in reversed(history):
+        if item["role"] == "user":
+            earlier = await asyncio.to_thread(tracker_lists.find_all_in_text, user_id, item["content"])
+
+            if earlier:
+                return earlier
+
+    return []
+
+
 async def _totals_reply(user_id: str, found: dict) -> str:
+    if found.get("list_ids"):
+        parts = []
+
+        for list_id, name in zip(found["list_ids"], found.get("list_names") or []):
+            rows = await asyncio.to_thread(
+                tracker_repo.totals, user_id, date.fromisoformat(found["from"]), date.fromisoformat(found["to"]),
+                found.get("category"), list_id=list_id,
+            )
+            parts.append((name, [row for row in rows if not found.get("unit") or row["unit"] == found["unit"]]))
+
+        return tracker_parse.lists_total_sentence(parts, " ".join(p for p in (found.get("category"), found["label"]) if p))
+
     rows = await asyncio.to_thread(
         tracker_repo.totals, user_id, date.fromisoformat(found["from"]), date.fromisoformat(found["to"]),
         found.get("category"),
