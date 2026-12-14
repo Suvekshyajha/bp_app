@@ -11,6 +11,7 @@ from decimal import Decimal, InvalidOperation
 
 import journal_repo
 import journal_update
+import memory_chat
 import tracker_budget_chat
 import tracker_lists
 import tracker_repo
@@ -213,6 +214,11 @@ def _tick(user_id: str, verb: str, rest: str) -> str | None:
 
 
 def _plan(user_id: str, text: str, today: date):
+    remembered = memory_chat.plan(user_id, text)  # "delete my memory about tea"
+
+    if remembered is not None:
+        return remembered
+
     found = _DELETE.match(text)
 
     if not found:

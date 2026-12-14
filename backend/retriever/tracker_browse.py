@@ -121,7 +121,7 @@ def _named(words: list[str], lists: list[dict]) -> dict | None:
 
 
 _HOW_MUCH = re.compile(r"^(?:how much (?:is |do i have )?(?:in|on)|(?:what is the )?total (?:of|in|for))\s+(?:my |the )?(.+?)(?: list)?$")
-_RENAME = re.compile(r"^(?:(?:please|can you|can yo|could you|i want to)\s+)*rename\b.*\b(?:list|journal|diary)\b")
+_RENAME = re.compile(r"^(?:(?:please|can you|can yo|could you|i want to)\s+)*rename\b.*\b(?:journal|diary)\b")
 
 
 def reply(user_id: str, message: str, history: list[dict]) -> str | None:
@@ -131,7 +131,7 @@ def reply(user_id: str, message: str, history: list[dict]) -> str | None:
     text = _clean(message)
     words = _words(text)
     if _RENAME.match(text):
-        return "I can't rename from chat. Use the Tracker or Journal page."
+        return "I can't rename a journal from chat. Use the Journal page."
 
     asked_total = _HOW_MUCH.match(text)
 

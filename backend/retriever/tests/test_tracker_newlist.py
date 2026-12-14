@@ -32,6 +32,73 @@ def test_requests_that_are_read(message, expected):
     assert (found["name"], found["checklist"], found["kind"]) == expected
 
 
+@pytest.mark.parametrize("message, expected", [
+    # the settings after the name
+    ("make a new list called Groceries: Spending list, checklist ON, no budget, no items", ("Groceries", True, "spending")),
+    ("make a new list called Groceries: spending list, checklist on", ("Groceries", True, "spending")),
+    ("create a list called Groceries: checklist", ("Groceries", True, "spending")),
+    ("create a list called Groceries - checklist, no items", ("Groceries", True, "spending")),
+    ("create a list called Trips: spending list, checklist OFF", ("Trips", False, "spending")),
+    ("create a list called Trips: no checklist", ("Trips", False, "spending")),
+    ("create a list called Trips: spending list", ("Trips", None, "spending")),
+    ("create a list called Gym: workout list, no items", ("Gym", False, "workout")),
+    ("create a list called Lunch:spending list,checklist on", ("Lunch", True, "spending")),
+    # settings that are not all understood leave the whole text as the name
+    ("create a list called Trip: Paris", ("Trip: Paris", None, "spending")),
+    ("create a list called Food: spending list, with a budget of 5", ("Food: spending list, with a budget of 5", None, "spending")),
+    ("create a list called Mid-term plans", ("Mid-term plans", None, "spending")),
+    # said both ways, or a workout checklist: nothing is guessed
+    ("create a list called Odd: checklist on, checklist off", ("Odd: checklist on, checklist off", None, "spending")),
+    ("create a list called Odd: workout list, checklist on", ("Odd: workout list, checklist on", None, "spending")),
+])
+def test_settings_said_after_the_name_are_read(message, expected):
+    found = newlist.read_request(message)
+
+    assert (found["name"], found["checklist"], found["kind"]) == expected
+
+
+def test_the_sentence_makes_the_checklist_without_asking(tracker):  # noqa: F811
+    reply = say("make a new list called Groceries: Spending list, checklist ON, no budget, no items")
+
+    assert reply == 'Done. I created the checklist "Groceries". You can find it on the Tracker page.'
+    assert made() == [("Groceries", "spending", True)]
+    assert tracker_lists.all_lists(USER)[-1]["budget"] == ""
+
+
+def test_a_list_request_that_says_budget_never_sets_one(tracker):  # noqa: F811
+    say("make a new list called Groceries: spending list, checklist on, with a budget of 5000")
+
+    assert [x for x in tracker_lists.all_lists(USER) if x["budget"]] == []
+
+
+def test_settings_with_no_checklist_answer_ask_about_it(tracker):  # noqa: F811
+    assert "checklist" in say("create a list called Trips: spending list, no items")
+    assert made() == []
+
+    say("no")
+
+    assert made() == [("Trips", "spending", False)]
+
+
+def test_a_workout_list_with_settings_is_made_directly(tracker):  # noqa: F811
+    say("create a list called Gym: workout list, no items")
+
+    assert made() == [("Gym", "workout", False)]
+
+
+def test_a_name_that_is_too_long_is_still_refused(tracker):  # noqa: F811
+    reply = say("create a list called " + "x" * 41 + ": spending list, checklist on")
+
+    assert reply == f"A list name can be at most {tracker_lists.MAX_NAME_CHARS} characters." and made() == []
+
+
+def test_a_name_already_used_is_refused_with_settings_too(tracker):  # noqa: F811
+    say("create a list called Groceries: checklist on")
+
+    assert say("create a list called groceries: spending list, checklist on") == 'You already have a list called "Groceries".'
+    assert len(made()) == 1
+
+
 @pytest.mark.parametrize("message", [
     "make a list of movies", "make me a new list of ideas for dinner", "create a list in python",
     "how do I create a new list?", "add milk to the list", "I made a list yesterday",

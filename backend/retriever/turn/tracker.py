@@ -27,6 +27,7 @@ from datetime import date
 from decimal import Decimal
 
 import chat_actions
+import memory_chat
 import facts
 import facts_repo
 import journal_dates
@@ -39,6 +40,7 @@ import tracker_budget
 import tracker_budget_chat
 import tracker_newlist
 import tracker_parse
+import tracker_rename
 import tracker_repo
 import understand
 from turn import answer as answering
@@ -281,6 +283,19 @@ async def _budget_first(state: TurnState) -> dict | None:
     # "tick milk", "I bought milk" and the answer to "How much was the milk?"
     if said is None and chat_actions.concerns_ticking(message, history):
         said = await asyncio.to_thread(chat_actions.tick_reply, state["user_id"], message, history)
+
+    # "delete my memory about tea", "change my memory about tea to ..." and the "yes" after it
+    if said is None and memory_chat.concerns(message, history):
+        today = journal_dates.local_today(state.get("time_zone") or "")
+        text = await asyncio.to_thread(memory_chat.edit, state["user_id"], message) or await asyncio.to_thread(
+            chat_actions.reply, state["user_id"], message, history, today
+        )
+        said = {"text": text, "list_ids": []} if text else None
+
+    # "rename my groceries list to Shopping"
+    if said is None:
+        text = await asyncio.to_thread(tracker_rename.reply, state["user_id"], message)
+        said = {"text": text, "list_ids": []} if text else None
 
     if said is None:
         return None

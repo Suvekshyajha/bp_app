@@ -86,9 +86,10 @@ def test_how_much_is_in_a_list(setup, message):
     assert "Groceries" in done_of(ask(message)).answer
 
 
-def test_renaming_points_to_the_page(setup):
-    assert "Tracker or Journal page" in done_of(ask("rename groceries list to food")).answer
-    assert names() == ["Expenses", "Groceries"]
+def test_a_list_is_renamed_from_chat_and_a_journal_points_to_the_page(setup):
+    assert done_of(ask("rename groceries list to food")).answer == 'Done. "Groceries" is now called "food".'
+    assert names() == ["Expenses", "food"]
+    assert "Journal page" in done_of(ask("rename my journal to notes")).answer
 
 
 @pytest.mark.parametrize("message", ["delete that from your memory", "remove the background from my photo", "clear my doubts"])

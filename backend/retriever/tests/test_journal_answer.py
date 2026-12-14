@@ -28,6 +28,11 @@ TODAY = date(2026, 12, 4)  # a Friday
     ("Summarize my journal for the last 7 days", date(2026, 11, 28), TODAY, ""),
     ("What did I log in March?", date(2026, 3, 1), date(2026, 3, 31), ""),
     ("when did I last mention running in my journal?", None, None, "running"),
+    ("Search my journal for momo", None, None, "momo"),
+    ("look up my journal entries about Dad", None, None, "dad"),
+    ("look through my diary for hiking last month", date(2026, 11, 1), date(2026, 11, 30), "hiking"),
+    ("pull up my journal entries from last week", date(2026, 11, 23), date(2026, 11, 29), ""),
+    ("recap my journal this month", date(2026, 12, 1), TODAY, ""),
 ])
 def test_journal_questions_are_read_by_code(question, start, end, topic):
     found = journal_dates.read_question(question, TODAY)
@@ -43,6 +48,8 @@ def test_journal_questions_are_read_by_code(question, start, end, topic):
     "What did I do wrong in this code?",
     "What is the capital of Nepal?",
     "I finished the proposal this week",
+    # the new verbs count only when the journal is named
+    "search for a good pizza recipe", "look up the weather in Pokhara", "review my code", "recap the match for me",
 ])
 def test_other_messages_are_not(message):
     assert journal_dates.read_question(message, TODAY) is None

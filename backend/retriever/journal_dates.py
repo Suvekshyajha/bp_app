@@ -125,7 +125,8 @@ _SAVE = re.compile(
 )
 _ASKS = re.compile(
     r"^(?:(?:please|hey|so|and|can you|could you) )*"
-    r"(?:what|when|which|did i|have i|show|list|summari[sz]e|tell me|give me|find|how many|how often)\b"
+    r"(?:what|when|which|did i|have i|show|list|summari[sz]e|tell me|give me|find|how many|how often"
+    r"|search|look (?:up|for|through)|pull up|recap|review)\b"
 )
 _NAMES_JOURNAL = re.compile(
     r"\b(?:my (?:journal|diary|entries)|(?:the|in) journal|journal entries|entries (?:about|on|from)"

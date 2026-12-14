@@ -96,6 +96,56 @@ _ITEMS = re.compile(
 )
 
 
+# Settings said after the name: "Groceries: spending list, checklist ON, no budget, no items"
+_SPEC_SPLIT = re.compile(r"\s*[:\-–—]\s+|:\s*")
+_SPEC_KIND = {"spending list": "spending", "spending": "spending", "expense list": "spending", "expenses list": "spending",
+              "workout list": "workout", "workout": "workout", "gym list": "workout", "exercise list": "workout"}
+_SPEC_ON = {"checklist", "a checklist", "checklist on", "checklist yes", "checklist true", "check list on", "with checklist",
+            "as a checklist", "tick off", "tick-off list", "to-do list", "todo list"}
+_SPEC_OFF = {"checklist off", "checklist no", "checklist false", "no checklist", "not a checklist", "without checklist",
+             "without a checklist", "check list off", "normal list", "plain list"}
+# Said but there is nothing to do: a new list is empty and has no budget
+_SPEC_NOTHING = {"no budget", "without budget", "without a budget", "no items", "no item", "empty", "no records",
+                 "without items", "no entries", "blank"}
+
+
+def _split_spec(text: str) -> tuple[str, bool | None, str | None] | None:
+    """"Groceries: spending list, checklist ON, no budget, no items" ->
+    ("Groceries", True, "spending"). None unless the name is followed by a
+    colon and settings that ALL mean something, so "Trip: Paris" stays a name
+    and nothing is guessed. A workout list that is a checklist is not a thing."""
+
+    parts = _SPEC_SPLIT.split(text, maxsplit=1)
+
+    if len(parts) != 2 or not parts[0].strip() or not parts[1].strip():
+        return None
+
+    checklist: bool | None = None
+    kind: str | None = None
+
+    for raw in parts[1].casefold().split(","):
+        word = " ".join(raw.split()).strip(" .")
+
+        if word in _SPEC_NOTHING or not word:
+            continue
+        if word in _SPEC_KIND:
+            kind = _SPEC_KIND[word]
+        elif word in _SPEC_ON or word in _SPEC_OFF:
+            said = word in _SPEC_ON
+
+            if checklist is not None and checklist != said:
+                return None  # said both ways
+
+            checklist = said
+        else:
+            return None
+
+    if kind == "workout" and checklist:
+        return None
+
+    return parts[0].strip(), checklist, kind
+
+
 def read_request(message: str) -> dict | None:
     """{"name", "checklist", "kind"} for a request to make a list, else None.
     A name or checklist not said is None. "a list of movies" is not a request."""
@@ -123,7 +173,14 @@ def read_request(message: str) -> dict | None:
         bare = re.match(r"^(?!(?:of|for|in|on|with|about|to)\b)([\w' -]{1,40}?)\s+list$", rest, re.IGNORECASE)
 
         if called:
-            name = _name(called[1]) or None
+            spec = _split_spec(called[1])
+
+            if spec:
+                name = _name(spec[0]) or None
+                checklist = spec[1] if spec[1] is not None else checklist
+                words += ["workout"] if spec[2] == "workout" else []
+            else:
+                name = _name(called[1]) or None
         elif bare and re.search(r"\bnew\b", message, re.IGNORECASE):
             name = _name(bare[1])
             words += bare[1].casefold().split()
