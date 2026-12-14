@@ -1385,7 +1385,10 @@ checklist in the card, with tick boxes:
 
 over-budget card ("over by"):
 
-<!-- paste screenshot here -->
+<img width="1870" height="914" alt="image" src="https://github.com/user-attachments/assets/d51697e8-8057-49a6-96ff-7ea49bfbaf77" />
+
+<img width="1710" height="895" alt="image" src="https://github.com/user-attachments/assets/029ea57c-27a7-43a1-948d-f78d9e104b52" />
+
 
 making a list from one sentence in chat:
 
