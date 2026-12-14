@@ -1331,33 +1331,37 @@ citation popup:
 
 journal page (entries, search, summaries):
 
-<!-- paste screenshot here -->
+<img width="1723" height="796" alt="image" src="https://github.com/user-attachments/assets/8cb30f61-28a2-4a02-83f2-8868c88ce4c0" />
+<img width="1830" height="884" alt="image" src="https://github.com/user-attachments/assets/b9bc4a21-12dd-4589-b88d-47047213bae6" />
 
-journal download as a PDF (with emoji):
 
-<!-- paste screenshot here -->
+summarizing the journal entries feature:
+
+
+<img width="1394" height="746" alt="image" src="https://github.com/user-attachments/assets/e30a28ae-1fc7-4a95-b3e2-34fe07b17943" />
 
 asking the journal in chat:
 
-<!-- paste screenshot here -->
+<img width="1738" height="906" alt="image" src="https://github.com/user-attachments/assets/e979f78c-c887-483d-914c-d9a368322d8f" />
+
 
 ### Trackers and budgets
 
 tracker page (lists, records, budget summary):
 
-<!-- paste screenshot here -->
+<img width="1822" height="551" alt="image" src="https://github.com/user-attachments/assets/c83712b7-74e5-4238-9994-1e797d651ce1" />
+<img width="1789" height="911" alt="image" src="https://github.com/user-attachments/assets/fa0b48d2-3e1b-4ca8-8126-203cae0b62dc" />
+
 
 budget set in chat, with the budget card (spent, planned, left):
 
-<!-- paste screenshot here -->
+<img width="877" height="488" alt="image" src="https://github.com/user-attachments/assets/983854e1-57eb-4dc9-962c-9adeb31260d2" />
+
 
 checklist in the card, with tick boxes:
 
-<!-- paste screenshot here -->
+<img width="893" height="508" alt="image" src="https://github.com/user-attachments/assets/9db0e75c-2999-4f8b-bfbe-fb4803a04a41" />
 
-the bot confirms a ticked item:
-
-<!-- paste screenshot here -->
 
 over-budget card ("over by"):
 
@@ -1371,11 +1375,20 @@ making a list from one sentence in chat:
 
 dashboard (a card per provider, latency charts, trends):
 
-<!-- paste screenshot here -->
+for retriver service:
+<img width="1437" height="884" alt="image" src="https://github.com/user-attachments/assets/b5f23dcb-4620-4144-80c9-f14e3194812e" />
 
-dashboard in dark mode:
+<img width="1736" height="873" alt="image" src="https://github.com/user-attachments/assets/dfe8e22e-6fd7-4882-86b5-a91962e405ec" />
 
-<!-- paste screenshot here -->
+
+for ingestion service:
+
+<img width="1866" height="884" alt="image" src="https://github.com/user-attachments/assets/4cf6534a-9eb5-4aec-a47a-19982eda5b45" />
+
+<img width="1702" height="878" alt="image" src="https://github.com/user-attachments/assets/5bf10468-14bb-441d-83a3-3b51f4abcad8" />
+
+
+
 
 ## Journal
 
