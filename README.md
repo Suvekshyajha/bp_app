@@ -119,6 +119,84 @@ chat turn:
 <img width="890" height="807" alt="image" src="https://github.com/user-attachments/assets/35da0b7a-a19e-4960-9435-87b9996daf02" />
 
 
+the same flow as a diagram (drawn by GitHub):
+
+```mermaid
+flowchart TD
+    subgraph B["Browser (React)"]
+        U[You type a question] --> WS[Send over WebSocket<br/>text + user_message_id]
+        SHOW[Show sources, then the answer<br/>as it streams, then cards]
+    end
+
+    subgraph O["Orchestrator (FastAPI :8000)"]
+        S{Logged in?<br/>origin ok?<br/>under rate limit?}
+        S -- no --> X[Refuse: 401 / 403 / 429]
+        S -- yes --> UID[user_id comes from the session only]
+        UID --> G[gRPC Chat + service token]
+        RELAY[Relay events to the browser]
+    end
+
+    subgraph R["Retriever (chat turn, LangGraph)"]
+        C1{Prompt injection?} -- yes --> REF[Fixed refusal]
+        C1 -- no --> C2{Same question again?}
+        C2 -- yes --> REP[Replay the saved answer]
+        C2 -- no --> C3{What is it for?}
+        C3 -- journal question --> J[Answer from journal entries only]
+        C3 -- tracker command --> T[Fixed-text reply<br/>log, total, tick, budget, rename]
+        C3 -- ordinary chat --> H[Load history, rewrite the question]
+        H --> SP[Search at the same time:<br/>chat memory, documents, care level]
+        SP --> RV{Documents gave<br/>nothing?} -- yes, once --> SP2[Search again]
+        RV -- no --> WEB
+        SP2 --> WEB{Asked for<br/>web search?} -- yes --> WS2[Search the web]
+        WEB -- no --> CTX
+        WS2 --> CTX[Send the sources found]
+        CTX --> SQ[Save the question] --> GEN[Stream the answer<br/>and save it]
+        GEN --> PF{Facts worth<br/>remembering?}
+        PF -- yes --> AP[Card: you approve or edit]
+        PF -- no --> DONE
+        AP --> DONE[Done]
+    end
+
+    subgraph D["Stores"]
+        SQL[(Chat DB: messages, lists,<br/>records, budgets, journal)]
+        Q[(Qdrant: vectors,<br/>filtered by user_id)]
+    end
+
+    subgraph X2["Outside services, each behind a guard"]
+        GR[Groq: rewrite, care level,<br/>answer, facts]
+        GE[Gemini: embeddings]
+        CO[Cohere: rerank]
+        WB[Web search: only if asked]
+    end
+
+    WS --> S
+    G --> C1
+    H -.-> GR
+    SP -.-> GE
+    SP -.-> Q
+    SP -.-> CO
+    WS2 -.-> WB
+    H -.-> SQL
+    SQ -.-> SQL
+    GEN -.-> GR
+    GEN -.-> SQL
+    PF -.-> GR
+    CTX --> RELAY
+    GEN --> RELAY
+    DONE --> RELAY
+    REF --> RELAY
+    REP --> RELAY
+    J --> RELAY
+    T --> RELAY
+    RELAY --> SHOW
+
+    classDef box fill:#ffffff,stroke:#98a2b3,color:#1d2939
+    classDef bad fill:#fde9e8,stroke:#c0392b,color:#1d2939
+    classDef ok fill:#e3f4e5,stroke:#2a8a38,color:#1d2939
+    class X,REF bad
+    class DONE,GEN ok
+```
+
 
 ## Architecture
 
@@ -414,44 +492,60 @@ The nodes are grouped by part of the turn. This replaced the single 1,700-line `
 flowchart TD
     START([START]) --> check_input
 
-    check_input -->|injection found| refuse
-    check_input -->|ok| check_replay
-    refuse --> END1([END])
-
-    check_replay -->|already answered| replay
+    check_input -->|refuse| refuse --> E1([END])
+    check_input -->|continue| check_replay
+    check_replay -->|replay| replay --> E2([END])
     check_replay -->|fresh| cut_old
-    replay --> END2([END])
 
-    cut_old --> read_tracker
-    read_tracker -->|a record, a correction or a total| answer_tracker
-    read_tracker -->|anything else| load_history
-    answer_tracker -->|a card to approve| approve_facts
-    answer_tracker -->|nothing to approve| END5([END])
+    cut_old -->|journal| answer_journal
+    cut_old -->|chat| read_tracker
+    read_tracker -->|journal| answer_journal
+    read_tracker -->|tracker| answer_tracker
+    read_tracker -->|chat| load_history
+    answer_journal --> E3([END])
+    answer_tracker -->|end| E4([END])
+    answer_tracker -->|approve| approve_facts
 
     load_history --> rewrite_question --> split_question --> plan_search
 
     plan_search --> retrieve_chat
-    plan_search -->|one Send per part| retrieve_part --> merge_parts
+    plan_search --> retrieve_part["retrieve_part × N (Send)"]
     plan_search --> assess_care
+    retrieve_part --> merge_parts
 
     retrieve_chat --> review_search
     merge_parts --> review_search
     assess_care --> review_search
 
-    review_search -->|found excerpts, or no documents| search_web
-    review_search -->|documents but no excerpt| retry_search
-    retry_search -->|once only| search_web
-    search_web --> emit_context
+    review_search -->|no excerpts, once| retry_search --> search_web
+    review_search -->|ok| search_web
+    search_web --> emit_context --> save_question --> generate --> propose_facts
 
-    emit_context --> save_question --> generate --> propose_facts
+    propose_facts -->|none| E5([END])
+    propose_facts -->|some| approve_facts["approve_facts (pauses: interrupt)"]
+    approve_facts --> save_facts --> E6([END])
 
-    propose_facts -->|nothing to propose| END3([END])
-    propose_facts -->|facts proposed| approve_facts
-    approve_facts -.->|paused until the user decides| save_facts
-    save_facts --> END4([END])
+    classDef guard fill:#fde9e8,stroke:#c0392b,color:#1d2939
+    classDef memory fill:#e8f1fc,stroke:#257de0,color:#1d2939
+    classDef tracker fill:#eaeef3,stroke:#51647a,color:#1d2939
+    classDef planning fill:#eeeafc,stroke:#6a4ce2,color:#1d2939
+    classDef search fill:#def5ee,stroke:#00967a,color:#1d2939
+    classDef care fill:#fde8f1,stroke:#d4437f,color:#1d2939
+    classDef online fill:#fdecdf,stroke:#d9601f,color:#1d2939
+    classDef answer fill:#e3f4e5,stroke:#2a8a38,color:#1d2939
+    classDef approval fill:#fdf3d9,stroke:#b87a00,color:#1d2939
+    classDef term fill:#1d2939,stroke:#1d2939,color:#ffffff
 
-    classDef pause fill:#fff4d6,stroke:#c99a2e,color:#000;
-    class approve_facts pause;
+    class check_input,refuse guard
+    class check_replay,replay,cut_old,load_history memory
+    class read_tracker,answer_tracker,answer_journal tracker
+    class rewrite_question,split_question,retrieve_part,merge_parts planning
+    class plan_search,retrieve_chat,review_search,retry_search search
+    class assess_care care
+    class search_web online
+    class emit_context,save_question,generate answer
+    class propose_facts,approve_facts,save_facts approval
+    class START,E1,E2,E3,E4,E5,E6 term
 ```
 
 | Node | What it does |
