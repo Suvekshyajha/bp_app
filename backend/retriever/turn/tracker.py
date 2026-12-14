@@ -27,6 +27,7 @@ from datetime import date
 from decimal import Decimal
 
 import chat_actions
+import chat_title
 import memory_chat
 import facts
 import facts_repo
@@ -46,6 +47,7 @@ import tracker_tick
 import understand
 from turn import answer as answering
 from turn import approval, care, shared
+from turn.jobs import _spawn
 from turn.replay import answer_id_for
 from turn.shared import BudgetShown, Context, Done, FactsProposed, Token, TurnState, _logged
 
@@ -862,6 +864,9 @@ async def node_answer_tracker(state: TurnState) -> dict:
         repository.add_message, state["conversation_id"], "assistant", reply, [], answer_id_for(question_id)
     )
     write(Done(user_message_id=question_id, assistant_message_id=answer_id, answer=reply))
+
+    # A chat that starts with a typed command is named by what it is about too, not by its first message
+    _spawn(chat_title.update(state["user_id"], state["conversation_id"]))
 
     # A reply about a budget carries a card with where it stands now; the same
     # card is kept with the message so a reload shows it again

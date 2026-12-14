@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 
+import chat_title
 import tracker_lists
 import tracker_repo
 import tracker_newlist as newlist
@@ -226,3 +227,16 @@ def test_a_name_already_used_in_the_answer_is_refused(tracker):  # noqa: F811
 
     assert say("no name it lunch") == 'You already have a list called "Lunch".'
     assert made() == [("Lunch", "spending", False)]
+
+
+def test_a_chat_that_starts_with_a_typed_command_is_given_a_short_title_too(tracker, monkeypatch):  # noqa: F811
+    named = []
+
+    async def update(user_id, conversation_id):
+        named.append((user_id, conversation_id))
+
+    monkeypatch.setattr(chat_title, "update", update)
+
+    say("create a list called Groceries")
+
+    assert named == [(USER, CHAT)]
