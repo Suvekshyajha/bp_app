@@ -649,6 +649,24 @@ Limits of the free plans:
 
 **When a limit runs out.** With `GROQ_FALLBACK_API_KEY` or `GROQ_FALLBACK_MODELS` in `backend/retriever/.env`, a chat call that gets HTTP 429 is tried with the backup key and the same model, then with each backup model. The limited key and model rest for the time Groq asks. A stream never switches once text has appeared. Keys of one Groq organization share its limits, so the second key helps only if it has its own quota. Embeddings, document analysis and picture captions have no backup.
 
+
+### Watching and protecting the outside calls
+
+Every call to Groq, Gemini, Cohere and the web search services is counted, timed, limited and cut off while the service keeps failing. The numbers are shown at a page on each service: the retriever at `http://127.0.0.1:9101/metrics` and the ingestion worker at `http://127.0.0.1:9102/metrics` (Prometheus text; add `.json` for a readable view: `/metrics.json`). They show, per service and operation, the calls by outcome, how long they took, the calls running now, the limit and whether the breaker is open. The model token totals are on the same page. Each call also writes one log line with the outcome and the milliseconds. Nothing a user wrote is ever in either.
+
+| Variable | What it does |
+|---|---|
+| `{NAME}_MAX_CONCURRENT` | Most calls at once to that service (`GROQ`, `GEMINI`, `COHERE`, `TAVILY`, `EXA`, `WIKIPEDIA`, `DUCKDUCKGO`). Defaults: Groq 8, Gemini 8, Cohere 4, others 6. `0` = no limit. |
+| `{NAME}_QUEUE_SECONDS` | How long a call waits for a free place before it is refused (default 20). |
+| `{NAME}_BREAKER_FAILURES` | Timeouts, connection errors or 5xx replies in a row that open the breaker (default 5; `0` = never). |
+| `{NAME}_BREAKER_COOLDOWN_SECONDS` | How long a refused service rests before one test call (default 30). |
+| `GROQ_ATTEMPTS`, `GROQ_RETRY_BUDGET_SECONDS` | Groq tries (default 3) and the time all retries may use (default 20 s). A random wait that grows each time separates them. |
+| `EMBED_QUERY_CACHE_SIZE`, `EMBED_QUERY_CACHE_SECONDS` | Recent search questions whose vectors are kept (default 512 for an hour; `0` = off). |
+| `RESILIENCE_ENABLED` | `false` keeps the counting and turns the limit and the breaker off. |
+| `METRICS_PORT`, `METRICS_HOST`, `METRICS_TOKEN` | The metrics page: port (`0` = off), address (default this machine only) and a token that any other address needs (sent as `Authorization: Bearer ...`). |
+
+When Groq is down, a chat message is answered at once with "The language model is not answering right now. Try again in a moment." instead of waiting for a timeout. A person at risk still gets the fixed reply with the helplines.
+
 **Citation check.** A label such as `[C7]` that points at no excerpt is removed from the answer before it is saved. Whether every claim has a citation is not checked.
 
 The orchestrator and the retriever write every line as `time LEVEL [service] [request-id] logger: message`.

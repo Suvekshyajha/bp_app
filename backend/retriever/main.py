@@ -56,6 +56,7 @@ from turn import (
     set_message_forgotten,
     summarize_journal,
 )
+from common import metrics, resilience
 from common.log import set_request_id, setup_logging
 
 
@@ -455,6 +456,19 @@ class ChatServicer(chat_pb2_grpc.ChatServiceServicer):
             await context.abort(
                 grpc.StatusCode.FAILED_PRECONDITION,
                 "Document is still being processed.",
+            )
+
+        except resilience.ProviderBusy:
+            await context.abort(
+                grpc.StatusCode.RESOURCE_EXHAUSTED,
+                "The language model is busy. Try again shortly.",
+            )
+
+        except resilience.CircuitOpen:
+            # Groq keeps failing: the call was refused at once (common.resilience)
+            await context.abort(
+                grpc.StatusCode.UNAVAILABLE,
+                "The language model is not answering right now. Try again in a moment.",
             )
 
         except groq.RateLimitError:
@@ -1469,6 +1483,8 @@ async def serve():
 
     add_port(server)
     await server.start()
+
+    metrics.start(9101)  # the numbers of this process: /metrics and /metrics.json (common/metrics.py)
 
     print(f"Chat service running on {BIND_HOST}:{PORT}")
 

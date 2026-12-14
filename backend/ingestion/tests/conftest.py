@@ -58,3 +58,14 @@ def session_factory():
     migrate_schema()
 
     yield SessionLocal
+
+
+@pytest.fixture(autouse=True)
+def fresh_resilience():
+    """No test sees another test's call counts, open breaker or cached query vectors."""
+
+    from common import resilience
+
+    resilience.reset()
+    yield
+    resilience.reset()

@@ -28,6 +28,8 @@ import threading
 import time
 from typing import Callable, Sequence, TypeVar
 
+from common import resilience
+
 logger = logging.getLogger(__name__)
 
 RERANK_ENABLED = os.getenv("RERANK_ENABLED", "true").lower() not in ("0", "false", "no")
@@ -135,12 +137,17 @@ def _cohere_scores(query: str, texts: list[str]) -> list[float] | None:
 
     import httpx
 
-    response = httpx.post(
-        COHERE_RERANK_URL,
-        headers={"Authorization": f"Bearer {COHERE_API_KEY}"},
-        json={"model": RERANK_MODEL, "query": query, "documents": texts},
-        timeout=RERANK_TIMEOUT_SECONDS,
-    )
+    try:
+        with resilience.provider("cohere").call_sync("rerank") as call:
+            response = httpx.post(
+                COHERE_RERANK_URL,
+                headers={"Authorization": f"Bearer {COHERE_API_KEY}"},
+                json={"model": RERANK_MODEL, "query": query, "documents": texts},
+                timeout=RERANK_TIMEOUT_SECONDS,
+            )
+            call.status(response.status_code)
+    except resilience.Unavailable:
+        return None  # Cohere is failing or busy: keep the search order, no waiting
 
     if response.status_code == 429:
         try:

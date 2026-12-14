@@ -10,9 +10,11 @@ import asyncio
 import json
 import logging
 import os
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
+
+from common import resilience
 
 logger = logging.getLogger("websearch")
 
@@ -28,8 +30,24 @@ USER_AGENT = "InfoMate/1.0"
 _transport = None  # tests put a fake here
 
 
+def _service(url: str) -> str:
+    """tavily, exa, wikipedia, duckduckgo: the name each service is counted under."""
+
+    parts = (urlsplit(url).hostname or "web").split(".")
+
+    return parts[-2] if len(parts) > 1 else parts[0]
+
+
 async def _json(client: httpx.AsyncClient, method: str, url: str, **options) -> dict:
+    # Counted and limited per service, and refused at once while one keeps failing
+    async with resilience.provider(_service(url)).call("search") as call:
+        return await _fetch(client, method, url, call, **options)
+
+
+async def _fetch(client: httpx.AsyncClient, method: str, url: str, call, **options) -> dict:
     async with client.stream(method, url, **options) as response:
+        call.status(response.status_code)
+
         if response.status_code != 200:
             raise ValueError(f"status {response.status_code}")
 

@@ -12,6 +12,7 @@ from common.sanitize import clean_for_prompt
 from prompt_budget import trim_history
 from common import usage
 import groq_backup
+import groq_guard
 
 
 load_dotenv()
@@ -55,6 +56,11 @@ async_client = groq_backup.wrap(async_client, _backup_client)
 
 if care_client:
     care_client = groq_backup.wrap(care_client, _backup_client)
+
+# Every call to Groq is counted, limited, retried with jitter and cut off while Groq is down
+async_client = groq_guard.wrap(async_client)
+care_client = groq_guard.wrap(care_client)
+reader_client = groq_guard.wrap(reader_client)
 
 # The whole prompt (system + history + retrieved excerpts + question) must
 # stay under this many characters. History gets whatever the other parts

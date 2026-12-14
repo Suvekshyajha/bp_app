@@ -44,6 +44,10 @@ def main() -> None:
     setup_logging("ingestion-worker")
     logger = logging.getLogger("worker")
 
+    from common import metrics
+
+    metrics.start(9102)  # the numbers of this process: /metrics and /metrics.json
+
     import file_store
     import limits
     import qdrant_docs

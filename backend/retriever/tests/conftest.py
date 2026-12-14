@@ -335,3 +335,14 @@ def search_hits_without_rows(request, monkeypatch):
         repository, "usable_ids",
         lambda ids: set(ids) - repository.forgotten_ids(ids),
     )
+
+
+@pytest.fixture(autouse=True)
+def fresh_resilience():
+    """No test sees another test's call counts, open breaker or cached query vectors."""
+
+    from common import resilience
+
+    resilience.reset()
+    yield
+    resilience.reset()

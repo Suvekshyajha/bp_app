@@ -11,12 +11,15 @@ The only setting is GEMINI_API_KEY. The texts sent to Gemini are readable
 text, even though this app stores them encrypted.
 """
 
+import copy
+import hashlib
 import logging
 import math
 import os
 import threading
 import time
 
+from common import resilience
 from common.settings import DENSE_DIM, DENSE_MAX_CHARS, DENSE_MODEL, SPARSE_MODEL
 from common.search_keys import keyed_sparse
 
@@ -54,6 +57,14 @@ CHARS_PER_TOKEN = 4
 _dense = None
 _sparse = None
 _load_lock = threading.Lock()
+
+# The same question is often asked again (a retry, an edit, two parts of one question).
+# Keys are hashes: no question text is kept. EMBED_QUERY_CACHE_SIZE=0 turns it off.
+_query_cache = resilience.cache(
+    "embed_query",
+    resilience._env_number("EMBED_QUERY_CACHE_SIZE", 512, int),
+    resilience._env_number("EMBED_QUERY_CACHE_SECONDS", 3600.0, float),
+)
 
 
 class EmbeddingError(RuntimeError):
@@ -116,13 +127,8 @@ def warm_up() -> None:
 def _retry_delay(response, attempt: int, longest: float) -> float:
     """Wait longer after each failure, or as long as the server asks."""
 
-    delay = 2.0 ** attempt
-
-    if response is not None:
-        try:
-            delay = max(delay, float(response.headers.get("retry-after", "")))
-        except ValueError:
-            pass
+    # A random wait up to 2^attempt seconds, so callers that failed together do not retry together
+    delay = resilience.backoff(attempt, base=1.0, cap=longest, floor=resilience.retry_after(response))
 
     return min(delay, longest)
 
@@ -140,7 +146,12 @@ def _post(body: dict, policy: tuple[int, float, float]) -> dict:
         response = None
 
         try:
-            response = client.post(path, json=body, timeout=timeout)
+            with resilience.provider("gemini").call_sync("embed") as call:
+                response = client.post(path, json=body, timeout=timeout)
+                call.status(response.status_code)
+        except resilience.Unavailable:
+            # Gemini is failing or too busy: ask again later instead of queuing up more calls
+            raise EmbeddingError("Gemini is not answering right now. Try again in a moment.") from None
         except httpx.HTTPError as error:
             problem = type(error).__name__
         else:
@@ -245,14 +256,22 @@ def embed_passages(passages: list[str]) -> list[dict]:
 def embed_query(text: str) -> dict:
     """Generate embeddings for a conversational search query."""
 
+    key = hashlib.sha256(f"{DENSE_MODEL}|{DENSE_DIM}|{text}".encode()).hexdigest()
+    found = _query_cache.get(key)
+
+    if found is not None:
+        return copy.deepcopy(found)  # a caller may change what it gets
+
     dense_vector = _dense_vectors(
         [QUERY_FORMAT.format(text[:DENSE_MAX_CHARS])],
         QUERY_POLICY,
     )[0]
 
     sparse_vector = list(get_sparse().query_embed(text))[0]
+    made = {"dense": dense_vector, "sparse": _sparse_dict(sparse_vector)}
+    _query_cache.put(key, copy.deepcopy(made))
 
-    return {"dense": dense_vector, "sparse": _sparse_dict(sparse_vector)}
+    return made
 
 
 def count_tokens(text: str) -> int:

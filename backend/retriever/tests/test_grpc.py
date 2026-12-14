@@ -9,6 +9,8 @@ import groq
 import httpx
 import pytest
 
+from common import resilience
+
 import chat_pb2
 import chat_pb2_grpc
 import main
@@ -137,6 +139,33 @@ def test_model_problems_become_the_right_status(
             return error.value.code()
 
     assert run(scenario) == status
+
+
+@pytest.mark.parametrize("error, status, text", [
+    (resilience.CircuitOpen("groq", "not answering", 30.0), grpc.StatusCode.UNAVAILABLE, "not answering right now"),
+    (resilience.ProviderBusy("groq", "busy", 20.0), grpc.StatusCode.RESOURCE_EXHAUSTED, "busy"),
+])
+def test_a_refused_or_busy_model_call_becomes_a_clear_status_and_no_internal_error(
+    session_factory, model, indexed, retrieved, monkeypatch, error, status, text
+):
+    import turn
+
+    async def refused_stream(query, context, history=None):
+        raise error
+        yield  # makes this an async generator
+
+    monkeypatch.setattr(turn.answer, "stream_response", refused_stream)
+
+    async def scenario():
+        async with running_server() as (chat, _):
+            with pytest.raises(grpc.aio.AioRpcError) as raised:
+                async for _ in chat.Chat(request()):
+                    pass
+            return raised.value.code(), raised.value.details()
+
+    code, details = run(scenario)
+
+    assert code == status and text in details and "Internal" not in details
 
 
 def test_unexpected_errors_are_internal_and_hide_details(session_factory, model, indexed, retrieved):
