@@ -186,7 +186,9 @@ def test_a_number_inside_the_words_before_the_verb_is_not_the_budget():
 def test_a_budget_for_a_list_that_does_not_exist_asks_which_and_saves_nothing():
     made = groceries()
 
-    assert said("my budget for holidays is 5000") == {"text": budget_chat.WHICH_LIST, "list_ids": []}
+    named = budget_chat.NO_NAMED.format(name="holidays", title="Holidays")
+
+    assert said("my budget for holidays is 5000") == {"text": named, "list_ids": []}
     assert budget_of(made["id"]) == ""
 
 
@@ -310,7 +312,8 @@ def test_another_users_list_is_never_touched():
 
     found = said("my groceries budget is 5000")  # USER has no Groceries list
 
-    assert found["text"] == budget_chat.WHICH_LIST and budget_of(theirs["id"], user=OTHER) == ""
+    assert found["text"] == budget_chat.NO_NAMED.format(name="groceries", title="Groceries")
+    assert budget_of(theirs["id"], user=OTHER) == ""
 
 
 def test_concerns_is_true_for_a_budget_and_for_the_answer_to_our_questions():
@@ -449,3 +452,125 @@ def test_in_a_chat_a_budget_for_a_list_is_not_taken_for_an_expense(tracker):  # 
 
     assert reply == "Expenses budget set to 15,000."
     assert tracker_repo.list_records(USER, None, None, None, 100)["items"] == []
+
+
+# ---------- Questions, odd numbers, several budgets in one message, and documents chosen ----------
+
+@pytest.mark.parametrize("message", ["my groceries budget is abc", "set the groceries budget to abc", "my groceries budget is xyz."])
+def test_a_budget_that_is_not_a_number_is_refused_and_nothing_is_saved(message):
+    made = groceries()
+
+    assert said(message) == {"text": budget_chat.BAD_AMOUNT, "list_ids": []}
+    assert budget_of(made["id"]) == ""
+
+
+@pytest.mark.parametrize("message", ["my groceries budget is high", "my groceries budget is too high this month"])
+def test_speaking_about_a_budget_is_not_an_order(message):
+    made = groceries()
+
+    assert said(message) is None and budget_of(made["id"]) == ""
+
+
+@pytest.mark.parametrize("message", [
+    "How should I remove my groceries budget?", "how do I remove the groceries budget", "How can I delete my groceries budget?",
+])
+def test_how_to_remove_is_explained_and_nothing_is_removed(message):
+    made = groceries()
+    tracker_lists.write_budget(USER, made["id"], "5000", "")
+
+    found = said(message)
+
+    assert found == {"text": "To remove it, say: remove the groceries budget.", "list_ids": []}
+    assert budget_of(made["id"]) == "5000"
+
+
+def test_how_to_set_one_is_explained():
+    made = groceries()
+
+    found = said("How do I set my groceries budget?")
+
+    assert "my groceries budget is 5000" in found["text"] and "remove the groceries budget" in found["text"]
+    assert budget_of(made["id"]) == ""
+
+
+def test_a_should_question_asks_first_and_a_yes_sets_it():
+    made = groceries()
+    tracker_lists.write_budget(USER, made["id"], "5000", "")
+    question = budget_chat.CONFIRM.format(name="Groceries", money="8,000")
+
+    first = said("Should my groceries budget be 8000?")
+
+    assert first == {"text": question, "list_ids": []} and budget_of(made["id"]) == "5000"
+    assert budget_chat.concerns("yes", asked("Should my groceries budget be 8000?", question))
+
+    done = said("yes", asked("Should my groceries budget be 8000?", question))
+
+    assert done == {"text": "Groceries budget changed to 8,000.", "list_ids": [made["id"]]} and budget_of(made["id"]) == "8000"
+
+
+def test_a_no_to_the_should_question_changes_nothing():
+    made = groceries()
+    tracker_lists.write_budget(USER, made["id"], "5000", "")
+    question = budget_chat.CONFIRM.format(name="Groceries", money="8,000")
+
+    assert said("no", asked("Should my groceries budget be 8000?", question))["text"] == budget_chat.CANCELLED
+    assert budget_of(made["id"]) == "5000"
+
+
+def test_can_you_set_it_is_still_an_order():
+    made = groceries()
+
+    said("Can you set my groceries budget to 8000?")
+
+    assert budget_of(made["id"]) == "8000"
+
+
+def test_two_budgets_in_one_message_are_both_set():
+    food, court = groceries("Food"), groceries("Food court")
+
+    found = said("My food court budget is 800. My food budget is 300.")
+
+    assert budget_of(court["id"]) == "800" and budget_of(food["id"]) == "300"
+    assert sorted(found["list_ids"]) == sorted([food["id"], court["id"]])
+
+
+def test_a_budget_for_a_list_that_is_not_made_yet_says_so():
+    groceries("Food court")
+
+    found = said("My food budget is 300.")
+
+    assert found == {"text": budget_chat.NO_NAMED.format(name="food", title="Food"), "list_ids": []}
+
+
+def test_a_word_like_monthly_is_not_taken_for_a_list_name():
+    groceries()
+
+    assert said("my monthly budget is 5000") == {"text": budget_chat.WHICH_LIST, "list_ids": []}
+
+
+@pytest.mark.parametrize("message, talks", [
+    ("My budget is too high this month, I spent 300 on lunch", True),
+    ("I went over budget again", True),
+    ("I spent 3000 on a budget hotel", False),
+    ("spent 300 on lunch", False),
+])
+def test_only_talks_is_true_for_talk_about_a_budget(message, talks):
+    assert budget_chat.only_talks(message) is talks
+
+
+def test_with_documents_chosen_only_an_order_about_a_budget_is_read():
+    groceries()
+
+    assert budget_chat.is_command(USER, "my groceries budget is 7000", [])
+    assert budget_chat.is_command(USER, "My budget for this is 5000", [])
+    assert not budget_chat.is_command(USER, "what is the budget in this document?", [])
+    assert not budget_chat.is_command(USER, "my budget for this is 5000, is that enough?", [])
+    assert not budget_chat.is_command(USER, "summarize the budget section", [])
+
+
+def test_with_documents_chosen_an_order_still_sets_the_budget_and_answers():
+    made = groceries()
+
+    found = said("my groceries budget is 7000")
+
+    assert found == {"text": "Groceries budget set to 7,000.", "list_ids": [made["id"]]} and budget_of(made["id"]) == "7000"

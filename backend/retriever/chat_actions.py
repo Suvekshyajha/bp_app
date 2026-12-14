@@ -12,8 +12,10 @@ from decimal import Decimal, InvalidOperation
 import journal_repo
 import journal_update
 import memory_chat
+import tracker_budget
 import tracker_budget_chat
 import tracker_lists
+import tracker_parse
 import tracker_repo
 import tracker_tick
 
@@ -112,6 +114,26 @@ def _journal(user_id: str, rest: str, today: date):
     return f"Delete {count}? {shown}", run
 
 
+_PRICE_TAIL = re.compile(
+    r"\s+(?:priced|costing|worth|at|for|of|that (?:is|costs|cost)|which (?:is|costs|cost)|with price)\s+"
+    r"(?:rs\.?\s*|[$€£]\s*)?(?P<price>\d[\d,]*(?:\.\d+)?)(?:\s*[a-z]{1,8})?$"
+)
+
+
+def _split_price(text: str) -> tuple[str, Decimal | None]:
+    """("milk", 70) for "milk priced 70"; the text as it was, and None, with no price in it."""
+
+    found = _PRICE_TAIL.search(text)
+
+    if not found:
+        return text, None
+
+    try:
+        return text[: found.start()], Decimal(found["price"].replace(",", ""))
+    except InvalidOperation:
+        return text, None
+
+
 def _tracker(user_id: str, verb: str, rest: str):
     lists = tracker_lists.all_lists(user_id)
     chosen, left = _list_in(rest, lists)
@@ -121,6 +143,8 @@ def _tracker(user_id: str, verb: str, rest: str):
     if chosen and not says_list and re.search(r"\b(?:last|latest)\s+(?:expense|record|item|log|workout)\b", rest):
         chosen, left = None, rest
 
+    # "milk priced 70": which of several records of one name is meant
+    left, price = _split_price(left)
     words = [w for w in left.split() if w not in ("the", "my", "from", "in", "of", "a", "an", "tracker")]
     everything = bool(words) and all(re.fullmatch(rf"all|every|everything|{_RECORD_WORDS}", w) for w in words)
 
@@ -152,10 +176,13 @@ def _tracker(user_id: str, verb: str, rest: str):
 
     if thing in ("last", "latest", "last one") and says_record:
         found = found[:1]
-    elif thing and (chosen or says_record):
-        found = [r for r in found if _single(r["category"]) == _single(thing)]
+    elif thing and (chosen or says_record or price is not None):
+        found = [r for r in found if _single(r["category"].casefold()) == _single(thing)]
     else:
         return None  # not about the Tracker
+
+    if price is not None:
+        found = [r for r in found if r["amount"] == price]
 
     if not found:
         return "I found no matching record, so nothing was deleted."
@@ -193,18 +220,77 @@ def tick(user_id: str, verb: str, rest: str) -> tuple[str, list[str]] | None:
     if not checklists:
         return "Only items on a checklist can be ticked off.", []
 
-    found = [r for r in _records(user_id) if r["list_id"] in checklists]
-    wanted = {_single(w.strip()) for w in re.split(r",|\band\b", left) if w.strip()}
+    pool = [r for r in _records(user_id) if r["list_id"] in checklists]
+    named = [(name, every) for name, every in _asked_names(left) if name not in _WHOLE]
 
-    if wanted - {"all", "everything", "all item", "it"}:
-        found = [r for r in found if _single(r["category"]) in wanted]
-    elif not chosen:
-        return "Which list? For example: tick off all in groceries.", []
+    if not named:
+        if not chosen:
+            return "Which list? For example: tick off all in groceries.", []
 
-    if not found:
-        return "I found no such item on a checklist.", []
+        return tracker_tick.apply(user_id, pool, done) if pool else ("I found no such item on a checklist.", [])
 
-    return tracker_tick.apply(user_id, found, done)
+    taken: dict[str, dict] = {}
+    notes: list[str] = []
+    already: list[str] = []
+
+    for name, every in named:
+        same = [r for r in pool if tracker_tick.key(r["category"]) == name]
+        ready = [r for r in same if r["done"] != done]
+
+        if not same:
+            continue
+
+        if not ready:
+            already.append(same[0]["category"])
+            continue
+
+        if every or len(ready) == 1:
+            take = ready
+        else:
+            # The newest first: the oldest is ticked, the newest is unticked
+            take = [ready[-1]] if done else [ready[0]]
+            notes.append(
+                f'There are {len(ready)} "{ready[0]["category"]}" items, so I {"ticked" if done else "unticked"} '
+                f'the {"oldest" if done else "newest"}. Say "{verb} all {ready[0]["category"]}" for all of them.'
+            )
+
+        taken.update({r["id"]: r for r in take})
+
+    if already:
+        notes.append(f"{_show(already)} {'is' if len(already) == 1 else 'are'} already {'ticked' if done else 'not ticked'}.")
+
+    if not taken:
+        return " ".join(notes) if notes else "I found no such item on a checklist.", []
+
+    text, list_ids = tracker_tick.apply(user_id, list(taken.values()), done)
+
+    return " ".join([text, *notes]), list_ids
+
+
+_WHOLE = {"all", "everything", "all item", "it"}
+_POLITE_END = re.compile(r"(?:\s+(?:for me|for us|please|pls|now|thanks|thank you|off|too|as well|already|right now|ok|okay))+$")
+_EVERY = re.compile(r"^(?:all|both|every|each)\s+(?:of\s+)?(?:the\s+|my\s+)?")
+
+
+def _asked_names(left: str) -> list[tuple[str, bool]]:
+    """The items a tick names, each as (its name in one form, whether "all" came before it)."""
+
+    names = []
+
+    for part in re.split(r",|\band\b|&", _POLITE_END.sub("", left.strip())):
+        part = part.strip()
+
+        if not part:
+            continue
+
+        if _single(part) in _WHOLE:
+            names.append((_single(part), True))
+            continue
+
+        every = bool(_EVERY.match(part))
+        names.append((tracker_tick.key(_ARTICLE.sub("", _EVERY.sub("", part))), every))
+
+    return names
 
 
 def _tick(user_id: str, verb: str, rest: str) -> str | None:
@@ -292,7 +378,7 @@ def concerns_ticking(message: str, history: list[dict]) -> bool:
     last = history[-1] if history and history[-1]["role"] == "assistant" else None
 
     return bool(
-        _TICK.match(text) or _BOUGHT.match(text) or (last and tracker_tick.PRICE_ASKED.search(last["content"]))
+        _TICK.match(text) or _BOUGHT.match(text) or _SET_PRICE.match(text) or (last and tracker_tick.PRICE_ASKED.search(last["content"]))
     )
 
 
@@ -342,7 +428,7 @@ def bought(user_id: str, message: str) -> tuple[str, list[str]] | None:
     if price is not None:
         amount = _decimal(price)
 
-        if amount is None or amount <= 0:
+        if amount is None or amount < 0:
             return tracker_tick.BAD_PRICE, []
 
     return tracker_tick.apply(user_id, list(chosen.values()), True, amount, unit if unit in tracker_budget_chat.UNITS else None)
@@ -362,7 +448,7 @@ def answered_price(user_id: str, message: str, history: list[dict]) -> tuple[str
     if amount is None:
         return None
 
-    if amount <= 0:
+    if amount < 0:
         return tracker_tick.BAD_PRICE, []
 
     name, checklists = _single(asked["name"].strip().casefold()), _checklist_ids(user_id)
@@ -377,11 +463,73 @@ def answered_price(user_id: str, message: str, history: list[dict]) -> tuple[str
     return tracker_tick.apply(user_id, [waiting[-1]], True, amount, unit)
 
 
+_SET_PRICE = re.compile(
+    _PREFIX + r"(?P<verb>(?:set|change|update|make|put|fix)\s+)?(?:the\s+|my\s+)?(?:price|cost)\s+(?:of|for)\s+"
+    r"(?P<what>.+?)\s+(?:to|too|at|as|is|was|=|:)\s*(?P<value>.+)$"
+)
+_WHICH_ONE = re.compile(
+    r"^(?P<name>.+?)\s+(?:priced|costing|worth|at|of|for|that (?:is|costs|cost)|which (?:is|costs|cost))\s+"
+    r"(?:rs\.?\s*|[$€£]\s*)?(?P<old>\d[\d,]*(?:\.\d+)?)(?:\s*[a-z]{1,8})?$"
+)
+
+
+def set_price(user_id: str, message: str) -> tuple[str, list[str]] | None:
+    """"set the price of milk to 60": the price of one checklist item. None
+    when the user has no checklist, so it stays ordinary chat. A price may be 0;
+    a negative or a word is refused, and so is an item that does not exist."""
+
+    found = _SET_PRICE.match(_clean(message))
+
+    if not found:
+        return None
+
+    checklists = _checklist_ids(user_id)
+
+    if not checklists:
+        return None
+
+    which = _WHICH_ONE.match(found["what"].strip())
+    what = which["name"] if which else found["what"].strip()
+    name = tracker_tick.key(_ARTICLE.sub("", what))
+    same = [r for r in _records(user_id) if r["list_id"] in checklists and tracker_tick.key(r["category"]) == name]
+
+    if which:
+        old = _decimal(which["old"])
+        same = [r for r in same if r["amount"] == old]
+
+    if not same:
+        # "the price of bitcoin is 5000" is talk; only "set the price of ..." is a command
+        return (f'I found no item called "{what}" on a checklist.', []) if found["verb"] else None
+
+    amount, unit = tracker_budget_chat.read_number_answer(found["value"])
+
+    if amount is None:
+        return tracker_tick.NOT_A_PRICE, []
+
+    if amount < 0 or tracker_parse.check_amount(format(amount, "f"), allow_zero=True) is None:
+        return tracker_tick.BAD_PRICE, []
+
+    if len(same) > 1:
+        shown = ", ".join(f"{r['amount']:f}".rstrip("0").rstrip(".") or "0" for r in same[:5])
+
+        return f'There are {len(same)} "{same[0]["category"]}" items (priced {shown}). Say which one, for example: set the price of {same[0]["category"]} priced {shown.split(", ")[0]} to {found["value"].strip()}.', []
+
+    record = same[0]
+    tracker_repo.update_record(user_id, record["id"], amount=amount, **({"unit": unit} if unit else {}))
+    set_to = tracker_budget.money(amount, unit or record["unit"])
+    where, list_ids = tracker_tick.status_text(user_id, [record["list_id"]])
+
+    return " ".join([f"The price of {record['category']} is now {set_to}.", where]).strip(), list_ids
+
+
 def tick_reply(user_id: str, message: str, history: list[dict]) -> dict | None:
     """{"text", "list_ids"} when this message ticks or buys an item or answers
     the question about a price, else None. `history` is the messages before it."""
 
     found = answered_price(user_id, message, history)
+
+    if found is None:
+        found = set_price(user_id, message)
 
     if found is None:
         request = tick_request(message)

@@ -42,6 +42,7 @@ import tracker_newlist
 import tracker_parse
 import tracker_rename
 import tracker_repo
+import tracker_tick
 import understand
 from turn import answer as answering
 from turn import approval, care, shared
@@ -271,14 +272,25 @@ async def _budget_first(state: TurnState) -> dict | None:
 
     message = state["query"]
 
-    if state.get("document_ids") or care.looks_at_risk(message):
+    if care.looks_at_risk(message):
         return None
 
+    documents = bool(state.get("document_ids"))
     history = await asyncio.to_thread(repository.recent_messages, state["conversation_id"], 2)
     said = None
 
-    if tracker_budget_chat.concerns(message, history):
+    # The answer to "How much was the milk?" is a price, whatever else it looks like
+    if not documents and history and history[-1]["role"] == "assistant" and tracker_tick.PRICE_ASKED.search(history[-1]["content"]):
+        said = await asyncio.to_thread(chat_actions.tick_reply, state["user_id"], message, history)
+
+    # With documents chosen, only an order about a budget is read here; the rest is a question about the documents
+    if said is None and tracker_budget_chat.concerns(message, history) and (
+        not documents or await asyncio.to_thread(tracker_budget_chat.is_command, state["user_id"], message, history)
+    ):
         said = await asyncio.to_thread(tracker_budget_chat.reply, state["user_id"], message, history)
+
+    if documents:
+        return {"tracker": {"kind": "say", "text": said["text"], "card_list_ids": said["list_ids"]}} if said else None
 
     # "tick milk", "I bought milk" and the answer to "How much was the milk?"
     if said is None and chat_actions.concerns_ticking(message, history):
@@ -298,7 +310,8 @@ async def _budget_first(state: TurnState) -> dict | None:
         said = {"text": text, "list_ids": []} if text else None
 
     if said is None:
-        return None
+        # "my budget is too high, I spent 300 on lunch" is talk, not an expense
+        return {"tracker": None} if tracker_budget_chat.only_talks(message) else None
 
     return {"tracker": {"kind": "say", "text": said["text"], "card_list_ids": said["list_ids"]}}
 
@@ -675,11 +688,43 @@ async def _add_to_list(state: TurnState, what: str, wanted: str, said_list: bool
 
     today = journal_dates.local_today(state.get("time_zone") or "").isoformat()
 
-    return {"tracker": {"kind": "log", "missing": [], "records": [
+    # An item still waiting on the list, or said twice, is not added again
+    waiting = {
+        tracker_tick.key(r["category"])
+        for r in await asyncio.to_thread(
+            lambda: tracker_repo.list_records(state["user_id"], None, None, None, tracker_repo.MAX_RECORDS_PER_USER, list_id=target["id"])["items"]
+        )
+        if not r["done"]
+    }
+    fresh: list[str] = []
+    skipped: list[str] = []
+
+    for entry in items:
+        same = tracker_tick.key(entry)
+
+        if same in waiting:
+            if entry not in skipped:
+                skipped.append(entry)
+            continue
+
+        waiting.add(same)
+        fresh.append(entry)
+
+    if not fresh:
+        many = len(skipped) > 1
+
+        return {"tracker": {"kind": "say", "text": f"{', '.join(skipped)} {'are' if many else 'is'} already on {target['name']}, not ticked yet, so I did not add {'them' if many else 'it'} again."}}
+
+    found = {"kind": "log", "missing": [], "records": [
         {"amount": "0", "unit": "", "category": tracker_parse.clean_category(entry), "date": today,
          "date_assumed": True, "list_id": target["id"], "list_name": target["name"]}
-        for entry in items[: tracker_parse.MAX_RECORDS_PER_MESSAGE]
-    ]}}
+        for entry in fresh[: tracker_parse.MAX_RECORDS_PER_MESSAGE]
+    ]}
+
+    if skipped:
+        found["note"] = f"Not added again, already on the list: {', '.join(skipped)}."
+
+    return {"tracker": found}
 
 
 async def _with_exercises(state: TurnState, found: dict | None, exercises: list[str]) -> dict:

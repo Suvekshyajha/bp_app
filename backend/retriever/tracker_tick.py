@@ -14,9 +14,36 @@ import tracker_repo
 
 PRICE_QUESTION = "How much was the {name}?"
 PRICE_ASKED = re.compile(r"How much was the (?P<name>[^?]{1,60})\?$")
-BAD_PRICE = "A price has to be a number above 0, for example: I bought milk for 60."
+BAD_PRICE = "A price has to be a number, 0 or more, for example: I bought milk for 60."
+NOT_A_PRICE = "That is not a price. Say a number, for example: set the price of milk to 60."
 MAX_SHOWN = 5
 MAX_CARDS = 3
+
+
+def key(name: str) -> str:
+    """An item's name in one form: "Apples" and "apple", "Berries" and "berry" are one name."""
+
+    name = " ".join(str(name).casefold().split())
+
+    return re.sub(r"(?:ies|y)$", "i", name) if name.endswith(("ies", "y")) else name.removesuffix("s")
+
+
+def status_text(user_id: str, list_ids: list[str]) -> tuple[str, list[str]]:
+    """Where the budgets of these lists stand: (the sentences, the ids of the lists to show a card for)."""
+
+    lists = {entry["id"]: entry for entry in tracker_lists.existing(user_id)}
+    parts: list[str] = []
+    shown: list[str] = []
+
+    for list_id in dict.fromkeys(list_ids):
+        if len(shown) < MAX_CARDS and (lists.get(list_id) or {}).get("budget"):
+            card = tracker_budget.status(user_id, list_id)
+
+            if card is not None:
+                shown.append(card["list_id"])
+                parts.append(tracker_budget.sentence(card))
+
+    return " ".join(parts), shown
 
 
 def _show(names: list[str]) -> str:

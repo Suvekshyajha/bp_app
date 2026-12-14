@@ -26,6 +26,40 @@ CANCELLED = "Okay, I did not change the budget."
 NO_LIST = 'I found no list with that name. Your lists: {names}. Say one of them, or "cancel".'
 NO_BUDGET = "{name} has no budget yet. To set one, say for example: my {lower} budget is 5000."
 
+CONFIRM = 'Do you want the {name} budget to be {money}? Reply "yes" to set it, or "no" to leave it.'
+NO_NAMED = 'I found no list called "{name}". Make it first, for example: make a list called {title}, then set its budget.'
+
+_CONFIRM_ASKED = re.compile(r'^Do you want the (?P<name>.+) budget to be (?P<money>.+?)\? Reply "yes"')
+_YES_WORDS = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "yes please", "do it", "go ahead", "please do", "confirm"}
+# "How do I remove the budget?" asks how; it never removes one
+_HOWTO = re.compile(r"^(?:how|where)\s+(?:do|does|can|could|should|would|to|did)\b", re.IGNORECASE)
+# "Should my groceries budget be 8000?" asks what to do: it is not an order
+_OPINION = re.compile(r"^(?:should|shall|would|will|do you think|is it|what if|how about)\b", re.IGNORECASE)
+_MAY_ASK = re.compile(r"^(?:can|could|may)\b", re.IGNORECASE)
+# "my groceries budget is abc": a lone word where the number should be
+_JUNK = re.compile(r"\bbudgets?\s*(?:is|to|at|be|=|:)\s*(?P<junk>[^\s\d.,?!]+)\s*[.!]?$", re.IGNORECASE)
+_OPINION_WORDS = {
+    "high", "low", "fine", "ok", "okay", "good", "bad", "small", "big", "tight", "huge", "enough", "over", "gone", "empty",
+    "full", "unlimited", "none", "nothing", "tiny", "large", "exhausted", "blown", "broken", "useless", "pointless", "hard",
+    "difficult", "easy", "stressful", "important", "fixed", "same", "different", "nonsense", "short", "long", "crazy",
+}
+_SUBJECT = re.compile(r"\b(?:my|the|our)\s+(?P<name>[\w'-]+(?:\s+[\w'-]+){0,3}?)\s+budgets?\b", re.IGNORECASE)
+_FOR_NAME = re.compile(
+    r"\bbudgets?\s+(?:for|of|on)\s+(?:(?:the|my)\s+)?(?P<name>[\w'-]+(?:\s+[\w'-]+){0,3}?)\s*(?:\b(?:is|to|at|be)\b|[=:])",
+    re.IGNORECASE,
+)
+_GENERIC = {
+    "monthly", "weekly", "yearly", "annual", "daily", "total", "overall", "own", "new", "whole", "current", "spending",
+    "general", "this", "that", "it", "here", "these", "those", "a", "an", "my", "our", "month", "week", "year", "main",
+}
+# Talk about a budget, not an order: "my budget is too high", "I went over budget"
+_TALK = re.compile(
+    r"\bbudgets?\s+(?:is|was|are|were|has|had|keeps|ran|runs|isn't|isnt|seems|feels|looks|got)\b"
+    r"|\b(?:over|under|within|on|off|blew|blown|busted|exceeded|exceeding|broke)\s+(?:my\s+|the\s+|our\s+)?budgets?\b"
+    r"|\bmy\s+(?:[\w'-]+\s+){0,3}budgets?\b",
+    re.IGNORECASE,
+)
+
 _HOW_MUCH_ASKED = re.compile(r"^How much is the budget for (?P<name>.+)\?$")
 _CANCEL = {"cancel", "never mind", "nevermind", "forget it", "stop", "no", "nope"}
 _UNITS = {
@@ -91,7 +125,9 @@ def concerns(message: str, history: list[dict]) -> bool:
 
     last = history[-1] if history and history[-1]["role"] == "assistant" else None
 
-    return bool(last and (last["content"] == WHICH_LIST or _HOW_MUCH_ASKED.match(last["content"])))
+    return bool(
+        last and (last["content"] == WHICH_LIST or _HOW_MUCH_ASKED.match(last["content"]) or _CONFIRM_ASKED.match(last["content"]))
+    )
 
 
 def _plain_numbers(text: str) -> str:
@@ -238,23 +274,114 @@ def _acted(user_id: str, found: dict, read: dict) -> dict:
     return _say(HOW_MUCH.format(name=found["name"]))
 
 
+def _howto(found: dict | None, read: dict) -> dict:
+    name = (found["name"] if found else "groceries").casefold()
+    remove = f"To remove it, say: remove the {name} budget."
+
+    return _say(remove if read["remove"] else f"To set or change it, say for example: my {name} budget is 5000. {remove}")
+
+
+def _named(text: str) -> str | None:
+    """The list name a message gives ("my food budget is 300"), None when it says only
+    "my budget" or a word like "monthly" or "this" that is not the name of a list."""
+
+    found = _FOR_NAME.search(text) or _SUBJECT.search(text)
+
+    if not found:
+        return None
+
+    name = found["name"].strip()
+
+    return None if any(word.casefold() in _GENERIC for word in name.split()) else name
+
+
+def _which(text: str) -> dict:
+    name = _named(text)
+
+    return _say(NO_NAMED.format(name=name, title=name[:1].upper() + name[1:]) if name else WHICH_LIST)
+
+
+def only_talks(message: str) -> bool:
+    """A message that speaks about a budget without ordering anything ("my budget
+    is too high, I spent 300 on lunch"): it stays ordinary chat, not an expense."""
+
+    return bool(_WORD.search(message or "") and _TALK.search(message or ""))
+
+
+def is_command(user_id: str, message: str, history: list[dict]) -> bool:
+    """Whether this message, said with documents chosen, orders a budget change (or
+    answers one of our budget questions), so it is not a question about the documents."""
+
+    last = history[-1] if history and history[-1]["role"] == "assistant" else None
+
+    if last and (last["content"] == WHICH_LIST or _HOW_MUCH_ASKED.match(last["content"]) or _CONFIRM_ASKED.match(last["content"])):
+        return True
+
+    text = _clean(message)
+
+    if not _WORD.search(text):
+        return False
+
+    found, typed = _find(user_id, text)
+    read = _read(text, typed)
+
+    return not read["asks"] and (found is not None or "?" not in text) and (
+        read["amount"] is not None or read["remove"] or read["verb"]
+    )
+
+
 def _fresh(user_id: str, message: str) -> dict | None:
     text = _clean(message)
 
     if not _WORD.search(text):
         return None
 
+    # "My food court budget is 800. My food budget is 300.": each sentence is its own budget
+    parts = [part for part in re.split(r"(?<!\brs\.)(?<=[.!;])\s+", text, flags=re.IGNORECASE) if _WORD.search(part)]
+
+    if len(parts) > 1:
+        answers = [answer for answer in (_fresh_one(user_id, part) for part in parts) if answer]
+        ids = list(dict.fromkeys(i for answer in answers for i in answer["list_ids"]))
+
+        return _say(" ".join(answer["text"] for answer in answers), ids[:MAX_CARDS]) if answers else None
+
+    return _fresh_one(user_id, text)
+
+
+def _fresh_one(user_id: str, text: str) -> dict | None:
     found, typed = _find(user_id, text)
     read = _read(text, typed)
+
+    # "How do I remove my groceries budget?" is told how, and nothing is removed
+    if read["asks"] and _HOWTO.match(text):
+        return _howto(found, read)
+
+    # "Should my groceries budget be 8000?" asks first; it changes nothing yet
+    if found and read["amount"] is not None and not read["remove"] and (
+        _OPINION.match(text) or (_MAY_ASK.match(text) and not read["verb"])
+    ):
+        if found["kind"] != "spending":
+            return _say(ONLY_SPENDING)
+
+        if read["amount"] <= 0:
+            return _say(BAD_AMOUNT)
+
+        return _say(CONFIRM.format(name=found["name"], money=tracker_budget.money(read["amount"], read["unit"] or found["budget_unit"] or "")))
 
     # A question about a budget shows it; it never sets or removes one
     if read["asks"]:
         return _show(user_id, found) if found else None
 
+    # "my groceries budget is abc": not a number, so nothing is set
+    junk = _JUNK.search(_plain_numbers(text))
+
+    if junk and read["amount"] is None and not read["remove"]:
+        return None if junk["junk"].casefold() in _OPINION_WORDS else _say(BAD_AMOUNT)
+
     if found is None:
         # "my budget is 5000" or "set a budget": say which list it is for
         if read["remove"] or read["amount"] is not None or read["verb"]:
-            return _say(WHICH_LIST)
+            return _which(text)
 
         return None
 
@@ -348,6 +475,19 @@ def reply(user_id: str, message: str, history: list[dict]) -> dict | None:
     `history` is the last messages before this one, oldest first."""
 
     last = history[-1] if history and history[-1]["role"] == "assistant" else None
+    confirm = _CONFIRM_ASKED.match(last["content"]) if last else None
+
+    if confirm:
+        answer = _clean(message).casefold().strip(" .!")
+
+        if answer in _CANCEL:
+            return _say(CANCELLED)
+
+        found = tracker_lists.find_in_text(user_id, confirm["name"])
+        amount, unit = _read_amount(_ANSWER.match(_plain_numbers(confirm["money"])))
+
+        if answer in _YES_WORDS and found and amount is not None:
+            return _set(user_id, found, amount, unit)
 
     if last and last["content"] == WHICH_LIST and len(history) > 1:
         answered = _after_which_list(user_id, message, history[-2]["content"])

@@ -144,3 +144,26 @@ def test_amounts_are_shown_whole(amount, shown):
     row = {"category": "x", "amount": Decimal(amount), "unit": "rs", "date": TODAY}
 
     assert f"x {shown} rs (" in chat_actions._label(row)
+
+
+def test_one_of_two_records_of_a_name_is_found_by_its_price(tracker):  # noqa: F811
+    made = tracker_lists.create_list(USER, "Groceries", "spending", True)
+    record("milk", "60", list_id=made["id"])
+    record("milk", "70", list_id=made["id"])
+
+    question = chat_actions.reply(USER, "Delete milk priced 70", [], TODAY)
+
+    assert question.endswith(chat_actions.CONFIRM) and "Delete 1 record?" in question and "milk 70" in question
+
+    history = [{"role": "user", "content": "Delete milk priced 70"}, {"role": "assistant", "content": question}]
+    assert chat_actions.reply(USER, "yes", history, TODAY) == "Deleted 1 record."
+
+    left = sorted(r["amount"] for r in tracker_repo.list_records(USER, None, None, None, 50)["items"])
+    assert left == [Decimal("60")]
+
+
+def test_a_capital_in_the_category_does_not_hide_the_record_from_a_delete(tracker):  # noqa: F811
+    made = tracker_lists.create_list(USER, "Groceries", "spending", True)
+    record("Milk", "60", list_id=made["id"])
+
+    assert "Delete 1 record?" in chat_actions.reply(USER, "remove milk from groceries", [], TODAY)
