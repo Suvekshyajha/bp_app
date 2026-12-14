@@ -119,7 +119,7 @@ chat turn:
 <img width="890" height="807" alt="image" src="https://github.com/user-attachments/assets/35da0b7a-a19e-4960-9435-87b9996daf02" />
 
 
-the same flow as a diagram (drawn by GitHub):
+chat flow:
 
 ```mermaid
 flowchart TD
