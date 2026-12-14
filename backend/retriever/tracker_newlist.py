@@ -20,7 +20,7 @@ _CHECK_ASKED = re.compile(r'^Should "(?P<name>[^"]+)" be a checklist\?')
 
 _REQUEST = re.compile(
     r"^(?:(?:please|can you|could you|i want to|i need to|i want you to|let'?s)\s+)*"
-    r"(?:create|make|add|start|set up)\s+(?:me\s+)?(?:(?:a|an)\s+)?(?:new\s+)?"
+    r"(?:create|make|add|start|set up)\s+(?:me\s+)?(?:(?:a|an|another|one\s+more)\s+)?(?:new\s+)?"
     r"(?P<words>(?:(?:tracker|workout|gym|exercise|spending|expense|shopping|check)\s+)*)"
     r"(?P<noun>checklist|list)(?:\s+(?:in|on)\s+(?:the\s+|my\s+)?tracker)?(?P<rest>.*)$",
     re.IGNORECASE,
@@ -39,6 +39,13 @@ _CHECKLIST = re.compile(
 )
 _YES = {"yes", "yeah", "yep", "sure", "ok", "okay", "yes please", "checklist", "a checklist", "yes checklist"}
 _NO = {"no", "nope", "no thanks", "not a checklist", "normal", "a normal list", "no checklist"}
+_YES_WORDS = {"yes", "yeah", "yep", "sure", "ok", "okay"}
+# "no name it lunch", "yes, call it Meals", "no it's called Trips"
+_ANSWER_WITH_NAME = re.compile(
+    r"^(?P<yn>yes|yeah|yep|sure|ok|okay|no|nope)\b[\s,.]*(?:and\s+|but\s+)?(?:please\s+)?"
+    r"(?:(?:name|call)\s+it|it'?s\s+(?:called|named)|its\s+(?:called|named)|named|called|the\s+name\s+is)\s+(?P<name>.+)$",
+    re.IGNORECASE,
+)
 _CANCEL = {"cancel", "never mind", "nevermind", "stop", "forget it"}
 # Talk and commands, told apart from items that merely start the same way
 # ("no sugar biscuits" and "can of beans" are items)
@@ -146,6 +153,25 @@ def _split_spec(text: str) -> tuple[str, bool | None, str | None] | None:
     return parts[0].strip(), checklist, kind
 
 
+# "Lunch for spending", "Gym as a workout list": what kind of list is named after the name
+_KIND_WORD = r"(?P<kind>spending|expenses?|money|workouts?|exercises?|gym)"
+_KIND_TAIL = re.compile(rf"\s+(?:for|as)\s+(?:a\s+|an\s+|my\s+|the\s+)?{_KIND_WORD}(?:\s+(?:check\s?)?list)?$", re.IGNORECASE)
+_FOR_NAME = re.compile(rf"^for\s+(?P<name>.+?)\s+(?:for|as)\s+(?:a\s+|an\s+|my\s+|the\s+)?{_KIND_WORD}(?:\s+(?:check\s?)?list)?$", re.IGNORECASE)
+
+
+def _split_kind(name: str) -> tuple[str, str | None]:
+    """("Lunch", "spending") for "Lunch for spending"; the name alone when no kind is said."""
+
+    found = _KIND_TAIL.search(name)
+
+    if not found or not name[: found.start()].strip():
+        return name, None
+
+    kind = "workout" if found["kind"].casefold().startswith(("workout", "exercise", "gym")) else "spending"
+
+    return name[: found.start()].strip(), kind
+
+
 def read_request(message: str) -> dict | None:
     """{"name", "checklist", "kind"} for a request to make a list, else None.
     A name or checklist not said is None. "a list of movies" is not a request."""
@@ -172,6 +198,8 @@ def read_request(message: str) -> dict | None:
         # "a new list shopping list": the second "... list" is its name
         bare = re.match(r"^(?!(?:of|for|in|on|with|about|to)\b)([\w' -]{1,40}?)\s+list$", rest, re.IGNORECASE)
 
+        spoken = _FOR_NAME.match(rest)
+
         if called:
             spec = _split_spec(called[1])
 
@@ -180,7 +208,13 @@ def read_request(message: str) -> dict | None:
                 checklist = spec[1] if spec[1] is not None else checklist
                 words += ["workout"] if spec[2] == "workout" else []
             else:
-                name = _name(called[1]) or None
+                short, said_kind = _split_kind(called[1])
+                name = _name(short) or None
+                words += ["workout"] if said_kind == "workout" else []
+        elif spoken:  # "another list for Lunch for spending"
+            short, said_kind = _split_kind(f"{spoken['name']} for {spoken['kind']}")
+            name = _name(short) or None
+            words += ["workout"] if said_kind == "workout" else []
         elif bare and re.search(r"\bnew\b", message, re.IGNORECASE):
             name = _name(bare[1])
             words += bare[1].casefold().split()
@@ -318,6 +352,14 @@ def reply(user_id: str, message: str, history: list[dict]) -> str | None:
         return CANCELLED
 
     if asked:
+        named = _ANSWER_WITH_NAME.match(answer)
+
+        if named:  # "no name it lunch": the answer and the name in one
+            name = _name(named["name"])
+
+            if name and not is_talk(name):
+                return _next(user_id, {"name": name, "checklist": named["yn"].casefold() in _YES_WORDS, "kind": "spending"})
+
         if word not in _YES | _NO:
             return None
 

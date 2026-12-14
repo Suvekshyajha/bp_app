@@ -1,8 +1,12 @@
 """"Create a new list" said in chat makes a Tracker list, by code."""
 
+from datetime import date
+from decimal import Decimal
+
 import pytest
 
 import tracker_lists
+import tracker_repo
 import tracker_newlist as newlist
 from test_fact_approval import CHAT, USER, ask, proposed, threads  # noqa: F401
 from test_tracker_turn import card_of, done_of, tracker  # noqa: F401
@@ -154,3 +158,71 @@ def test_changing_the_subject_is_ordinary_chat(tracker):  # noqa: F811
     say("add a new list")
 
     assert say("what is the capital of Nepal?") == "ok" and made() == []
+
+
+# ---------- "another list for Lunch for spending" and "no name it lunch" ----------
+
+@pytest.mark.parametrize("message, expected", [
+    ("create another list for Lunch for spending", ("Lunch", None, "spending")),
+    ("make one more list for Trips as a spending list", ("Trips", None, "spending")),
+    ("create a list called Lunch for spending", ("Lunch", None, "spending")),
+    ("create another list called Lunch for expenses", ("Lunch", None, "spending")),
+    ("create another list called Trips", ("Trips", None, "spending")),
+    ("create a list called Gym for workouts", ("Gym", False, "workout")),
+    ("create another list for Gym as a workout list", ("Gym", False, "workout")),
+    ("create another list", (None, None, "spending")),
+])
+def test_another_list_and_a_kind_said_after_the_name_are_read(message, expected):
+    found = newlist.read_request(message)
+
+    assert (found["name"], found["checklist"], found["kind"]) == expected
+
+
+@pytest.mark.parametrize("message", ["make a list for dinner ideas", "create another list of movies I want to see"])
+def test_a_list_for_a_purpose_is_still_ordinary_talk(message):
+    assert newlist.read_request(message) is None
+
+
+def test_the_kind_is_not_part_of_the_name(tracker):  # noqa: F811
+    assert 'Should "Lunch" be a checklist?' in say("create another list for Lunch for spending")
+
+    say("no")
+
+    assert made() == [("Lunch", "spending", False)]
+
+
+@pytest.mark.parametrize("answer, checklist", [
+    ("no name it lunch", False), ("No, call it Lunch", False), ("yes call it Lunch", True),
+    ("yes, it's called Lunch", True), ("nope named lunch", False),
+])
+def test_the_answer_can_give_the_name_too(tracker, answer, checklist):  # noqa: F811
+    say("create another list for Lunch for spending")
+
+    assert "Lunch" in say(answer) and made() == [("Lunch", "spending", checklist)]
+
+
+def test_the_answer_can_give_a_different_name(tracker):  # noqa: F811
+    say("create another list for Lunch for spending")
+
+    say("yes name it Meals")
+
+    assert made() == [("Meals", "spending", True)]
+
+
+def test_a_name_in_the_answer_is_not_taken_for_ticking_an_item(tracker):  # noqa: F811
+    groceries = tracker_lists.create_list(USER, "Groceries", "spending", True)
+    tracker_lists.write_budget(USER, groceries["id"], "5000", "")
+    assert tracker_repo.save_record(USER, "lunch-item", Decimal(0), "", "lunch", date(2026, 12, 10), "m", "c", list_id=groceries["id"])
+    say("create another list for Lunch for spending")
+
+    reply = say("no name it lunch")
+
+    assert "How much was" not in reply and ("Lunch", "spending", False) in made()
+
+
+def test_a_name_already_used_in_the_answer_is_refused(tracker):  # noqa: F811
+    tracker_lists.create_list(USER, "Lunch", "spending", False)
+    say("create another list for Meals for spending")
+
+    assert say("no name it lunch") == 'You already have a list called "Lunch".'
+    assert made() == [("Lunch", "spending", False)]
