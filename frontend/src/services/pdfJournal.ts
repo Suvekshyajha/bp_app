@@ -11,7 +11,7 @@ import { readableDate } from "./journalText";
 export type EmojiPicture = (emoji: string) => string | null;
 
 // Latin letters and the common punctuation of the standard PDF fonts
-const PDF_LETTERS = /^[\t\n\r -~ -ÿ–—‘’“”•…€]*$/;
+const PDF_LETTERS = /^[\t\n\r\u0020-\u007E\u00A0-\u00FF\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u2026\u20AC]*$/;
 // One emoji: a flag, a keycap, or a picture with its skin tone, variation and joined parts
 const SHADE = "[\\u{1F3FB}-\\u{1F3FF}]";
 const PICTURE = `\\p{Extended_Pictographic}(?:\\uFE0F|${SHADE})?`;
