@@ -151,9 +151,36 @@ def test_the_json_page_is_json(server):
     assert json.loads(body)["providers"]["groq"]["limit"] == 8
 
 
+def test_the_dashboard_is_a_page_without_numbers_that_asks_for_them(server):
+    some_traffic()
+
+    for path in ("/", "/dashboard"):
+        status, body, headers = get(server, path)
+
+        assert status == 200 and headers["Content-Type"] == "text/html; charset=utf-8"
+        assert "<title>InfoMate" in body and "metrics.json" in body
+        assert "default-src 'none'" in headers["Content-Security-Policy"] and headers["X-Content-Type-Options"] == "nosniff"
+        assert "infomate_provider_calls_total" not in body and 'provider="groq"' not in body
+
+
+def test_the_dashboard_needs_no_outside_files():
+    page = metrics.DASHBOARD.read_text(encoding="utf-8")
+
+    assert "http://" not in page.replace("http://www.w3.org/2000/svg", "")
+    assert "https://" not in page and "<link" not in page and "src=" not in page
+
+
+def test_the_json_names_the_service_and_the_bucket_bounds(server, monkeypatch):
+    monkeypatch.setattr(metrics, "_service", "retriever")
+
+    seen = json.loads(get(server, "/metrics.json")[1])
+
+    assert seen["service"] == "retriever" and seen["bucket_bounds"] == list(resilience.BUCKETS)
+    assert isinstance(seen["uptime_seconds"], int) and seen["uptime_seconds"] >= 0
+
+
 def test_a_query_string_is_ignored_and_other_pages_are_not_found(server):
     assert get(server, "/metrics?name=x")[0] == 200
-    assert get(server, "/")[0] == 404
     assert get(server, "/metrics/extra")[0] == 404
     assert get(server, "/admin")[0] == 404
 
@@ -174,6 +201,7 @@ def test_a_token_is_required_when_one_is_set():
         assert get(protected, "/metrics.json")[0] == 401
         assert get(protected, "/metrics", token="s3cret")[0] == 200
         assert get(protected, "/nothing", token="s3cret")[0] == 404
+        assert get(protected, "/")[0] == 200  # the page holds no numbers; it sends the token itself
     finally:
         protected.shutdown()
         protected.server_close()

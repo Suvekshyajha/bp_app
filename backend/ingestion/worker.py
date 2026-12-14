@@ -46,7 +46,7 @@ def main() -> None:
 
     from common import metrics
 
-    metrics.start(9102)  # the numbers of this process: /metrics and /metrics.json
+    metrics.start(9102, "ingestion worker")  # the dashboard at / and the numbers at /metrics
 
     import file_store
     import limits

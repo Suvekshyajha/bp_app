@@ -652,7 +652,7 @@ Limits of the free plans:
 
 ### Watching and protecting the outside calls
 
-Every call to Groq, Gemini, Cohere and the web search services is counted, timed, limited and cut off while the service keeps failing. The numbers are shown at a page on each service: the retriever at `http://127.0.0.1:9101/metrics` and the ingestion worker at `http://127.0.0.1:9102/metrics` (Prometheus text; add `.json` for a readable view: `/metrics.json`). They show, per service and operation, the calls by outcome, how long they took, the calls running now, the limit and whether the breaker is open. The model token totals are on the same page. Each call also writes one log line with the outcome and the milliseconds. Nothing a user wrote is ever in either.
+Every call to Groq, Gemini, Cohere and the web search services is counted, timed, limited and cut off while the service keeps failing. The numbers are shown on a dashboard on each service: the retriever at `http://127.0.0.1:9101/` and the ingestion worker at `http://127.0.0.1:9102/`. It updates every 2 seconds, has a light and a dark theme, a time window (1, 5 or 15 minutes) and a filter by provider, and a table behind every chart. Prometheus can read the same numbers at `/metrics` (text) and `/metrics.json`. They show, per service and operation, the calls by outcome, how long they took, the calls running now, the limit and whether the breaker is open. The model token totals and the cache hit rates are on the same page. The trend lines start when you open the page, so they fill in while it stays open. Each call also writes one log line with the outcome and the milliseconds. Nothing a user wrote is ever in either.
 
 | Variable | What it does |
 |---|---|

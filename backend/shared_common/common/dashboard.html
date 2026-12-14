@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InfoMate · Outside calls</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11, 11, 11, 0.10);
+  --track: #cce3fd; --fill: #257de0; --wash: rgba(11, 11, 11, 0.05);
+  --good: #0aac23; --good-text: #006c10; --warn: #fbb315; --serious: #f18a59; --crit: #dc3c3d; --neutral: #9c9c9c;
+  --on-warn: #0b0b0b;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255, 255, 255, 0.10);
+    --track: #0e3d7e; --fill: #338ced; --wash: rgba(255, 255, 255, 0.07);
+    --good-text: #53c556;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
+  --grid: #303030; --axis: #474747; --border: rgba(255, 255, 255, 0.10);
+  --track: #0e3d7e; --fill: #338ced; --wash: rgba(255, 255, 255, 0.07);
+  --good-text: #53c556;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--page); color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1240px; margin: 0 auto; padding: 24px 20px 48px; }
+h1 { font-size: 22px; margin: 0; font-weight: 650; }
+h2 { font-size: 15px; margin: 0 0 12px; font-weight: 650; }
+.sub { color: var(--ink2); }
+.top { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+.top .grow { flex: 1; }
+
+/* the one row of filters, above everything it scopes */
+.filters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.seg button { border: 0; background: transparent; color: var(--ink2); padding: 6px 12px; font: inherit; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button:hover { background: var(--wash); }
+.seg button[aria-pressed="true"] { color: var(--ink); font-weight: 650; background: var(--wash); }
+select, .btn, input {
+  font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 10px;
+}
+.btn { cursor: pointer; }
+.btn:hover { background: var(--wash); }
+:focus-visible { outline: 2px solid var(--fill); outline-offset: 2px; }
+
+.banner {
+  display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin-bottom: 16px;
+  background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--neutral); border-radius: 10px;
+}
+.banner .icon { font-size: 18px; width: 22px; text-align: center; }
+.banner b { font-weight: 650; }
+.banner.good { border-left-color: var(--good); } .banner.good .icon { color: var(--good-text); }
+.banner.warn { border-left-color: var(--warn); } .banner.warn .icon { color: var(--ink); }
+.banner.crit { border-left-color: var(--crit); } .banner.crit .icon { color: var(--crit); }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile, .card, .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.tile { padding: 14px 16px; }
+.tile-label { color: var(--ink2); }
+.tile-value { font-size: 28px; font-weight: 650; line-height: 1.2; margin-top: 2px; }
+.tile-sub { color: var(--ink2); font-size: 13px; margin-top: 2px; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.card { padding: 16px; }
+.card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.card-head .name { font-weight: 650; font-size: 16px; text-transform: capitalize; }
+.dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.badge { margin-left: auto; font-size: 13px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; }
+.badge.good { color: var(--good-text); } .badge.warn { background: var(--warn); color: var(--on-warn); border-color: transparent; }
+.badge.crit { background: var(--crit); color: #ffffff; border-color: transparent; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+.stat-label { color: var(--ink2); font-size: 12px; }
+.stat-value { font-size: 17px; font-weight: 650; }
+.meter-row { display: flex; justify-content: space-between; color: var(--ink2); font-size: 12px; margin-bottom: 4px; }
+.meter { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; margin-bottom: 14px; }
+.meter > div { height: 100%; border-radius: 4px; background: var(--fill); }
+.meter > div.warn { background: var(--warn); } .meter > div.crit { background: var(--crit); }
+.parts { display: flex; gap: 2px; height: 8px; margin: 4px 0 6px; }
+.parts > div { border-radius: 4px; min-width: 4px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink2); margin-bottom: 14px; }
+.legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; background: var(--k, var(--neutral)); }
+.legend b { color: var(--ink); font-weight: 650; }
+.cap { color: var(--ink2); font-size: 12px; margin-bottom: 2px; }
+
+.panel { padding: 16px; margin-bottom: 12px; }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 12px; color: var(--ink2); }
+.chart-legend span::before { content: ""; display: inline-block; width: 14px; height: 2px; margin-right: 6px; vertical-align: middle; background: var(--k); }
+svg { display: block; max-width: 100%; overflow: visible; }
+svg text { fill: var(--ink2); font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; }
+.hit:focus-visible { outline: 2px solid var(--fill); outline-offset: -2px; }
+
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+caption { text-align: left; font-weight: 650; font-size: 15px; padding-bottom: 8px; }
+th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+th { color: var(--ink2); font-weight: 500; font-size: 12px; }
+.scroll { overflow-x: auto; }
+.empty { color: var(--ink2); padding: 8px 0; }
+
+#tip {
+  position: fixed; z-index: 10; pointer-events: none; min-width: 140px; max-width: 280px; padding: 8px 10px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); font-size: 12px;
+}
+#tip[hidden] { display: none; }
+#tip .head { color: var(--ink2); margin-bottom: 4px; }
+#tip .row { display: flex; align-items: center; gap: 8px; }
+#tip .key { width: 12px; height: 2px; flex: none; background: var(--k); }
+#tip .val { font-weight: 650; color: var(--ink); }
+#tip .lab { color: var(--ink2); }
+.foot { color: var(--ink2); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
+.foot a { color: var(--ink2); }
+.fade { opacity: 0.55; transition: opacity 0.2s; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1 id="title">Outside calls</h1>
+    <span class="sub" id="meta"></span>
+    <span class="grow"></span>
+  </div>
+
+  <div class="filters" role="group" aria-label="Filters">
+    <div class="seg" id="windows" role="group" aria-label="Time window"></div>
+    <select id="who" aria-label="Provider"></select>
+    <button class="btn" id="pause" type="button">Pause</button>
+    <button class="btn" id="theme" type="button" aria-label="Colour theme">Theme: auto</button>
+  </div>
+
+  <div id="login" hidden>
+    <div class="panel">
+      <h2>This page needs the metrics token</h2>
+      <p class="sub">METRICS_TOKEN is set for this service. It is kept for this browser tab only.</p>
+      <form id="loginForm">
+        <input id="token" type="password" autocomplete="off" placeholder="Token" aria-label="Metrics token">
+        <button class="btn" type="submit">Open</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="view">
+    <div id="banner"></div>
+    <div class="tiles" id="tiles"></div>
+    <div class="cards" id="cards"></div>
+    <div class="charts" id="charts"></div>
+    <div id="tables"></div>
+  </div>
+
+  <div class="foot" id="foot"></div>
+</main>
+<div id="tip" role="status" hidden></div>
+
+<script>
+(() => {
+  "use strict";
+
+  const $ = (selector) => document.querySelector(selector);
+  const SVG = "http://www.w3.org/2000/svg";
+
+  function h(tag, attrs, ...kids) {
+    const element = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs || {})) {
+      if (value === null || value === undefined || value === false) continue;
+      if (key === "class") element.className = value;
+      else if (key === "text") element.textContent = value;
+      else if (key.startsWith("on")) element.addEventListener(key.slice(2), value);
+      else element.setAttribute(key, value === true ? "" : value);
+    }
+    for (const kid of kids.flat()) {
+      if (kid === null || kid === undefined || kid === false) continue;
+      element.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    }
+    return element;
+  }
+
+  function svg(tag, attrs, ...kids) {
+    const element = document.createElementNS(SVG, tag);
+    for (const [key, value] of Object.entries(attrs || {})) {
+      if (value === null || value === undefined) continue;
+      if (key === "text") element.textContent = value;
+      else if (key.startsWith("on")) element.addEventListener(key.slice(2), value);
+      else element.setAttribute(key, value);
+    }
+    for (const kid of kids.flat()) if (kid) element.append(kid);
+    return element;
+  }
+
+  // ---------- Formatting ----------
+  const whole = (n) => Math.round(n).toLocaleString("en-US");
+  const seconds = (x) => (x < 1 ? `${Math.round(x * 1000)} ms` : `${x < 10 ? x.toFixed(2) : x.toFixed(1)} s`);
+  const percent = (x) => `${(x * 100).toFixed(x > 0 && x < 0.1 ? 1 : 0)}%`;
+  const ago = (s) => (s < 1 ? "now" : s < 90 ? `${Math.round(s)} s ago` : `${Math.round(s / 60)} min ago`);
+
+  // ---------- What the numbers mean ----------
+  const ORDER = ["groq", "gemini", "cohere", "exa", "tavily", "wikipedia", "duckduckgo"];
+  const slots = [...ORDER]; // a provider keeps its colour: the entity, never its rank
+  function colour(name) {
+    let place = slots.indexOf(name);
+    if (place < 0) { slots.push(name); place = slots.length - 1; }
+    return place < 8 ? `var(--s${place + 1})` : "var(--neutral)";
+  }
+
+  const OUTCOMES = {
+    ok: ["worked", "var(--good)"],
+    rate_limit: ["rate limited", "var(--warn)"],
+    client: ["rejected", "var(--serious)"],
+    timeout: ["timed out", "var(--crit)"],
+    connection: ["no connection", "var(--crit)"],
+    server: ["server error", "var(--crit)"],
+    other: ["other error", "var(--neutral)"],
+    refused: ["refused: breaker open", "var(--neutral)"],
+    busy: ["refused: too busy", "var(--neutral)"],
+    cancelled: ["cancelled", "var(--axis)"],
+  };
+  const OUTCOME_ORDER = Object.keys(OUTCOMES);
+  const isFirstPiece = (op) => op.endsWith("_first_chunk");
+  const opLabel = (op) => (isFirstPiece(op) ? `${op.slice(0, -12)} · first piece` : op);
+  const isError = (kind) => kind !== "ok" && kind !== "cancelled";
+
+  function combine(provider) {
+    // The calls of a provider (not the "first piece" timings, which are the same calls again)
+    const out = { calls: 0, errors: 0, cancelled: 0, seconds: 0, worst: 0, outcomes: {}, buckets: null };
+    for (const [op, stats] of Object.entries(provider.ops)) {
+      if (isFirstPiece(op)) continue;
+      out.calls += stats.calls;
+      out.seconds += stats.total_seconds;
+      out.worst = Math.max(out.worst, stats.max_seconds);
+      out.buckets = out.buckets ? out.buckets.map((n, i) => n + stats.buckets[i]) : stats.buckets.slice();
+      for (const [kind, count] of Object.entries(stats.outcomes)) {
+        out.outcomes[kind] = (out.outcomes[kind] || 0) + count;
+        if (isError(kind)) out.errors += count;
+        if (kind === "cancelled") out.cancelled += count;
+      }
+    }
+    const answered = out.calls - out.cancelled;
+    out.errorRate = answered > 0 ? out.errors / answered : 0;
+    out.mean = out.calls ? out.seconds / out.calls : 0;
+    return out;
+  }
+
+  function p95(buckets, calls, bounds, worst) {
+    if (!calls) return 0;
+    let seen = 0;
+    for (let i = 0; i < buckets.length; i++) {
+      seen += buckets[i];
+      if (seen >= 0.95 * calls) return i < bounds.length ? bounds[i] : worst;
+    }
+    return worst;
+  }
+
+  // ---------- State ----------
+  let data = null;
+  let online = false;
+  let paused = false;
+  let timer = null;
+  let hoverLock = false;
+  let windowSeconds = 300;
+  let who = "all";
+  let token = sessionStorage.getItem("metricsToken") || "";
+  let history = [];
+  const WINDOWS = [[60, "1 min"], [300, "5 min"], [900, "15 min"]];
+
+  function remember(snapshot) {
+    const sample = { t: Date.now(), p: {} };
+    for (const [name, provider] of Object.entries(snapshot.providers)) {
+      const all = combine(provider);
+      sample.p[name] = { calls: all.calls, seconds: all.seconds, errors: all.errors };
+    }
+    history.push(sample);
+    const keep = Date.now() - 16 * 60 * 1000;
+    history = history.filter((entry) => entry.t >= keep);
+  }
+
+  // Calls and mean time per slice of the chosen window, from the changes between two polls
+  function slices() {
+    const bucket = windowSeconds <= 60 ? 2 : windowSeconds <= 300 ? 10 : 30;
+    const count = Math.round(windowSeconds / bucket);
+    const end = Date.now();
+    const start = end - windowSeconds * 1000;
+    const first = history.length ? history[0].t : end;
+    const names = Object.keys(data.providers).filter((name) => who === "all" || name === who);
+    const result = {};
+
+    for (const name of names) {
+      const calls = Array.from({ length: count }, (_, i) => (start + (i + 1) * bucket * 1000 >= first ? 0 : null));
+      const spent = Array(count).fill(0);
+
+      for (let i = 1; i < history.length; i++) {
+        const before = history[i - 1].p[name];
+        const after = history[i].p[name];
+        if (!before || !after || history[i].t < start) continue;
+        const moreCalls = after.calls - before.calls;
+        if (moreCalls < 0) continue; // the service was restarted
+        const place = Math.min(count - 1, Math.max(0, Math.floor((history[i].t - start) / (bucket * 1000))));
+        calls[place] = (calls[place] || 0) + moreCalls;
+        spent[place] += after.seconds - before.seconds;
+      }
+
+      result[name] = {
+        calls,
+        mean: calls.map((n, i) => (n ? spent[i] / n : null)),
+      };
+    }
+
+    return { bucket, count, result };
+  }
+
+  // ---------- The floating tooltip (text only: names are data) ----------
+  const tip = $("#tip");
+  function showTip(x, y, head, rows) {
+    tip.replaceChildren(
+      h("div", { class: "head", text: head }),
+      ...rows.map((row) => h("div", { class: "row" },
+        row.key ? h("span", { class: "key", style: `--k:${row.key}` }) : null,
+        h("span", { class: "val", text: row.value }),
+        h("span", { class: "lab", text: row.label }))),
+    );
+    tip.hidden = false;
+    const box = tip.getBoundingClientRect();
+    tip.style.left = `${Math.max(8, Math.min(x + 14, innerWidth - box.width - 8))}px`;
+    tip.style.top = `${Math.max(8, Math.min(y + 14, innerHeight - box.height - 8))}px`;
+  }
+  const hideTip = () => { tip.hidden = true; };
+  const lock = () => { hoverLock = true; };
+  const unlock = () => { hoverLock = false; hideTip(); };
+
+  // ---------- Charts ----------
+  function niceMax(value) {
+    if (value <= 0) return 1;
+    const power = 10 ** Math.floor(Math.log10(value));
+    for (const step of [1, 2, 5, 10]) if (value <= step * power) return step * power;
+    return 10 * power;
+  }
+
+  // Four even steps of 1, 2, 5 or 10 times a power of ten, so counts get whole-number ticks
+  function niceCount(value) {
+    const raw = Math.max(value, 4) / 4;
+    const power = 10 ** Math.floor(Math.log10(raw));
+    const step = [1, 2, 5, 10].map((m) => m * power).find((candidate) => candidate >= raw);
+    return step * 4;
+  }
+
+  function lineChart(host, { names, points, count, bucket, format, unit, whole: countsOnly }) {
+    const width = Math.max(host.clientWidth || 560, 280);
+    const height = 200;
+    const left = 46, right = 14, top = 10, bottom = 24;
+    const innerW = width - left - right, innerH = height - top - bottom;
+    const biggest = Math.max(0, ...names.flatMap((name) => points[name].filter((v) => v !== null)));
+    const top_ = countsOnly ? niceCount(biggest) : niceMax(biggest);
+    const x = (i) => left + (count <= 1 ? 0 : (i / (count - 1)) * innerW);
+    const y = (v) => top + innerH - (v / top_) * innerH;
+    const chart = svg("svg", { viewBox: `0 0 ${width} ${height}`, width, height, role: "img", "aria-label": unit });
+
+    for (let t = 0; t <= 4; t++) {
+      const value = (top_ / 4) * t;
+      chart.append(
+        svg("line", { x1: left, x2: width - right, y1: y(value), y2: y(value), stroke: t === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }),
+        svg("text", { x: left - 6, y: y(value) + 4, "text-anchor": "end", text: format(value) }),
+      );
+    }
+    // Ticks on round moments: every 15 s, 1 min or 5 min back from now
+    const span = (count - 1) * bucket;
+    const every = span <= 60 ? 15 : span <= 300 ? 60 : 300;
+    for (let back = 0; back <= span; back += every) {
+      const i = count - 1 - back / bucket;
+      chart.append(svg("text", { x: x(i), y: height - 6, "text-anchor": i < 1 ? "start" : i > count - 2 ? "end" : "middle", text: back === 0 ? "now" : `-${back >= 60 ? back / 60 + " min" : back + " s"}` }));
+    }
+
+    for (const name of names) {
+      let path = "";
+      let pen = false;
+      points[name].forEach((v, i) => {
+        if (v === null) { pen = false; return; }
+        path += `${pen ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
+        pen = true;
+      });
+      if (path) chart.append(svg("path", { d: path, fill: "none", stroke: colour(name), "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+      const last = points[name].map((v, i) => [v, i]).filter(([v]) => v !== null).pop();
+      if (last) chart.append(svg("circle", { cx: x(last[1]), cy: y(last[0]), r: 4, fill: colour(name), stroke: "var(--surface)", "stroke-width": 2 }));
+    }
+
+    // One crosshair for every series: aim at a moment, not at a line
+    const cross = svg("line", { y1: top, y2: top + innerH, stroke: "var(--ink2)", "stroke-width": 1, visibility: "hidden" });
+    const dots = names.map((name) => svg("circle", { r: 4, fill: colour(name), stroke: "var(--surface)", "stroke-width": 2, visibility: "hidden" }));
+    chart.append(cross, ...dots);
+
+    let current = count - 1;
+    const readout = (i, clientX, clientY) => {
+      current = Math.max(0, Math.min(count - 1, i));
+      cross.setAttribute("x1", x(current)); cross.setAttribute("x2", x(current)); cross.setAttribute("visibility", "visible");
+      const rows = [];
+      names.forEach((name, n) => {
+        const v = points[name][current];
+        if (v === null) { dots[n].setAttribute("visibility", "hidden"); }
+        else { dots[n].setAttribute("cx", x(current)); dots[n].setAttribute("cy", y(v)); dots[n].setAttribute("visibility", "visible"); }
+        rows.push({ key: colour(name), value: v === null ? "no calls" : format(v), label: name });
+      });
+      showTip(clientX, clientY, ago((count - 1 - current) * bucket), rows);
+    };
+    const leave = () => { cross.setAttribute("visibility", "hidden"); dots.forEach((d) => d.setAttribute("visibility", "hidden")); unlock(); };
+    const pick = (event) => {
+      const box = chart.getBoundingClientRect();
+      const scale = width / box.width;
+      return Math.round((((event.clientX - box.left) * scale) - left) / innerW * (count - 1));
+    };
+    const overlay = svg("rect", {
+      x: left, y: top, width: innerW, height: innerH, fill: "transparent", tabindex: 0, class: "hit",
+      onpointerenter: lock,
+      onpointermove: (event) => { lock(); readout(pick(event), event.clientX, event.clientY); },
+      onpointerleave: leave,
+      onfocus: () => { lock(); const box = chart.getBoundingClientRect(); readout(current, box.left + x(current), box.top + top); },
+      onblur: leave,
+      onkeydown: (event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const box = chart.getBoundingClientRect();
+        readout(current + (event.key === "ArrowLeft" ? -1 : 1), box.left + x(current), box.top + top);
+      },
+    });
+    chart.append(overlay);
+    host.replaceChildren(chart);
+  }
+
+  function histogram(provider, all, bounds) {
+    const labels = bounds.map((b) => (b < 1 ? `${b * 1000} ms` : `${b} s`));
+    const width = 308, height = 96, left = 4, bottom = 18, top = 8;
+    const innerH = height - top - bottom;
+    const count = all.buckets.length;
+    const slot = (width - left) / count;
+    const thick = Math.min(24, slot - 6);
+    const tall = Math.max(1, ...all.buckets);
+    const chart = svg("svg", { viewBox: `0 0 ${width} ${height}`, width, height, role: "img", "aria-label": `How long ${provider} calls took, in ${count} groups` });
+    chart.append(svg("line", { x1: left, x2: width, y1: top + innerH, y2: top + innerH, stroke: "var(--axis)", "stroke-width": 1 }));
+    const heaviest = all.buckets.indexOf(Math.max(...all.buckets));
+
+    all.buckets.forEach((n, i) => {
+      const cx = left + slot * i + slot / 2;
+      const barH = n ? Math.max(4, (n / tall) * innerH) : 0;
+      const lo = i === 0 ? "0" : labels[i - 1];
+      const range = i < bounds.length ? `${lo} to ${labels[i]}` : `over ${labels[i - 1]}`;
+      const group = svg("g", {});
+      if (barH) {
+        // 4px rounded data end, square at the baseline
+        const x0 = cx - thick / 2, x1 = cx + thick / 2, yTop = top + innerH - barH, yBase = top + innerH, r = Math.min(4, barH, thick / 2);
+        group.append(svg("path", {
+          d: `M${x0} ${yBase}V${yTop + r}Q${x0} ${yTop} ${x0 + r} ${yTop}H${x1 - r}Q${x1} ${yTop} ${x1} ${yTop + r}V${yBase}Z`,
+          fill: colour(provider), class: "bar",
+        }));
+      }
+      if (i === heaviest && n) group.append(svg("text", { x: cx, y: top + innerH - barH - 3, "text-anchor": "middle", text: whole(n) }));
+      // the hit area is the whole slot, taller than the mark
+      const hit = svg("rect", {
+        x: cx - slot / 2, y: top, width: slot, height: innerH + bottom - 2, fill: "transparent", tabindex: 0, class: "hit",
+        "aria-label": `${range}: ${whole(n)} calls`,
+        onpointerenter: lock,
+        onpointermove: (event) => { lock(); showTip(event.clientX, event.clientY, range, [{ value: whole(n), label: n === 1 ? "call" : "calls" }]); },
+        onpointerleave: unlock,
+        onfocus: () => { lock(); const box = hit.getBoundingClientRect(); showTip(box.left, box.top, range, [{ value: whole(n), label: n === 1 ? "call" : "calls" }]); },
+        onblur: unlock,
+      });
+      group.append(hit);
+      chart.append(group);
+    });
+
+    [0, 2, 4, 6, 8].filter((i) => i < labels.length).forEach((i) => {
+      chart.append(svg("text", { x: left + slot * (i + 1), y: height - 4, "text-anchor": "middle", text: labels[i] }));
+    });
+
+    return chart;
+  }
+
+  // ---------- Pieces of the page ----------
+  function tile(label, value, note) {
+    return h("div", { class: "tile" }, h("div", { class: "tile-label", text: label }), h("div", { class: "tile-value", text: value }), h("div", { class: "tile-sub", text: note }));
+  }
+
+  function banner(names, stats) {
+    const stopped = names.filter((n) => data.providers[n].breaker.state === "open");
+    const testing = names.filter((n) => data.providers[n].breaker.state === "half_open");
+    const poor = names.filter((n) => stats[n].calls >= 5 && stats[n].errorRate >= 0.2);
+    const total = names.reduce((sum, n) => sum + stats[n].calls, 0);
+    let kind = "good", icon = "✓", head = "Everything is answering", note = "No provider is stopped and the error rates are low.";
+
+    if (!names.length || !total) {
+      kind = "info"; icon = "ⓘ"; head = "No calls yet"; note = "Send a chat message, then this page fills in.";
+    }
+    if (poor.length) {
+      kind = "warn"; icon = "⚠"; head = "High error rate";
+      note = poor.map((n) => `${n} ${percent(stats[n].errorRate)}`).join(", ");
+    }
+    if (testing.length) {
+      kind = "warn"; icon = "◐"; head = "Testing a provider that was down"; note = testing.join(", ");
+    }
+    if (stopped.length) {
+      kind = "crit"; icon = "✕"; head = `${stopped.join(", ")} not answering`;
+      note = "Calls to it are refused at once, so chats do not wait. It is tried again soon.";
+    }
+
+    return h("div", { class: `banner ${kind}`, role: "status" }, h("span", { class: "icon", "aria-hidden": "true", text: icon }), h("div", null, h("b", { text: head }), h("span", { class: "sub", text: ` · ${note}` })));
+  }
+
+  function card(name, provider, all, bounds) {
+    const state = provider.breaker.state;
+    const badge = state === "open"
+      ? h("span", { class: "badge crit", text: `✕ Stopped · retry in ${Math.ceil(provider.breaker.retry_in_seconds)} s` })
+      : state === "half_open" ? h("span", { class: "badge warn", text: "◐ Testing" })
+        : h("span", { class: "badge good", text: "✓ Answering" });
+
+    const share = provider.limit ? provider.in_flight / provider.limit : 0;
+    const total = Object.values(all.outcomes).reduce((a, b) => a + b, 0);
+    const kinds = OUTCOME_ORDER.filter((k) => all.outcomes[k]);
+
+    return h("section", { class: "card", "aria-label": name },
+      h("div", { class: "card-head" }, h("span", { class: "dot", style: `background:${colour(name)}` }), h("span", { class: "name", text: name }), badge),
+      h("div", { class: "stats" },
+        h("div", null, h("div", { class: "stat-label", text: "Calls" }), h("div", { class: "stat-value", text: whole(all.calls) })),
+        h("div", null, h("div", { class: "stat-label", text: "Errors" }), h("div", { class: "stat-value", text: all.calls ? percent(all.errorRate) : "–" })),
+        h("div", null, h("div", { class: "stat-label", text: "Average" }), h("div", { class: "stat-value", text: all.calls ? seconds(all.mean) : "–" })),
+        h("div", null, h("div", { class: "stat-label", text: "Slowest 5%" }), h("div", { class: "stat-value", text: all.calls ? "≤ " + seconds(p95(all.buckets || [], all.calls, bounds, all.worst)) : "–" }))),
+      h("div", { class: "meter-row" }, h("span", { text: "In use now" }), h("span", { text: provider.limit ? `${provider.in_flight} of ${provider.limit} places` : `${provider.in_flight} (no limit)` })),
+      h("div", { class: "meter", role: "meter", "aria-valuemin": 0, "aria-valuemax": provider.limit || provider.in_flight || 1, "aria-valuenow": provider.in_flight, "aria-label": `${name} places in use` },
+        h("div", { class: share >= 1 ? "crit" : share >= 0.8 ? "warn" : "", style: `width:${Math.min(100, share * 100)}%` })),
+      h("div", { class: "cap", text: "What happened to the calls" }),
+      total ? h("div", { class: "parts", role: "img", "aria-label": kinds.map((k) => `${OUTCOMES[k][0]} ${all.outcomes[k]}`).join(", ") },
+        kinds.map((k) => h("div", { style: `flex:${all.outcomes[k]};background:${OUTCOMES[k][1]}`, title: `${OUTCOMES[k][0]}: ${all.outcomes[k]}` }))) : h("div", { class: "empty", text: "No calls yet" }),
+      total ? h("div", { class: "legend" }, kinds.map((k) => h("span", { style: `--k:${OUTCOMES[k][1]}` }, `${OUTCOMES[k][0]} `, h("b", { text: whole(all.outcomes[k]) })))) : null,
+      h("div", { class: "cap", text: "How long calls took" }),
+      all.buckets ? histogram(name, all, bounds) : null);
+  }
+
+  function table(caption, head, rows) {
+    return h("div", { class: "panel scroll" }, h("table", null,
+      h("caption", { text: caption }),
+      h("thead", null, h("tr", null, head.map((cell) => h("th", { scope: "col", text: cell })))),
+      h("tbody", null, rows.length ? rows.map((row) => h("tr", null, row.map((cell) => h("td", { text: cell })))) : h("tr", null, h("td", { colspan: head.length, class: "empty", text: "Nothing yet" })))));
+  }
+
+  // ---------- The whole page ----------
+  function render() {
+    if (!data) return;
+    const bounds = data.bucket_bounds;
+    const all = Object.keys(data.providers);
+    const names = all.filter((n) => who === "all" || n === who);
+    const stats = {};
+    all.forEach((n) => { stats[n] = combine(data.providers[n]); });
+
+    $("#title").textContent = `Outside calls · ${data.service || "service"}`;
+    $("#meta").textContent = `up ${data.uptime_seconds >= 3600 ? Math.floor(data.uptime_seconds / 3600) + " h " : ""}${Math.floor((data.uptime_seconds % 3600) / 60)} min · updates every 2 s`;
+    fillWho(all);
+
+    const calls = names.reduce((sum, n) => sum + stats[n].calls, 0);
+    const errors = names.reduce((sum, n) => sum + stats[n].errors, 0);
+    const cancelled = names.reduce((sum, n) => sum + stats[n].cancelled, 0);
+    const slowest = names.filter((n) => stats[n].calls).sort((a, b) => stats[b].mean - stats[a].mean)[0];
+    const inUse = names.reduce((sum, n) => sum + data.providers[n].in_flight, 0);
+    const places = names.reduce((sum, n) => sum + (data.providers[n].limit || 0), 0);
+
+    $("#banner").replaceChildren(banner(names, stats));
+    $("#tiles").replaceChildren(
+      tile("Calls", whole(calls), `since the service started`),
+      tile("Errors", calls ? percent(calls - cancelled > 0 ? errors / (calls - cancelled) : 0) : "–", `${whole(errors)} of ${whole(calls)} calls`),
+      tile("Slowest on average", slowest ? seconds(stats[slowest].mean) : "–", slowest ? slowest : "no calls yet"),
+      tile("In use now", String(inUse), places ? `of ${places} places` : "no limit set"));
+
+    if (!hoverLock) {
+      $("#cards").replaceChildren(...names.map((n) => card(n, data.providers[n], stats[n], bounds)));
+      renderCharts(names);
+    }
+    renderTables(names, stats, bounds);
+    $("#view").classList.toggle("fade", !online);
+  }
+
+  function renderCharts(names) {
+    const view = slices();
+    const host = $("#charts");
+    const callsBox = h("div"), meanBox = h("div");
+    const enough = history.length >= 3;
+    const keys = names.length ? h("div", { class: "chart-legend" }, names.map((n) => h("span", { style: `--k:${colour(n)}`, text: n }))) : null;
+    host.replaceChildren(
+      h("div", { class: "panel" }, h("h2", { text: `Calls every ${view.bucket} s` }), callsBox, keys && keys.cloneNode(true),
+        enough ? null : h("div", { class: "cap", text: "The trend fills in while this page stays open." })),
+      h("div", { class: "panel" }, h("h2", { text: "Average time per call" }), meanBox, keys));
+    const calls = {}, mean = {};
+    names.forEach((n) => { calls[n] = view.result[n].calls; mean[n] = view.result[n].mean; });
+    requestAnimationFrame(() => {
+      lineChart(callsBox, { names, points: calls, count: view.count, bucket: view.bucket, format: (v) => whole(v), unit: "Calls over time", whole: true });
+      lineChart(meanBox, { names, points: mean, count: view.count, bucket: view.bucket, format: (v) => seconds(v), unit: "Average time per call over time" });
+    });
+  }
+
+  function renderTables(names, stats, bounds) {
+    const rows = [];
+    for (const name of names) {
+      for (const [op, s] of Object.entries(data.providers[name].ops)) {
+        const answered = s.calls - (s.outcomes.cancelled || 0);
+        const bad = Object.entries(s.outcomes).filter(([k]) => isError(k)).reduce((n, [, v]) => n + v, 0);
+        rows.push([name, opLabel(op), whole(s.calls), answered ? percent(bad / answered) : "–", seconds(s.mean_seconds), "≤ " + seconds(s.p95_seconds), seconds(s.max_seconds),
+          Object.entries(s.outcomes).map(([k, v]) => `${(OUTCOMES[k] || [k])[0]} ${v}`).join(", ")]);
+      }
+    }
+    const tokens = (data.tokens || []).map((t) => [t.step, t.model, whole(t.calls), whole(t.prompt), whole(t.completion), t.calls ? whole((t.prompt + t.completion) / t.calls) : "–"]);
+    const caches = Object.entries(data.caches || {}).map(([name, c]) => [name, c.hits + c.misses ? percent(c.hits / (c.hits + c.misses)) : "–", whole(c.hits), whole(c.misses), `${c.size} of ${c.limit}`]);
+
+    $("#tables").replaceChildren(
+      table("Every operation (the table behind the charts)", ["Provider", "Operation", "Calls", "Errors", "Average", "Slowest 5%", "Worst", "Outcomes"], rows),
+      table("Model tokens", ["Step", "Model", "Calls", "Prompt", "Answer", "Per call"], tokens),
+      table("Caches", ["Cache", "Hit rate", "Hits", "Misses", "Kept"], caches));
+  }
+
+  // ---------- Controls ----------
+  function fillWho(all) {
+    const select = $("#who");
+    const wanted = ["all", ...all].join("|");
+    if (select.dataset.names === wanted) return;
+    select.dataset.names = wanted;
+    select.replaceChildren(h("option", { value: "all", text: "All providers" }), ...all.map((n) => h("option", { value: n, text: n })));
+    if (!all.includes(who)) who = "all";
+    select.value = who;
+  }
+
+  function buildWindows() {
+    $("#windows").replaceChildren(...WINDOWS.map(([secs, label]) => h("button", {
+      type: "button", "aria-pressed": String(secs === windowSeconds), text: label,
+      onclick: () => { windowSeconds = secs; buildWindows(); hoverLock = false; render(); },
+    })));
+  }
+
+  $("#who").addEventListener("change", (event) => { who = event.target.value; hoverLock = false; render(); });
+  $("#pause").addEventListener("click", () => {
+    paused = !paused;
+    $("#pause").textContent = paused ? "Resume" : "Pause";
+    if (paused) clearTimeout(timer); else poll();
+  });
+
+  const themes = ["auto", "light", "dark"];
+  function applyTheme(mode) {
+    if (mode === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", mode);
+    $("#theme").textContent = `Theme: ${mode}`;
+    localStorage.setItem("metricsTheme", mode);
+  }
+  $("#theme").addEventListener("click", () => {
+    const now = localStorage.getItem("metricsTheme") || "auto";
+    applyTheme(themes[(themes.indexOf(now) + 1) % themes.length]);
+  });
+
+  $("#loginForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    token = $("#token").value;
+    sessionStorage.setItem("metricsToken", token);
+    poll();
+  });
+
+  // ---------- Fetching ----------
+  async function poll() {
+    clearTimeout(timer);
+    try {
+      const response = await fetch("metrics.json", { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: "no-store" });
+      if (response.status === 401) {
+        $("#login").hidden = false; $("#view").hidden = true;
+        return;
+      }
+      if (!response.ok) throw new Error(String(response.status));
+      $("#login").hidden = true; $("#view").hidden = false;
+      data = await response.json();
+      online = true;
+      remember(data);
+      render();
+    } catch (error) {
+      online = false;
+      $("#meta").textContent = "can't reach this service · trying again";
+      $("#view").classList.add("fade");
+    }
+    if (!paused) timer = setTimeout(poll, 2000);
+  }
+
+  function peers() {
+    $("#foot").replaceChildren(
+      h("span", { text: "Other services:" }),
+      h("a", { href: `${location.protocol}//${location.hostname}:9101/`, text: "retriever (9101)" }),
+      h("a", { href: `${location.protocol}//${location.hostname}:9102/`, text: "ingestion worker (9102)" }),
+      h("a", { href: "metrics", text: "Prometheus text" }),
+      h("span", { text: "Counts and times only: nothing a user wrote is ever shown here." }));
+  }
+
+  applyTheme(localStorage.getItem("metricsTheme") || "auto");
+  buildWindows();
+  peers();
+  poll();
+})();
+</script>
+</body>
+</html>

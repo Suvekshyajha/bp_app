@@ -1,4 +1,5 @@
-"""The numbers of this process, shown over HTTP: `/metrics` (Prometheus text) and `/metrics.json`.
+"""The numbers of this process, shown over HTTP: a dashboard at `/`, `/metrics` (Prometheus text) and
+`/metrics.json`.
 
 What it shows (counts and seconds only, never any text of a user): per outside service and operation
 the calls by outcome, the duration histogram, calls in flight, the concurrency limit and the state of the
@@ -17,7 +18,9 @@ import json
 import logging
 import os
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 from common import resilience, usage
 
@@ -25,6 +28,10 @@ logger = logging.getLogger(__name__)
 
 PREFIX = "infomate"
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
+DASHBOARD = Path(__file__).with_name("dashboard.html")
+
+_started = time.time()
+_service = ""  # which process this is, set by start()
 
 
 def _label(value) -> str:
@@ -43,6 +50,9 @@ def snapshot() -> dict:
     """Everything as plain data (the JSON view)."""
 
     seen = resilience.snapshot()
+    seen["service"] = _service
+    seen["uptime_seconds"] = round(time.time() - _started)
+    seen["bucket_bounds"] = list(resilience.BUCKETS)
     seen["tokens"] = [
         {"step": step, "model": model, **counts} for (step, model), counts in sorted(usage.totals().items())
     ]
@@ -142,6 +152,13 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 (the name http.server looks for)
         path = self.path.split("?", 1)[0]
 
+        # The page holds no numbers: it asks /metrics.json for them, with the token when one is set
+        if path in ("/", "/dashboard"):
+            return self._send(200, DASHBOARD.read_text(encoding="utf-8"), "text/html; charset=utf-8", extra={
+                "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'",
+                "X-Content-Type-Options": "nosniff",
+            })
+
         if path not in ("/metrics", "/metrics.json"):
             return self._send(404, "not found\n")
 
@@ -178,8 +195,13 @@ def serve(host: str, port: int, token: str = "") -> ThreadingHTTPServer:
     return server
 
 
-def start(default_port: int) -> ThreadingHTTPServer | None:
-    """Start it from the environment (see the top of this file). None when it is off or not allowed."""
+def start(default_port: int, name: str = "") -> ThreadingHTTPServer | None:
+    """Start it from the environment (see the top of this file). None when it is off or not allowed.
+    `name` says which service this is, on the page."""
+
+    global _service
+
+    _service = name
 
     try:
         port = int(os.getenv("METRICS_PORT", "").strip() or default_port)
@@ -203,6 +225,6 @@ def start(default_port: int) -> ThreadingHTTPServer | None:
         logger.warning("Metrics are off: port %d is not free (%s)", port, type(error).__name__)
         return None
 
-    logger.info("Metrics on http://%s:%d/metrics%s", host, server.server_address[1], " (token needed)" if token else "")
+    logger.info("Dashboard on http://%s:%d/ (numbers at /metrics)%s", host, server.server_address[1], " (token needed)" if token else "")
 
     return server

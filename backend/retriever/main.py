@@ -1484,7 +1484,7 @@ async def serve():
     add_port(server)
     await server.start()
 
-    metrics.start(9101)  # the numbers of this process: /metrics and /metrics.json (common/metrics.py)
+    metrics.start(9101, "retriever")  # the dashboard at / and the numbers at /metrics (common/metrics.py)
 
     print(f"Chat service running on {BIND_HOST}:{PORT}")
 
