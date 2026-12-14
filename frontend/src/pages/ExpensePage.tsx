@@ -6,6 +6,7 @@ import {
   createTrackerList,
   deleteRecord,
   deleteTrackerList,
+  getBudget,
   getRecordTotals,
   getRecordUnits,
   getRecords,
@@ -14,7 +15,8 @@ import {
   saveRecord,
   setRecordDone,
 } from "../api";
-import type { ExpenseRecord, ExpenseTotal, TrackerList } from "../types";
+import type { BudgetCardData, ExpenseRecord, ExpenseTotal, TrackerList } from "../types";
+import { BudgetSummary } from "../components/BudgetSummary";
 import { ExpenseForm } from "../components/ExpenseForm";
 import { ExpenseLists } from "../components/ExpenseLists";
 import { ExpenseMonths } from "../components/ExpenseMonths";
@@ -77,6 +79,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   const [goals, setGoals] = useState<Record<string, number>>({});
   const [list, setList] = useState<Listed | null>(null);
   const [totals, setTotals] = useState<ExpenseTotal[] | null>(null);
+  const [budget, setBudget] = useState<BudgetCardData | null>(null);
   const [units, setUnits] = useState<string[]>([]);
   const [editing, setEditing] = useState<ExpenseRecord | null>(null);
   const [formKey, setFormKey] = useState(0);
@@ -91,6 +94,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   // A link from the chat names its list; otherwise the one open last
   const [firstList] = useState(() => params.get("list") ?? readLastList());
   const wanted = useRef(0); // the latest range the user chose to see
+  const budgetTurn = useRef(0); // the latest look at the budget
   const logoutRef = useRef(onLogout);
 
   useEffect(() => {
@@ -180,6 +184,34 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   useEffect(() => {
     load();
   }, [load]);
+
+  // Where the open list's budget stands: shown only for a spending list that has one. It is looked at
+  // again after every load of the records (a tick, a save, a delete) and when the window gets focus,
+  // since a budget can be set or changed in the chat.
+  const loadBudget = useCallback(() => {
+    const turn = ++budgetTurn.current;
+
+    if (!selectedId || kind !== "spending") return; // a workout list has no budget
+
+    getBudget(selectedId)
+      .then((found) => {
+        if (turn === budgetTurn.current) setBudget(found);
+      })
+      .catch((failure: unknown) => {
+        // No budget on this list (not found) or a busy server: no summary, and the page works as before
+        if (!signedOut(failure) && turn === budgetTurn.current) setBudget(null);
+      });
+  }, [selectedId, kind, signedOut]);
+
+  useEffect(() => {
+    loadBudget();
+  }, [loadBudget, list]);
+
+  useEffect(() => {
+    window.addEventListener("focus", loadBudget);
+
+    return () => window.removeEventListener("focus", loadBudget);
+  }, [loadBudget]);
 
   const loadUnits = useCallback(() => {
     getRecordUnits().then(setUnits).catch((failure: unknown) => {
@@ -432,6 +464,8 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
               onClear={() => void clearList()}
             />
           )}
+
+          {budget !== null && kind === "spending" && budget.list_id === selectedId && <BudgetSummary card={budget} />}
 
           <section className="journal-card tracker-filters" aria-label="Filters">
             <div className="journal-card-head">

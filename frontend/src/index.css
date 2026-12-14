@@ -1322,6 +1322,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .tracker-page .journal-inner { width: 100%; max-width: 940px; gap: 16px; }
 .tracker-page .journal-head h1 { margin: 6px 0; font-size: 34px; }
 .tracker-page .journal-card { padding: 20px 22px; gap: 14px; }
+.tracker-page .budget-summary { max-width: none; margin: 0; padding: 18px 22px; }
 .tracker-page .journal-card-head h2 { font-size: 16px; }
 
 .tracker-lists-bar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }

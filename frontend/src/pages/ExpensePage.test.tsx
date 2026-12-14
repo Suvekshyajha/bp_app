@@ -18,6 +18,7 @@ vi.mock("../api", async (original) => ({
   deleteTrackerList: vi.fn(),
   clearTrackerList: vi.fn(),
   setRecordDone: vi.fn(),
+  getBudget: vi.fn(),
 }));
 
 const EXPENSES = { id: "d1", name: "Expenses", kind: "spending" as const, isDefault: true, count: 1, checklist: false };
@@ -56,6 +57,7 @@ beforeEach(() => {
   vi.mocked(api.setRecordDone).mockImplementation(async (id, done) => ({ ...row, id, done }));
   vi.mocked(api.renameTrackerList).mockImplementation(async (id, name) => ({ ...GROCERIES, id, name }));
   vi.mocked(api.deleteTrackerList).mockResolvedValue(undefined);
+  vi.mocked(api.getBudget).mockRejectedValue(new api.NotFoundError());
   vi.mocked(api.getRecords).mockResolvedValue(listOf(row));
   vi.mocked(api.getRecordTotals).mockResolvedValue([{ category: "lunch", unit: "", total: "450", count: 1 }]);
   vi.mocked(api.getRecordUnits).mockResolvedValue(["km", "inr"]);
@@ -806,5 +808,70 @@ describe("ExpensePage: the redesigned controls", () => {
     fireEvent.keyDown(screen.getByRole("button", { name: "Rename list" }), { key: "Escape" });
 
     expect(screen.queryByRole("button", { name: "Rename list" })).toBeNull();
+  });
+});
+
+describe("ExpensePage: the budget of a list", () => {
+  const BUDGET = {
+    list_id: "d1", list_name: "Expenses", checklist: false, budget: "5000", unit: "rs", spent: "300", planned: "0",
+    remaining: "4700", over: false, skipped: 0, missing: [], converted: [], items: [],
+    as_of: "2026-12-14T10:00:00+00:00", sentence: "Expenses: 4,700 rs left of 5,000 rs.",
+  };
+
+  it("shows where the budget of the open list stands", async () => {
+    vi.mocked(api.getBudget).mockResolvedValue(BUDGET);
+    open();
+    await ready();
+
+    const region = await screen.findByRole("region", { name: "Budget for Expenses" });
+
+    expect(vi.mocked(api.getBudget)).toHaveBeenCalledWith("d1");
+    expect(region.textContent).toContain("Expenses: 4,700 rs left of 5,000 rs.");
+    expect(region.textContent).toContain("5,000 rs");
+    expect(region.textContent).toContain("300 rs");
+    expect(region.textContent).toContain("Left");
+    expect(screen.getByRole("progressbar", { name: "Budget used" }).getAttribute("aria-valuenow")).toBe("6");
+  });
+
+  it("says over by when the list is over its budget", async () => {
+    vi.mocked(api.getBudget).mockResolvedValue({ ...BUDGET, spent: "5300", remaining: "-300", over: true, sentence: "Expenses is over budget by 300 rs." });
+    open();
+    await ready();
+
+    const region = await screen.findByRole("region", { name: "Budget for Expenses" });
+
+    expect(region.textContent).toContain("Over by");
+    expect(region.textContent).toContain("300 rs");
+    expect(region.className).toContain("is-over");
+    expect(screen.getByRole("progressbar", { name: "Budget used" }).getAttribute("aria-valuenow")).toBe("100");
+  });
+
+  it("shows nothing for a list with no budget, and the page still works", async () => {
+    open();
+    await ready();
+
+    expect(screen.queryByRole("region", { name: /^Budget for/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+  });
+
+  it("shows nothing when the budget cannot be read, and the page still works", async () => {
+    vi.mocked(api.getBudget).mockRejectedValue(new Error("busy"));
+    open();
+    await ready();
+
+    expect(screen.queryByRole("region", { name: /^Budget for/ })).toBeNull();
+    expect(screen.queryByText("Could not load your records. Please try again.")).toBeNull();
+  });
+
+  it("looks at the budget again when the window gets focus", async () => {
+    vi.mocked(api.getBudget).mockResolvedValue(BUDGET);
+    open();
+    await ready();
+    await screen.findByRole("region", { name: "Budget for Expenses" });
+    vi.mocked(api.getBudget).mockResolvedValue({ ...BUDGET, spent: "1000", remaining: "4000", sentence: "Expenses: 4,000 rs left of 5,000 rs." });
+
+    fireEvent.focus(window);
+
+    await waitFor(() => expect(screen.getByRole("region", { name: "Budget for Expenses" }).textContent).toContain("4,000 rs left"));
   });
 });
