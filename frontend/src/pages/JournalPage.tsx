@@ -12,7 +12,9 @@ import { plainText } from "../services/richText";
 import { countWords, dateRange, localDate, readableDate, type DateFilter } from "../services/journalText";
 import { clearJournalDraft, loadJournalDraft, saveJournalDraft, type SavedDraft } from "../services/journalDraft";
 import { MOODS, addDays, monthBounds, monthOf, moodFor, type Month } from "../services/journalStats";
-import { downloadText, fetchAllEntries, printHtml, toMarkdown, toPrintHtml } from "../services/journalExport";
+import {
+  canDrawInPdf, downloadPdf, downloadText, fetchAllEntries, printHtml, toMarkdown, toPdf, toPrintHtml,
+} from "../services/journalExport";
 
 const RECENT = 5;
 const MAX_CONTENT = 10000;
@@ -378,7 +380,12 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
       const today = localDate(new Date());
 
       if (kind === "markdown") downloadText("journal-" + today + ".md", toMarkdown(entries, readableDate(today)));
-      else printHtml(toPrintHtml(entries, readableDate(today)));
+      else if (canDrawInPdf(entries)) downloadPdf("journal-" + today + ".pdf", await toPdf(entries, readableDate(today)));
+      else {
+        // A PDF file cannot draw every script (Nepali, emoji): the browser prints those instead
+        printHtml(toPrintHtml(entries, readableDate(today)));
+        setExportProblem("Some entries use letters a PDF file cannot show, so the print window opened. Choose Save as PDF there.");
+      }
     } catch (failure) {
       if (!signedOut(failure)) setExportProblem("The export did not finish. Please try again.");
     } finally {

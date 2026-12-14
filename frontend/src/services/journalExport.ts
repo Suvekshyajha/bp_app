@@ -8,6 +8,8 @@ import type { JournalEntry } from "../types";
 import { readableDate } from "./journalText";
 import { moodFor } from "./journalStats";
 
+export { canDrawInPdf, toPdf } from "./pdfJournal";
+
 const ALL = 1000; // the most entries a user can keep
 const SIMULTANEOUS = 4;
 const TRIES = 3;
@@ -113,8 +115,8 @@ export function toPrintHtml(entries: JournalEntry[], exportedOn: string): string
   );
 }
 
-export function downloadText(filename: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+function save(filename: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
@@ -122,6 +124,14 @@ export function downloadText(filename: string, text: string): void {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export function downloadText(filename: string, text: string): void {
+  save(filename, new Blob([text], { type: "text/markdown;charset=utf-8" }));
+}
+
+export function downloadPdf(filename: string, bytes: Uint8Array): void {
+  save(filename, new Blob([bytes as BlobPart], { type: "application/pdf" }));
 }
 
 // Prints in a hidden frame, which a popup blocker does not stop
