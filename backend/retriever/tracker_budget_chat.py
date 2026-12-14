@@ -14,6 +14,7 @@ from decimal import Decimal, InvalidOperation
 import tracker_budget
 import tracker_lists
 import tracker_newlist
+import tracker_numbers
 import tracker_rates
 import tracker_repo
 
@@ -22,6 +23,7 @@ HOW_MUCH = "How much is the budget for {name}?"
 ONLY_SPENDING = "Only spending lists can have a budget."
 BAD_AMOUNT = "A budget has to be a number above 0, for example: my groceries budget is 5000."
 CANCELLED = "Okay, I did not change the budget."
+NO_LIST = 'I found no list with that name. Your lists: {names}. Say one of them, or "cancel".'
 NO_BUDGET = "{name} has no budget yet. To set one, say for example: my {lower} budget is 5000."
 
 _HOW_MUCH_ASKED = re.compile(r"^How much is the budget for (?P<name>.+)\?$")
@@ -47,7 +49,9 @@ _CUR = r"(?:(?:rs|npr|usd|inr|eur|gbp)\.?\s*|[$€£]\s*)?"
 # Between the words only spaces, ":", "=" and "," may stand: a "-" belongs to the number ("to -5" is negative)
 _GAP = r"[\s:=,]+"
 _FILLER = r"(?:(?:is|to|of|at|be|are|will|now|for|as|set|equals?)" + _GAP + r"){0,3}"
-_AFTER = re.compile(r"\bbudgets?" + _GAP + _FILLER + _CUR + _NUM + r"(?:\s*([a-z]{1,8})\b)?", re.IGNORECASE)
+# "budget for groceries is 5000", "budget for the trip 2026 to 5000": words may stand before the verb
+_NAMED = r"(?:(?:for|of|on|in)\s+(?:(?:the|my)\s+)?(?:[\w'-]+\s+){0,4}?(?:is|to|at|be|=|:)" + _GAP + r")?"
+_AFTER = re.compile(r"\bbudgets?" + _GAP + _NAMED + _FILLER + _CUR + _NUM + r"(?:\s*([a-z]{1,8})\b)?", re.IGNORECASE)
 _BEFORE = re.compile(_NUM + r"(?:\s*([a-z]{1,8})\b)?\s+budgets?\b", re.IGNORECASE)
 _ANSWER = re.compile(
     r"^[^\w-]*(?:it'?s|its|about|around|just|make it)?[^\w-]*" + _CUR + _NUM + r"(?:\s*([a-z]{1,8}))?\W*$", re.IGNORECASE,
@@ -70,7 +74,7 @@ def read_number_answer(text: str) -> tuple[Decimal | None, str | None]:
     """An amount typed as a bare answer ("60", "60 Rs", "it's 60"): (the
     amount, the currency word said). (None, None) when it is not one."""
 
-    return _read_amount(_ANSWER.match(_clean(text)))
+    return _read_amount(_ANSWER.match(_plain_numbers(_clean(text))))
 
 
 def concerns(message: str, history: list[dict]) -> bool:
@@ -88,6 +92,52 @@ def concerns(message: str, history: list[dict]) -> bool:
     last = history[-1] if history and history[-1]["role"] == "assistant" else None
 
     return bool(last and (last["content"] == WHICH_LIST or _HOW_MUCH_ASKED.match(last["content"])))
+
+
+def _plain_numbers(text: str) -> str:
+    """One way to write a number: "20k" -> "20000", "2 lakh" -> "200000", "five thousand" -> "5000"."""
+
+    out, last = [], 0
+
+    for value, start, end in tracker_numbers.spans(text.lower()):
+        out.append(text[last:start])
+        out.append(format(value, "f"))
+        last = end
+
+    out.append(text[last:])
+
+    return "".join(out)
+
+
+def _single(name: str) -> str:
+    """"groceries" and "grocery", "expense" and "expenses" are one name."""
+
+    name = name.casefold()
+
+    return re.sub(r"(?:ies|y)$", "i", name) if name.endswith(("ies", "y")) else name.removesuffix("s")
+
+
+def _find(user_id: str, text: str) -> tuple[dict | None, str | None]:
+    """(the list the text names, the words that named it). A whole name first;
+    else a singular or plural of it ("budget for expense" is the list Expenses)."""
+
+    found = tracker_lists.find_in_text(user_id, text)
+
+    if found:
+        return found, found["name"]
+
+    words = re.findall(r"[\w'-]+", text)
+
+    for entry in sorted(tracker_lists.existing(user_id), key=lambda item: -len(item["name"])):
+        size = len(entry["name"].split())
+
+        for start in range(len(words) - size + 1):
+            phrase = " ".join(words[start:start + size])
+
+            if _single(phrase) == _single(entry["name"]):
+                return entry, phrase
+
+    return None, None
 
 
 def _read_amount(match) -> tuple[Decimal | None, str | None]:
@@ -112,6 +162,7 @@ def _read(text: str, list_name: str | None) -> dict:
     a name ("Trip 2026") is never read as the budget."""
 
     clean = _clean(re.sub(re.escape(list_name), " ", text, flags=re.IGNORECASE) if list_name else text)
+    clean = _plain_numbers(clean)
     amount, unit = _read_amount(_AFTER.search(clean) or _BEFORE.search(clean))
 
     remove, verb = bool(_REMOVE.search(clean)), bool(_SET_VERB.search(clean))
@@ -193,8 +244,8 @@ def _fresh(user_id: str, message: str) -> dict | None:
     if not _WORD.search(text):
         return None
 
-    found = tracker_lists.find_in_text(user_id, text)
-    read = _read(text, found["name"] if found else None)
+    found, typed = _find(user_id, text)
+    read = _read(text, typed)
 
     # A question about a budget shows it; it never sets or removes one
     if read["asks"]:
@@ -261,9 +312,16 @@ def _after_which_list(user_id: str, answer: str, earlier: str) -> dict | None:
     if _clean(answer).casefold().strip(" .!") in _CANCEL:
         return _say(CANCELLED)
 
-    found = tracker_lists.find_in_text(user_id, _clean(answer))
+    found, _typed = _find(user_id, _clean(answer))
 
     if found is None:
+        # A short answer that names no list is not left to the model, which would
+        # say it changed the budget: say which lists there are
+        if len(answer.split()) <= 4 and "?" not in answer and not tracker_newlist.is_talk(answer):
+            names = ", ".join(entry["name"] for entry in tracker_lists.existing(user_id)[:10])
+
+            return _say(NO_LIST.format(names=names))
+
         return None
 
     return _acted(user_id, found, _read(_clean(earlier), None))
@@ -275,7 +333,7 @@ def _after_how_much(user_id: str, answer: str, name: str) -> dict | None:
     if text.casefold().strip(" .!") in _CANCEL:
         return _say(CANCELLED)
 
-    amount, unit = _read_amount(_ANSWER.match(text))
+    amount, unit = _read_amount(_ANSWER.match(_plain_numbers(text)))
     found = tracker_lists.find_in_text(user_id, name)
 
     if amount is None or found is None:

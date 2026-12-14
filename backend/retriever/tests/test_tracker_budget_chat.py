@@ -132,11 +132,80 @@ def test_a_list_but_no_amount_asks_how_much_and_the_answer_finishes_it():
     assert answered["text"] == "Groceries budget set to 5,000 Rs." and budget_of(made["id"]) == "5000"
 
 
-def test_a_number_with_a_k_is_asked_about_not_guessed():
+@pytest.mark.parametrize("message, amount", [
+    ("set the groceries budget to 5k", "5000"), ("my groceries budget is 20k", "20000"), ("my groceries budget is 1.5k", "1500"),
+    ("my groceries budget is 2 lakh", "200000"), ("my groceries budget is five thousand", "5000"),
+    ("my groceries budget is 5,000", "5000"), ("my groceries budget is 1 crore", "10000000"),
+])
+def test_numbers_with_a_size_word_are_read(message, amount):
     made = groceries()
 
-    assert said("set the groceries budget to 5k")["text"] == budget_chat.HOW_MUCH.format(name="Groceries")
+    said(message)
+
+    assert budget_of(made["id"]) == amount
+
+
+def test_a_k_in_a_bare_answer_is_read_too():
+    made = groceries()
+    question = budget_chat.HOW_MUCH.format(name="Groceries")
+
+    assert said("20k", asked("set the groceries budget", question))["text"] == "Groceries budget set to 20,000."
+    assert budget_of(made["id"]) == "20000"
+    assert budget_chat.read_number_answer("2 lakh")[0] == Decimal(200000)
+
+
+@pytest.mark.parametrize("message", [
+    "my budget for groceries is 5000", "my budget for the groceries list is 5000", "budget for grocery is 5000",
+    "set my budget for groceries to 5000", "budget for groceries: 5000", "my budget for groceries is 5k",
+])
+def test_the_list_may_come_after_the_word_budget(message):
+    made = groceries()
+
+    said(message)
+
+    assert budget_of(made["id"]) == "5000"
+
+
+def test_a_singular_or_plural_list_name_is_the_list():
+    default = tracker_lists.default_list(USER)  # the list "Expenses"
+
+    found = said("my budget for expense is 15000")
+
+    assert found == {"text": "Expenses budget set to 15,000.", "list_ids": [default["id"]]}
+    assert budget_of(default["id"]) == "15000"
+
+
+def test_a_number_inside_the_words_before_the_verb_is_not_the_budget():
+    made = groceries()
+
+    said("my budget for groceries for 3 months is 5000")
+
+    assert budget_of(made["id"]) == "5000"
+
+
+def test_a_budget_for_a_list_that_does_not_exist_asks_which_and_saves_nothing():
+    made = groceries()
+
+    assert said("my budget for holidays is 5000") == {"text": budget_chat.WHICH_LIST, "list_ids": []}
     assert budget_of(made["id"]) == ""
+
+
+def test_the_k_amount_survives_the_question_about_which_list():
+    default = tracker_lists.default_list(USER)
+
+    assert said("set the budget to 20k") == {"text": budget_chat.WHICH_LIST, "list_ids": []}
+
+    finished = said("for expense", asked("set the budget to 20k", budget_chat.WHICH_LIST))
+
+    assert finished["text"] == "Expenses budget set to 20,000." and budget_of(default["id"]) == "20000"
+
+
+def test_an_answer_that_names_no_list_gets_the_list_names_and_is_not_left_to_the_model():
+    groceries()
+
+    found = said("for holidays", asked("set the budget to 5000", budget_chat.WHICH_LIST))
+
+    assert found["list_ids"] == [] and "Groceries" in found["text"] and found["text"].startswith("I found no list")
 
 
 def test_an_answer_that_is_not_an_answer_is_left_to_ordinary_chat():
@@ -373,3 +442,10 @@ def test_in_a_chat_removing_a_budget_is_not_a_deletion_of_records(tracker):  # n
 
     assert say("remove the groceries budget") == "Removed the Groceries budget."
     assert tracker_repo.list_records(USER, None, None, None, 10)["matched"] == 1
+
+
+def test_in_a_chat_a_budget_for_a_list_is_not_taken_for_an_expense(tracker):  # noqa: F811
+    reply = say("my budget for expense is 15000")
+
+    assert reply == "Expenses budget set to 15,000."
+    assert tracker_repo.list_records(USER, None, None, None, 100)["items"] == []
