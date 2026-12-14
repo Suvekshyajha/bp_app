@@ -140,14 +140,18 @@ def test_empty_too_long_or_impossibly_dated_entries_are_refused(title, content, 
         save(title, content, day)
 
 
-def test_the_service_saves_lists_opens_and_deletes_over_grpc():
+def test_the_service_saves_lists_opens_and_deletes_over_grpc(monkeypatch):
     import asyncio
 
     import grpc
 
     import chat_pb2
     import chat_pb2_grpc
+    import journal_search
     from main import HistoryServicer
+
+    # Saving starts topic indexing in the background; it would load an embedding model
+    monkeypatch.setattr(journal_search, "index_later", lambda user_id: None)
 
     async def run():
         server = grpc.aio.server()

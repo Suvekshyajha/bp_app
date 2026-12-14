@@ -10,10 +10,11 @@ import chat_actions
 import journal_repo
 import tracker_lists
 import tracker_repo
+import test_tracker_turn as tracker_turn
 from test_fact_approval import CHAT, USER, ask, proposed, threads  # noqa: F401
 from test_tracker_turn import done_of, tracker  # noqa: F401
 
-TODAY = date.today()
+TODAY = tracker_turn.TODAY  # the day the `tracker` fixture pins the chat's "today" to
 
 
 def record(category, amount="0", list_id=None):
