@@ -281,7 +281,7 @@ def test_a_question_shows_where_it_stands_and_never_changes_it():
     found = said("how much is left in my groceries budget?")
 
     assert found == {"text": "Groceries: 4,700 left of 5,000.", "list_ids": [made["id"]]}
-    assert said("how do I remove the groceries budget?")["list_ids"] == [made["id"]]
+    assert said("how do I remove the groceries budget?")["text"].startswith("To remove it, say:")
     assert budget_of(made["id"]) == "5000"
 
 

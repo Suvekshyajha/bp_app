@@ -257,7 +257,8 @@ def tick(user_id: str, verb: str, rest: str) -> tuple[str, list[str]] | None:
         taken.update({r["id"]: r for r in take})
 
     if already:
-        notes.append(f"{_show(already)} {'is' if len(already) == 1 else 'are'} already {'ticked' if done else 'not ticked'}.")
+        be = "is" if len(already) == 1 else "are"
+        notes.append(f"{_show(already)} {be} already ticked." if done else f"{_show(already)} {be} not ticked.")
 
     if not taken:
         return " ".join(notes) if notes else "I found no such item on a checklist.", []
@@ -465,7 +466,7 @@ def answered_price(user_id: str, message: str, history: list[dict]) -> tuple[str
 
 _SET_PRICE = re.compile(
     _PREFIX + r"(?P<verb>(?:set|change|update|make|put|fix)\s+)?(?:the\s+|my\s+)?(?:price|cost)\s+(?:of|for)\s+"
-    r"(?P<what>.+?)\s+(?:to|too|at|as|is|was|=|:)\s*(?P<value>.+)$"
+    r"(?P<what>.+?)(?:\s+(?:too|to|at|as|is|was)\b|\s*[=:])\s*(?P<value>.+)$"
 )
 _WHICH_ONE = re.compile(
     r"^(?P<name>.+?)\s+(?:priced|costing|worth|at|of|for|that (?:is|costs|cost)|which (?:is|costs|cost))\s+"
