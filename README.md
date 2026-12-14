@@ -114,16 +114,18 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 "Related" means related by **meaning**, not just matching words. A question about your "temperature" can find an old message that said "I had a fever".
 
-flowchart:
+chat turn:
 
-<img width="1300" height="2696" alt="message_flowchart" src="https://github.com/user-attachments/assets/e72ad7c8-4911-4237-a546-ab8a99d9c1b7" />
+<img width="890" height="807" alt="image" src="https://github.com/user-attachments/assets/35da0b7a-a19e-4960-9435-87b9996daf02" />
+
 
 
 ## Architecture
 
 The **retriever** (folder `backend/retriever`, also called the chat service) is the part that owns the conversation: it has its own SQLite database, calls the LLM, searches Qdrant and holds the encryption key. The orchestrator never touches any of those.
 
-<img width="2700" height="1785" alt="architecture_diagram_final" src="https://github.com/user-attachments/assets/faddf1d7-34a5-42c5-9626-054fd035aeef" />
+<img width="1144" height="812" alt="image" src="https://github.com/user-attachments/assets/496c3973-13eb-42b3-b03e-384e683acd8f" />
+
 
 
 
