@@ -30,6 +30,9 @@ export RECORDS_SERVICE_TOKEN="${RECORDS_SERVICE_TOKEN:-$(new_token)}"
 # HTTP. Those probes are refused and harmless.
 export GRPC_VERBOSITY=ERROR
 
+# Each service starts its own metrics page on its own default port (retriever 9101, ingestion
+# worker 9102, records 9103). Do not set one METRICS_PORT for the whole container: they would collide.
+
 # The services talk over this machine only
 export CHAT_BIND_HOST=127.0.0.1
 export CHAT_SERVICE_PORT=50051
