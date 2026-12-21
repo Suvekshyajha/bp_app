@@ -20,6 +20,7 @@ from common import usage
 
 import journal_dates
 import llm
+import tracker_kinds
 import tracker_parse
 import tracker_workout
 
@@ -265,6 +266,9 @@ def records_from(
         if target is None:
             return _say("To log exercises, create a workout list on the Tracker page first.")
 
+        if target["kind"] in tracker_kinds.KINDS:
+            return _say(tracker_kinds.how_to_log(target))  # a number is not what these lists hold
+
         detail = {}
 
         if target["kind"] == "workout":
@@ -292,7 +296,7 @@ def records_from(
         if amount is not None:
             unit = tracker_parse.clean_unit(raw.get("unit")) or _usual_unit(item, target["id"], history)
 
-            if not unit and not unit_skipped and not target.get("checklist"):
+            if not unit and (not unit_skipped or target["kind"] in ("total", "average")) and not target.get("checklist"):
                 return _say(tracker_parse.question_for({"field": "unit", "amount": f"{amount:f}"}))
 
         day = _day(raw.get("date"), today)

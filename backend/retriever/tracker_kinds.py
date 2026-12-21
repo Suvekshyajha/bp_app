@@ -24,6 +24,17 @@ _READING = ("finished reading", "just finished", "just read", "finished", "compl
 _DAYS = (("yesterday", 1), ("today", 0))
 
 
+def how_to_log(target: dict) -> str:
+    """What to say when a number was said for a habit or reading list."""
+
+    name = target["name"]
+
+    if target["kind"] == "habit":
+        return f'{name} is a habit list. Tell me what you did, for example "meditated in {name}".'
+
+    return f'{name} is a reading list. Tell me the book, for example "finished Dune in {name}".'
+
+
 def _pattern(name: str) -> re.Pattern:
     return re.compile(rf"(?<!\w){_PREPOSITION}\s+(?:(?:my|the)\s+)?{re.escape(name)}(?:\s+list)?(?!\w)", re.IGNORECASE)
 

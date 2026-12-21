@@ -116,3 +116,43 @@ def test_money_with_no_list_named_never_goes_to_a_measure_list(no_model, tracker
     card = card_of(ask("Spent 450 inr on lunch"))
 
     assert {i["list_name"] for i in card.items} == {"Expenses"}
+
+
+# ---------- totals tables and the reading model ----------
+
+def test_the_listwise_table_leaves_out_habits_books_and_sleep_but_keeps_water(no_model):
+    import uuid
+    from datetime import date
+    from decimal import Decimal
+
+    day = date(2026, 12, 5)
+    money = tracker_lists.default_list(USER)["id"]
+    lists = {
+        "habit": tracker_lists.create_list(USER, "Habits", "habit")["id"],
+        "reading": tracker_lists.create_list(USER, "Books", "reading")["id"],
+        "average": tracker_lists.create_list(USER, "Sleep", "average")["id"],
+        "total": tracker_lists.create_list(USER, "Water", "total")["id"],
+    }
+
+    for list_id, amount, unit, category in [
+        (money, "400", "rs", "petrol"), (lists["habit"], "1", "", "meditate"), (lists["reading"], "1", "book", "dune"),
+        (lists["average"], "7", "hours", "sleep"), (lists["total"], "500", "ml", "water"),
+    ]:
+        assert tracker_repo.save_record(USER, str(uuid.uuid4()), Decimal(amount), unit, category, day, "m", "c", list_id=list_id)
+
+    table = said(ask("show my total listwise"))
+
+    assert "| Expenses |" in table and "| Water |" in table
+    for left_out in ("Habits", "Books", "Sleep"):
+        assert f"| {left_out} |" not in table
+
+
+def test_a_list_named_in_the_question_is_shown_even_when_it_is_an_average(no_model):
+    import uuid
+    from datetime import date
+    from decimal import Decimal
+
+    sleep = tracker_lists.create_list(USER, "Sleep", "average")
+    tracker_repo.save_record(USER, str(uuid.uuid4()), Decimal("7"), "hours", "sleep", date(2026, 12, 5), "m", "c", list_id=sleep["id"])
+
+    assert "Sleep" in said(ask("show my total in sleep listwise"))

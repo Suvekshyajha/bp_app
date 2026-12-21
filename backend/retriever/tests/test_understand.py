@@ -432,3 +432,21 @@ def test_a_total_over_two_things_is_not_split():
 
     message = "how much did I spend on lunch and dinner this month"
     assert tracker_parse.split_side(message) == (message, "")
+
+
+def test_the_reading_model_never_puts_a_number_into_a_habit_or_reading_list():
+    habits = {"id": "h1", "name": "Habits", "kind": "habit", "is_default": False, "checklist": False}
+    default = {"id": "d1", "name": "Expenses", "kind": "spending", "is_default": True, "checklist": False}
+
+    found = understand.records_from([record("coffee", "50", "rs", list="Habits")], "coffee 50 rs", [default, habits], [], TODAY, False)
+
+    assert found["kind"] == "say" and "Habits is a habit list" in found["text"]
+
+
+def test_a_measure_list_asks_for_a_unit_even_when_the_user_said_no_unit_before():
+    water = {"id": "w1", "name": "Water", "kind": "total", "is_default": False, "checklist": False}
+    default = {"id": "d1", "name": "Expenses", "kind": "spending", "is_default": True, "checklist": False}
+
+    found = understand.records_from([record("water", "500", "", list="Water")], "water 500", [default, water], [], TODAY, True)
+
+    assert found["kind"] == "say" and "unit" in found["text"].lower()

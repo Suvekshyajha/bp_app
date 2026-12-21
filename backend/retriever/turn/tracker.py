@@ -641,7 +641,7 @@ async def _rules_for(state: TurnState) -> dict:
 
     # A number said for a habit or reading list is not a record of the kind it holds: say how to log there
     if destination["kind"] in tracker_kinds.KINDS:
-        return {"tracker": {"kind": "say", "text": _how_to_log(destination)}}
+        return {"tracker": {"kind": "say", "text": tracker_kinds.how_to_log(destination)}}
 
     workout = destination["kind"] == "workout"
 
@@ -722,15 +722,6 @@ async def _rules_for(state: TurnState) -> dict:
         return await _with_exercises(state, found, exercises)
 
     return {"tracker": found}
-
-
-def _how_to_log(target: dict) -> str:
-    name = target["name"]
-
-    if target["kind"] == "habit":
-        return f'{name} is a habit list. Tell me what you did, for example "meditated in {name}".'
-
-    return f'{name} is a reading list. Tell me the book, for example "finished Dune in {name}".'
 
 
 async def _kinds_first(state: TurnState, message: str) -> dict | None:
@@ -926,6 +917,9 @@ async def _table_reply(user_id: str, found: dict, view: str) -> str:
     if found.get("list_ids"):
         by_id = {entry["id"]: entry for entry in lists}
         lists = [by_id[list_id] for list_id in found["list_ids"] if list_id in by_id]  # in the order they were said
+    else:
+        # all lists: a habit's days, a book count or a sleep average are not totals to add to the rest
+        lists = [entry for entry in lists if entry["kind"] not in ("habit", "reading", "average")]
 
     parts = []
 
