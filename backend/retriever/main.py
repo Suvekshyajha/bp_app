@@ -144,140 +144,15 @@ def to_retrieved_message(item: dict) -> chat_pb2.RetrievedMessage:
 
 # ---------- Who may call this service ----------
 
-class CallLogInterceptor(grpc.aio.ServerInterceptor):
-    """Continues the caller's trace and logs every refused or failed call once.
-
-    The request id arrives in the gRPC metadata. Servicers abort without
-    logging; this writes one line with the method, status code, user and
-    the message the caller gets (never the question or any stored text).
-    """
-
-    async def intercept_service(self, continuation, handler_call_details):
-        handler = await continuation(handler_call_details)
-        if handler is None:
-            return None
-
-        method = handler_call_details.method.rsplit("/", 1)[-1]
-        request_id = dict(handler_call_details.invocation_metadata or ()).get("x-request-id")
-
-        def failed(request, context, error):
-            if isinstance(error, grpc.aio.AbortError):
-                logger.warning(
-                    "%s refused: %s user=%s detail=%s",
-                    method, context.code().name if context.code() else "-",
-                    getattr(request, "user_id", "") or "-", context.details() or "",
-                )
-            else:
-                logger.exception("%s failed: user=%s", method, getattr(request, "user_id", "") or "-")
-
-        if handler.unary_unary:
-            inner = handler.unary_unary
-
-            async def unary_unary(request, context):
-                set_request_id(request_id)
-                try:
-                    return await inner(request, context)
-                except Exception as error:
-                    failed(request, context, error)
-                    raise
-
-            return grpc.unary_unary_rpc_method_handler(
-                unary_unary,
-                request_deserializer=handler.request_deserializer,
-                response_serializer=handler.response_serializer,
-            )
-
-        if handler.unary_stream:
-            inner = handler.unary_stream
-
-            async def unary_stream(request, context):
-                set_request_id(request_id)
-                try:
-                    async for response in inner(request, context):
-                        yield response
-                except Exception as error:
-                    failed(request, context, error)
-                    raise
-
-            return grpc.unary_stream_rpc_method_handler(
-                unary_stream,
-                request_deserializer=handler.request_deserializer,
-                response_serializer=handler.response_serializer,
-            )
-
-        return handler
-
-
-class ServiceTokenInterceptor(grpc.aio.ServerInterceptor):
-    """Rejects every call that does not carry the shared secret.
-
-    The secret travels in the `authorization` metadata ("Bearer <token>"),
-    so it must go over TLS or a private network.
-    """
-
-    def __init__(self, token: str):
-        self._expected = f"Bearer {token}".encode()
-
-        async def deny(request, context):
-            await context.abort(
-                grpc.StatusCode.UNAUTHENTICATED,
-                "Missing or wrong service token.",
-            )
-
-        self._deny = grpc.unary_unary_rpc_method_handler(deny)
-
-    async def intercept_service(self, continuation, handler_call_details):
-        metadata = dict(handler_call_details.invocation_metadata or ())
-        given = metadata.get("authorization", "")
-
-        if isinstance(given, str):
-            given = given.encode()
-
-        if not hmac.compare_digest(given, self._expected):
-            return self._deny
-
-        return await continuation(handler_call_details)
-
-
-def server_interceptors(token: str | None) -> list:
-    """Logging first, so it also logs calls the token check refuses. No
-    token only with CHAT_ALLOW_NO_AUTH, for local development."""
-
-    interceptors = [CallLogInterceptor()]
-    if token:
-        interceptors.append(ServiceTokenInterceptor(token))
-    return interceptors
-
-
-def read_file(path: str) -> bytes:
-    with open(path, "rb") as handle:
-        return handle.read()
+# CallLogInterceptor, ServiceTokenInterceptor and server_interceptors: common/grpc_server.py
+from common.grpc_server import (  # noqa: E402,F401
+    CallLogInterceptor, ServiceTokenInterceptor, server_interceptors,
+)
+from common import grpc_server  # noqa: E402
 
 
 def add_port(server: grpc.aio.Server) -> None:
-    address = f"{BIND_HOST}:{PORT}"
-
-    if TLS_CERT and TLS_KEY:
-        credentials = grpc.ssl_server_credentials(
-            [(read_file(TLS_KEY), read_file(TLS_CERT))],
-            root_certificates=read_file(TLS_CLIENT_CA) if TLS_CLIENT_CA else None,
-            require_client_auth=bool(TLS_CLIENT_CA),
-        )
-        server.add_secure_port(address, credentials)
-        logger.info("Listening on %s with TLS%s", address, " (mTLS)" if TLS_CLIENT_CA else "")
-        return
-
-    if TLS_CERT or TLS_KEY:
-        raise RuntimeError("Set both CHAT_TLS_CERT and CHAT_TLS_KEY, or neither.")
-
-    server.add_insecure_port(address)
-    logger.warning("Listening on %s WITHOUT TLS", address)
-
-    if BIND_HOST not in ("127.0.0.1", "localhost", "::1"):
-        logger.warning(
-            "This port is open to the network without encryption. "
-            "Use TLS (CHAT_TLS_CERT / CHAT_TLS_KEY) or a private network."
-        )
+    grpc_server.add_port(server, BIND_HOST, PORT, TLS_CERT, TLS_KEY, TLS_CLIENT_CA, "CHAT")
 
 
 def saved_context(items: list[dict]) -> list[dict]:
