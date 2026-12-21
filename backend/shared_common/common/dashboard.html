@@ -211,11 +211,14 @@ th { color: var(--ink2); font-weight: 500; font-size: 12px; }
   const ago = (s) => (s < 1 ? "now" : s < 90 ? `${Math.round(s)} s ago` : `${Math.round(s / 60)} min ago`);
 
   // ---------- What the numbers mean ----------
-  const ORDER = ["groq", "gemini", "cohere", "exa", "tavily", "wikipedia", "duckduckgo"];
+  // "records" is the calls the chat makes to the records service; "records (served)" is the calls that service
+  // receives. They never share a page, so they share a colour: the entity, not the side of the call.
+  const ORDER = ["groq", "gemini", "cohere", "exa", "tavily", "wikipedia", "duckduckgo", "records"];
   const slots = [...ORDER]; // a provider keeps its colour: the entity, never its rank
   function colour(name) {
-    let place = slots.indexOf(name);
-    if (place < 0) { slots.push(name); place = slots.length - 1; }
+    const entity = name.replace(/ \(served\)$/, "");
+    let place = slots.indexOf(entity);
+    if (place < 0) { slots.push(entity); place = slots.length - 1; }
     return place < 8 ? `var(--s${place + 1})` : "var(--neutral)";
   }
 
@@ -692,11 +695,15 @@ th { color: var(--ink2); font-weight: 500; font-size: 12px; }
     if (!paused) timer = setTimeout(poll, 2000);
   }
 
+  // Every service has its own page on its own port. This one is left out of the list.
+  const SERVICES = [["retriever", 9101], ["ingestion worker", 9102], ["records", 9103]];
+
   function peers() {
+    const others = SERVICES.filter(([, port]) => String(port) !== location.port);
+
     $("#foot").replaceChildren(
       h("span", { text: "Other services:" }),
-      h("a", { href: `${location.protocol}//${location.hostname}:9101/`, text: "retriever (9101)" }),
-      h("a", { href: `${location.protocol}//${location.hostname}:9102/`, text: "ingestion worker (9102)" }),
+      ...others.map(([name, port]) => h("a", { href: `${location.protocol}//${location.hostname}:${port}/`, text: `${name} (${port})` })),
       h("a", { href: "metrics", text: "Prometheus text" }),
       h("span", { text: "Counts and times only: nothing a user wrote is ever shown here." }));
   }

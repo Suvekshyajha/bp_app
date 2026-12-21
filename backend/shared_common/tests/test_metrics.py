@@ -270,3 +270,26 @@ def test_a_port_in_use_turns_it_off_without_stopping_the_service(monkeypatch):
         monkeypatch.delenv("METRICS_TOKEN", raising=False)
 
         assert metrics.start(9101) is None
+
+
+# ---------- the page links its services and colours records ----------
+
+def test_the_footer_lists_every_service_and_leaves_out_the_page_itself():
+    page = metrics.DASHBOARD.read_text(encoding="utf-8")
+
+    for name, port in (("retriever", 9101), ("ingestion worker", 9102), ("records", 9103)):
+        assert f'["{name}", {port}]' in page
+
+    assert "String(port) !== location.port" in page   # the service you are looking at is not linked to itself
+
+
+def test_records_and_records_served_keep_one_colour_and_the_others_keep_theirs():
+    page = metrics.DASHBOARD.read_text(encoding="utf-8")
+
+    order = page.split("const ORDER = [", 1)[1].split("]", 1)[0]
+    names = [part.strip().strip('"') for part in order.split(",")]
+
+    # the first seven did not move; records takes the eighth and last colour
+    assert names == ["groq", "gemini", "cohere", "exa", "tavily", "wikipedia", "duckduckgo", "records"]
+    assert len(names) <= 8   # the page has eight colours; a ninth would be grey
+    assert '.replace(/ \\(served\\)$/, "")' in page   # "records (served)" is the same colour as "records"
