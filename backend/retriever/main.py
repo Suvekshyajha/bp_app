@@ -8,7 +8,6 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
 import grpc
-import groq
 from google.protobuf.timestamp_pb2 import Timestamp
 
 import chat_pb2
@@ -16,6 +15,7 @@ import chat_pb2_grpc
 
 import facts
 import facts_repo
+import llm_client
 import journal_repo
 import tracker_budget
 import tracker_lists
@@ -346,19 +346,23 @@ class ChatServicer(chat_pb2_grpc.ChatServiceServicer):
                 "The language model is not answering right now. Try again in a moment.",
             )
 
-        except groq.RateLimitError:
-            await context.abort(
-                grpc.StatusCode.RESOURCE_EXHAUSTED,
-                "The language model is busy. Try again shortly.",
-            )
+        except llm_client.LLMStatusError as error:
+            if error.status_code == 429:
+                await context.abort(
+                    grpc.StatusCode.RESOURCE_EXHAUSTED,
+                    "The language model is busy. Try again shortly.",
+                )
 
-        except groq.APITimeoutError:
+            logger.error("Chat turn failed: the model answered %s", error.status_code)
+            await context.abort(grpc.StatusCode.INTERNAL, "Internal error.")
+
+        except llm_client.LLMTimeoutError:
             await context.abort(
                 grpc.StatusCode.DEADLINE_EXCEEDED,
                 "The language model took too long to answer.",
             )
 
-        except groq.APIConnectionError:
+        except llm_client.LLMConnectionError:
             await context.abort(
                 grpc.StatusCode.UNAVAILABLE,
                 "Could not reach the language model.",

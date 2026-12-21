@@ -5,8 +5,7 @@ import asyncio
 from contextlib import asynccontextmanager
 
 import grpc
-import groq
-import httpx
+import llm_client
 import pytest
 
 from common import resilience
@@ -103,22 +102,14 @@ def test_someone_elses_chat_is_not_found(session_factory, model, indexed, retrie
     assert run(scenario) == grpc.StatusCode.NOT_FOUND
 
 
-def groq_error(cls):
-    http_request = httpx.Request("POST", "http://groq.test")
-
-    if cls is groq.RateLimitError:
-        return cls("limit", response=httpx.Response(429, request=http_request), body=None)
-
-    if cls is groq.APITimeoutError:
-        return cls(request=http_request)
-
-    return cls(request=http_request)
+def model_error(cls):
+    return llm_client.LLMStatusError(429) if cls is llm_client.LLMStatusError else cls("model problem")
 
 
 @pytest.mark.parametrize("error_class, status", [
-    (groq.RateLimitError, grpc.StatusCode.RESOURCE_EXHAUSTED),
-    (groq.APITimeoutError, grpc.StatusCode.DEADLINE_EXCEEDED),
-    (groq.APIConnectionError, grpc.StatusCode.UNAVAILABLE),
+    (llm_client.LLMStatusError, grpc.StatusCode.RESOURCE_EXHAUSTED),
+    (llm_client.LLMTimeoutError, grpc.StatusCode.DEADLINE_EXCEEDED),
+    (llm_client.LLMConnectionError, grpc.StatusCode.UNAVAILABLE),
 ])
 def test_model_problems_become_the_right_status(
     session_factory, model, indexed, retrieved, monkeypatch, error_class, status
@@ -126,7 +117,7 @@ def test_model_problems_become_the_right_status(
     import turn
 
     async def failing_stream(query, context, history=None):
-        raise groq_error(error_class)
+        raise model_error(error_class)
         yield  # makes this an async generator
 
     monkeypatch.setattr(turn.answer, "stream_response", failing_stream)

@@ -264,6 +264,17 @@ def retrieved(monkeypatch):
     return fake
 
 @pytest.fixture(autouse=True)
+def one_model_client(monkeypatch):
+    """Every model call in a test goes through the main client, which each test fakes. The care and reader
+    clients are separate objects in production (the LLM service picks their keys); here they are off."""
+
+    import llm
+
+    monkeypatch.setattr(llm, "care_client", None)
+    monkeypatch.setattr(llm, "reader_client", None)
+
+
+@pytest.fixture(autouse=True)
 def no_real_models(monkeypatch):
     """No test may load a real embedding model (slow, may use the network)."""
     import common.embeddings as emb

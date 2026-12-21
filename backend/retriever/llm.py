@@ -6,61 +6,26 @@ import re
 from datetime import datetime, timezone
 
 from dotenv import load_dotenv
-from groq import AsyncGroq, Groq
 
 from common.sanitize import clean_for_prompt
 from prompt_budget import trim_history
 from common import usage
-import groq_backup
-import groq_guard
+import llm_client
 
 
 load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+# The model NAME is chosen here; the keys, the backup key and models, the retries and the circuit breaker
+# live in the LLM service (backend/llm), which this service reaches only through llm_client.
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 
-if not GROQ_API_KEY:
-    raise ValueError("GROQ_API_KEY is not configured")
-
-client = Groq(api_key=GROQ_API_KEY, timeout=30.0)
-async_client = AsyncGroq(api_key=GROQ_API_KEY, timeout=30.0)
-
-# Optional second key, used only by the care assessment (turn.assess_care).
-# None = that step uses the main client above.
-CARE_GROQ_API_KEY = os.getenv("CARE_GROQ_API_KEY")
-care_client = (
-    AsyncGroq(api_key=CARE_GROQ_API_KEY, timeout=30.0)
-    if CARE_GROQ_API_KEY
-    else None
-)
-
-def _backup_client(key: str):
-    return AsyncGroq(api_key=key, timeout=30.0, max_retries=0)
-
-
-# Reading what a message is for (understand.py) happens on every message, so it
-# uses the second key first and the main key only when that one runs out.
-# None = no second key: it uses the main client.
-_READER_KEY = os.getenv("GROQ_FALLBACK_API_KEY", "").strip()
-reader_client = (
-    groq_backup.WithBackup(_backup_client(_READER_KEY), async_client.with_options(max_retries=0), [])
-    if _READER_KEY
-    else None
-)
-
-# A second key and backup models for when a limit runs out (groq_backup.py)
-async_client = groq_backup.wrap(async_client, _backup_client)
-
-if care_client:
-    care_client = groq_backup.wrap(care_client, _backup_client)
-
-# Every call to Groq is counted, limited, retried with jitter and cut off while Groq is down
-async_client = groq_guard.wrap(async_client)
-care_client = groq_guard.wrap(care_client)
-reader_client = groq_guard.wrap(reader_client)
+# They look like the Groq clients they replace: chat.completions.create(...). The service uses the main
+# key when no care or reader key is configured there, so these always exist.
+async_client = llm_client.main
+care_client = llm_client.care
+reader_client = llm_client.reader
 
 # The whole prompt (system + history + retrieved excerpts + question) must
 # stay under this many characters. History gets whatever the other parts
@@ -774,25 +739,6 @@ async def stream_journal(question: str, block: str):
 
         if chunk.choices and chunk.choices[0].delta.content:
             yield chunk.choices[0].delta.content
-
-
-def generate_response(
-    query: str,
-    context: list[dict],
-    history: list[dict] | None = None,
-    documents: list[dict] | None = None,
-    available_documents: list[str] | None = None,
-) -> str:
-
-    response = client.chat.completions.create(
-        model=GROQ_MODEL,
-        messages=build_messages(
-            query, context, history, documents, available_documents
-        ),
-        temperature=0.3,
-    )
-
-    return response.choices[0].message.content or ""
 
 
 async def stream_response(

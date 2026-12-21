@@ -26,8 +26,7 @@ import time
 from contextlib import asynccontextmanager
 
 import grpc
-import groq
-import httpx
+import llm_client
 import pytest
 
 import chat_pb2
@@ -494,8 +493,7 @@ def test_cancel_leaves_no_orphan_task_behind(session_factory, db, model, indexed
 
 
 def groq_rate_limit():
-    http_request = httpx.Request("POST", "http://groq.test")
-    return groq.RateLimitError("limit", response=httpx.Response(429, request=http_request), body=None)
+    return llm_client.LLMStatusError(429)
 
 
 def test_groq_failing_after_two_tokens_gives_those_tokens_then_an_error_and_saves_no_answer(
