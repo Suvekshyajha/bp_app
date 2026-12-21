@@ -1631,3 +1631,22 @@ a.primary-button { text-decoration: none; }
 .insights-sentence { margin: 0; font-size: 14px; }
 .insights-mood { display: grid; gap: 10px; }
 .insights-activity { display: grid; gap: 8px; }
+
+/* Habit, measure and reading lists on the Tracker page */
+.kind-overview { display: grid; gap: 14px; }
+.kind-habits, .kind-books { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.kind-habits { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.kind-habit { display: grid; gap: 4px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md, 12px); background: var(--surface); font-size: 13.5px; }
+.kind-habit strong { font-size: 15px; text-transform: capitalize; }
+.kind-habit span { color: var(--text-muted); }
+.kind-habit .kind-done { color: var(--success); font-weight: 650; }
+.kind-habit .lib-upload { justify-self: start; margin-top: 6px; }
+.kind-measures { display: grid; gap: 18px; }
+.kind-measure { display: grid; gap: 8px; }
+.kind-measure h3 { margin: 0; font-size: 14px; }
+.kind-bars { display: flex; align-items: flex-end; gap: 4px; height: 84px; margin: 0; padding: 0; list-style: none; }
+.kind-bars li { position: relative; display: flex; flex: 1 1 0; max-width: 32px; height: 100%; align-items: flex-end; }
+.kind-bar { display: block; width: 100%; border-radius: 4px 4px 0 0; background: var(--primary); }
+.kind-books li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.kind-title { text-transform: capitalize; font-weight: 600; }
+.kind-books time { color: var(--text-muted); font-size: 13px; }

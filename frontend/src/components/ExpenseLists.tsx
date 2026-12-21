@@ -4,6 +4,11 @@ import { PlusIcon } from "./Icons";
 
 const MAX_NAME = 40;
 
+const KIND_NAMES: Record<TrackerList["kind"], string> = {
+  spending: "Spending list", workout: "Workout list", habit: "Habit list", total: "Measure that adds up",
+  average: "Measure that averages", reading: "Reading list",
+};
+
 // The user's lists as tabs, a form to make a new one, and the open list's
 // title with rename and delete. Every list can be renamed, emptied or deleted.
 // Creating and renaming report back an error message (or null), so a failure
@@ -109,6 +114,10 @@ export function ExpenseLists({
               onChange={(event) => setKind(event.target.value as TrackerList["kind"])}>
               <option value="spending">Spending (money, with totals)</option>
               <option value="workout">Workout (with streaks)</option>
+              <option value="habit">Habit (daily, with streaks)</option>
+              <option value="total">Measure that adds up (water, steps)</option>
+              <option value="average">Measure that averages (sleep, mood)</option>
+              <option value="reading">Reading (books finished)</option>
             </select>
           </div>
           <button type="submit" className="lib-upload" disabled={busy || name.trim() === ""}>Create list</button>
@@ -139,7 +148,7 @@ export function ExpenseLists({
           <>
             <div>
               <h2>{selected.name}</h2>
-              <span className="expense-kind">{selected.kind === "workout" ? "Workout list" : "Spending list"}</span>
+              <span className="expense-kind">{KIND_NAMES[selected.kind]}</span>
             </div>
             <div className="tracker-menu"
               onKeyDown={(event) => { if (event.key === "Escape") setMenuId(null); }}

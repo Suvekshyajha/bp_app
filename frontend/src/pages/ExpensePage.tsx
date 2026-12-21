@@ -21,6 +21,8 @@ import { ExpenseForm } from "../components/ExpenseForm";
 import { ExpenseLists } from "../components/ExpenseLists";
 import { ExpenseMonths } from "../components/ExpenseMonths";
 import { ExpenseTotals } from "../components/ExpenseTotals";
+import { KindForm } from "../components/KindForm";
+import { KindOverview } from "../components/KindOverview";
 import { FileIcon, JournalIcon, SearchIcon, WalletIcon } from "../components/Icons";
 import { StatCard } from "../components/StatCard";
 import { WorkoutOverview } from "../components/WorkoutOverview";
@@ -43,6 +45,8 @@ const FILTERS: { id: DateFilter; label: string }[] = [
 ];
 
 interface Listed { items: ExpenseRecord[]; total: number; matched: number }
+
+const EXTRA_KINDS: TrackerList["kind"][] = ["habit", "total", "average", "reading"]; // lists with their own summary
 
 const DEFAULT_GOAL = 3; // workout days wanted per week until the user picks another
 
@@ -76,6 +80,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [months, setMonths] = useState<{ rows: MonthTotal[]; capped: boolean } | null>(null);
   const [training, setTraining] = useState<{ items: ExpenseRecord[]; capped: boolean; since: string } | null>(null);
+  const [overview, setOverview] = useState<{ items: ExpenseRecord[]; capped: boolean } | null>(null); // habit, measure and reading lists
   const [goals, setGoals] = useState<Record<string, number>>({});
   const [list, setList] = useState<Listed | null>(null);
   const [totals, setTotals] = useState<ExpenseTotal[] | null>(null);
@@ -158,7 +163,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
       getRecordTotals({ from: rangeFrom ?? ALL_FROM, to: rangeTo ?? ALL_TO, category: category || undefined, listId: selectedId }),
       // The month breakdown (money lists) and the training overview (workout lists) cover the
       // last twelve months, whatever the date filter is
-      kind === "spending" || kind === "workout"
+      kind === "spending" || kind === "workout" || (kind !== null && EXTRA_KINDS.includes(kind))
         ? getRecords({ from: monthsBack(new Date(), 11), limit: MONTH_RECORDS, listId: selectedId })
         : Promise.resolve(null),
     ])
@@ -172,6 +177,9 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
           recent && kind === "workout"
             ? { items: recent.items, capped: recent.matched > recent.items.length, since: monthsBack(new Date(), 11) }
             : null,
+        );
+        setOverview(
+          recent && kind !== null && EXTRA_KINDS.includes(kind) ? { items: recent.items, capped: recent.matched > recent.items.length } : null,
         );
         setLoadError("");
       })
@@ -261,6 +269,26 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     }
   };
 
+  // "Done today" on a habit: the same save as the form, under a new id
+  const markDone = async (habit: string) => {
+    if (savingRef.current || !selectedId) return;
+
+    savingRef.current = true;
+    setError("");
+    setNotice("");
+
+    try {
+      await saveRecord(crypto.randomUUID(), { amount: "1", unit: "", category: habit, entryDate: today, listId: selectedId });
+      setNotice(`${habit} done today.`);
+      load();
+      loadLists();
+    } catch (failure) {
+      if (!signedOut(failure)) setError(failure instanceof Error ? failure.message : "Could not save the record.");
+    } finally {
+      savingRef.current = false;
+    }
+  };
+
   const remove = async (record: ExpenseRecord) => {
     if (!window.confirm("Delete this record? This cannot be undone.")) return;
 
@@ -296,6 +324,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     setList(null);
     setTotals(null);
     setMonths(null);
+    setOverview(null);
     setEditing(null);
     setFormKey((key) => key + 1);
     setError("");
@@ -404,6 +433,8 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
 
   const checklist = selected?.checklist ?? false;
   const workout = kind === "workout";
+  const extra = kind !== null && EXTRA_KINDS.includes(kind);
+  const simple = kind === "habit" || kind === "reading"; // saved as an amount of 1: a name and a day are all that is asked
   const goal = selectedId ? (goals[selectedId] ?? readGoal(selectedId)) : DEFAULT_GOAL;
 
   const chooseGoal = (days: number) => {
@@ -503,6 +534,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
             </div>
           </section>
 
+          {!extra && (
           <div className="tracker-stats">
             <StatCard icon={<WalletIcon />}
               title={workout ? "Workouts" : checklist ? "Total price" : "Total spending"}
@@ -562,8 +594,19 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
               </>
             )}
           </div>
+          )}
 
-          {!workout && (
+          {extra && kind && !(loadError && !overview) && (
+            <KindOverview
+              kind={kind as "habit" | "total" | "average" | "reading"}
+              records={overview?.items ?? null}
+              capped={overview?.capped ?? false}
+              today={today}
+              onMarkDone={(habit) => void markDone(habit)}
+            />
+          )}
+
+          {!workout && !extra && (
             <div className="tracker-analytics">
               {kind === "spending" && !(loadError && !months) && <ExpenseMonths months={months?.rows ?? null} capped={months?.capped ?? false} />}
               {!(loadError && !totals) && <ExpenseTotals totals={totals} label={rangeLabel} />}
@@ -588,6 +631,19 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
 
           <section className="journal-card" aria-label={editing ? "Change record" : "Add a record"}>
             <div className="journal-card-head"><h2>{editing ? "Change record" : "Add a record"}</h2></div>
+            {simple ? (
+              <KindForm
+                key={formKey}
+                kind={kind as "habit" | "reading"}
+                editing={editing}
+                today={today}
+                saving={saving}
+                error={error}
+                suggestions={kind === "habit" ? [...new Set((overview?.items ?? []).map((item) => item.category))] : []}
+                onSave={save}
+                onCancel={() => { setEditing(null); setFormKey((key) => key + 1); setError(""); }}
+              />
+            ) : (
             <ExpenseForm
               key={formKey}
               units={units}
@@ -600,12 +656,13 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
               onSave={save}
               onCancel={() => { setEditing(null); setFormKey((key) => key + 1); setError(""); }}
             />
+            )}
             {notice && <p className="journal-restore" role="status">{notice}</p>}
           </section>
 
           <section id="expense-records" className="journal-card" aria-label="Records">
             <div className="journal-card-head">
-              <h2>{workout ? "Workout history" : checklist ? "Shopping list" : "Transaction history"}</h2>
+              <h2>{workout ? "Workout history" : checklist ? "Shopping list" : extra ? "History" : "Transaction history"}</h2>
               {list && <span>{list.matched === 1 ? "1 record" : list.matched + " records"}</span>}
             </div>
             {loadError && (
@@ -626,7 +683,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
             ) : (
               <>
               <div className="tracker-table-head" aria-hidden="true">
-                <span>Date</span><span>{workout ? "Exercise" : "Category"}</span><span>{workout ? "Details" : "Amount"}</span><span>Actions</span>
+                <span>Date</span><span>{workout ? "Exercise" : kind === "habit" ? "Habit" : kind === "reading" ? "Title" : "Category"}</span><span>{workout ? "Details" : simple ? "" : "Amount"}</span><span>Actions</span>
               </div>
               <ul className={"expense-list tracker-table" + (checklist ? " has-ticks" : "")}>
                 {list.items.map((record) => (
@@ -641,7 +698,11 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
                       <strong>
                         {workout
                           ? describeWorkout(record) || "no details"
-                          : checklist && Number(record.amount) === 0
+                          : kind === "habit"
+                            ? "Done"
+                            : kind === "reading"
+                              ? "Finished"
+                              : checklist && Number(record.amount) === 0
                             ? "no price yet"
                             : formatAmount(record.amount) + (record.unit ? " " + record.unit : "")}
                       </strong>

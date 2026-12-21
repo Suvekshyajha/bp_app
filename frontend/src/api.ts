@@ -656,7 +656,7 @@ export async function getRecordTotals(
 
 // ---------- Tracker lists (Groceries, Workouts, ...) ----------
 
-interface ServerList { id: string; name: string; kind: "spending" | "workout"; is_default: boolean; count: number; checklist?: boolean }
+interface ServerList { id: string; name: string; kind: TrackerList["kind"]; is_default: boolean; count: number; checklist?: boolean }
 
 const toList = (l: ServerList): TrackerList => ({
   id: l.id, name: l.name, kind: l.kind, isDefault: l.is_default, count: l.count, checklist: !!l.checklist,
