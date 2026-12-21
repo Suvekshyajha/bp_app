@@ -275,9 +275,12 @@ async def test_the_default_list_is_made_when_needed_and_lists_are_checked(record
     created = await records.CreateTrackerList(pb.CreateTrackerListRequest(user_id=U, name="  #Groceries ", kind="spending", checklist=True))
     assert created.found and created.list.name == "Groceries" and created.list.checklist
 
-    assert not (await records.CreateTrackerList(pb.CreateTrackerListRequest(user_id=U, name="groceries", kind="spending"))).found
-    assert not (await records.CreateTrackerList(pb.CreateTrackerListRequest(user_id=U, name="x", kind="nonsense"))).found
-    assert not (await records.CreateTrackerList(pb.CreateTrackerListRequest(user_id=U, name="y" * 41, kind="spending"))).found
+    taken = pb.CreateTrackerListRequest(user_id=U, name="groceries", kind="spending")
+    assert await code_of(records.CreateTrackerList(taken)) == grpc.StatusCode.ALREADY_EXISTS
+    bad_kind = pb.CreateTrackerListRequest(user_id=U, name="x", kind="nonsense")
+    assert await code_of(records.CreateTrackerList(bad_kind)) == grpc.StatusCode.INVALID_ARGUMENT
+    too_long = pb.CreateTrackerListRequest(user_id=U, name="y" * 41, kind="spending")
+    assert await code_of(records.CreateTrackerList(too_long)) == grpc.StatusCode.INVALID_ARGUMENT
 
     renamed = await records.RenameTrackerList(pb.RenameTrackerListRequest(user_id=U, list_id=created.list.id, name="Shopping"))
     assert renamed.list.name == "Shopping"
@@ -349,3 +352,64 @@ async def test_the_service_never_logs_what_the_user_wrote(records, caplog):
     await save_record(records, "123456", "rs", "secretcategory")
 
     assert "TOPSECRET" not in caplog.text and "secretcategory" not in caplog.text and "123456" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_the_list_cap_and_a_foreign_list_have_their_own_answers(records, monkeypatch):
+    import tracker_lists
+
+    monkeypatch.setattr(tracker_lists, "MAX_LISTS_PER_USER", 3)   # the default list counts
+    await records.CreateTrackerList(pb.CreateTrackerListRequest(user_id=U, name="One", kind="spending"))
+    await records.CreateTrackerList(pb.CreateTrackerListRequest(user_id=U, name="Two", kind="spending"))
+
+    full = pb.CreateTrackerListRequest(user_id=U, name="Three", kind="spending")
+    assert await code_of(records.CreateTrackerList(full)) == grpc.StatusCode.RESOURCE_EXHAUSTED
+
+    mine = (await records.CreateTrackerList(pb.CreateTrackerListRequest(user_id="user-2", name="Mine", kind="spending"))).list
+    assert await code_of(records.RenameTrackerList(pb.RenameTrackerListRequest(user_id=U, list_id=mine.id, name="Stolen"))) \
+        == grpc.StatusCode.NOT_FOUND
+    assert await code_of(records.DeleteTrackerList(pb.TrackerListIdRequest(user_id=U, list_id=mine.id))) == grpc.StatusCode.NOT_FOUND
+    assert await code_of(records.ClearTrackerList(pb.TrackerListIdRequest(user_id=U, list_id=mine.id))) == grpc.StatusCode.NOT_FOUND
+
+    one = (await records.ListTrackerLists(pb.UserRequest(user_id=U))).lists[1]
+    clash = pb.RenameTrackerListRequest(user_id=U, list_id=one.id, name="two")
+    assert await code_of(records.RenameTrackerList(clash)) == grpc.StatusCode.ALREADY_EXISTS
+
+
+@pytest.mark.asyncio
+async def test_the_cap_on_records_answers_resource_exhausted_for_a_page_edit_too(records, monkeypatch):
+    import tracker_repo
+
+    monkeypatch.setattr(tracker_repo, "MAX_RECORDS_PER_USER", 1)
+    await save_record(records, "1")
+
+    assert not (await records.SaveRecord(pb.SaveRecordRequest(
+        user_id=U, id=new_id(), amount="2", category="x", entry_date=today(),
+    ))).saved
+
+
+@pytest.mark.asyncio
+async def test_what_the_user_wrote_is_encrypted_at_rest(records):
+    import sqlite3
+
+    from database import engine
+
+    gym = (await records.CreateTrackerList(pb.CreateTrackerListRequest(user_id=U, name="SECRETGYM", kind="workout"))).list
+    await records.SaveJournal(pb.SaveJournalRequest(
+        user_id=U, id="e1", title="SECRETTITLE", content="SECRETBODY", entry_date="2026-12-01", mood=4, tags=["secrettag"]))
+    version = (await records.JournalWithoutVector(pb.JournalWithoutVectorRequest(user_id=U, limit=5))).entries[0].updated_at
+    await records.SetJournalVector(pb.SetJournalVectorRequest(user_id=U, id="e1", vector="[0.123456]", updated_at=version))
+    await save_record(
+        records, "0", "SECRETUNIT", "secretcat", list_id=gym.id, has_detail=True, detail=pb.WorkoutDetail(sets=777, weight="88.5", weight_unit="kg"))
+    await records.SetBudget(pb.SetBudgetRequest(user_id=U, list_id=(await records.DefaultTrackerList(pb.UserRequest(user_id=U))).id,
+                                                amount="123456", unit="SECRETBUD"))
+
+    path = engine.url.database
+    with sqlite3.connect(path) as connection:
+        dump = "\n".join(
+            str(row) for table in ("journal_entries", "tracker_lists", "tracker_records", "unit_rates")
+            for row in connection.execute(f"SELECT * FROM {table}")
+        )
+
+    for secret in ("SECRET", "secret", "0.123456", "88.5", "123456"):
+        assert secret not in dump

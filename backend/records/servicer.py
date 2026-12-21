@@ -333,7 +333,7 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
 
         value = validation.amount(request.amount, allow_zero=bool(target and target["checklist"]) or (is_workout and bool(detail)))
         category = validation.text(request.category, validation.MAX_CATEGORY_CHARS)
-        unit = validation.text(request.unit, validation.MAX_UNIT_CHARS)
+        unit = validation.unit(request.unit, validation.MAX_UNIT_CHARS)
         when = validation.day(request.entry_date)
 
         if not record_id or value is None or not category or unit is None or when is None:
@@ -376,7 +376,7 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
             fields["amount"] = value
 
         if request.has_unit:
-            unit = validation.text(request.unit, validation.MAX_UNIT_CHARS)
+            unit = validation.unit(request.unit, validation.MAX_UNIT_CHARS)
             invalid = invalid or unit is None
             fields["unit"] = unit
 
@@ -494,25 +494,68 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
 
     async def CreateTrackerList(self, request, context):
         user = await self._user(request, context)
+        name = tracker_lists.clean_name(request.name)
 
-        return self._one(await asyncio.to_thread(
-            tracker_lists.create_list, user, request.name, request.kind, request.checklist,
-        ))
+        if not name or len(name) > tracker_lists.MAX_NAME_CHARS or request.kind not in tracker_lists.KINDS:
+            await context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT,
+                f"A list needs a name of 1 to {tracker_lists.MAX_NAME_CHARS} characters and a kind.",
+            )
+
+        made = await asyncio.to_thread(tracker_lists.create_list, user, name, request.kind, request.checklist)
+
+        if made is None:
+            held = await asyncio.to_thread(tracker_lists.all_lists, user)
+
+            if len(held) >= tracker_lists.MAX_LISTS_PER_USER:
+                await context.abort(
+                    grpc.StatusCode.RESOURCE_EXHAUSTED, f"You can keep at most {tracker_lists.MAX_LISTS_PER_USER} lists.",
+                )
+
+            await context.abort(grpc.StatusCode.ALREADY_EXISTS, "You already have a list with that name.")
+
+        return self._one(made)
 
     async def RenameTrackerList(self, request, context):
         user = await self._user(request, context)
+        name = tracker_lists.clean_name(request.name)
 
-        return self._one(await asyncio.to_thread(tracker_lists.rename_list, user, request.list_id, request.name))
+        if not request.list_id or not name or len(name) > tracker_lists.MAX_NAME_CHARS:
+            await context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT, f"A list needs a name of 1 to {tracker_lists.MAX_NAME_CHARS} characters.",
+            )
+
+        if not await asyncio.to_thread(tracker_lists.get_list, user, request.list_id):
+            await context.abort(grpc.StatusCode.NOT_FOUND, "List not found.")
+
+        renamed = await asyncio.to_thread(tracker_lists.rename_list, user, request.list_id, name)
+
+        if renamed is None:
+            await context.abort(grpc.StatusCode.ALREADY_EXISTS, "You already have a list with that name.")
+
+        return self._one(renamed)
 
     async def DeleteTrackerList(self, request, context):
         user = await self._user(request, context)
+
+        if not request.list_id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "A list id is required.")
+
+        if await asyncio.to_thread(tracker_lists.get_list, user, request.list_id) is None:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "List not found.")
 
         return records_pb2.DeletedResponse(deleted=await asyncio.to_thread(tracker_lists.delete_list, user, request.list_id))
 
     async def ClearTrackerList(self, request, context):
         user = await self._user(request, context)
 
-        return records_pb2.DeletedResponse(deleted=await asyncio.to_thread(tracker_lists.clear_list, user, request.list_id))
+        if not request.list_id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "A list id is required.")
+
+        if not await asyncio.to_thread(tracker_lists.clear_list, user, request.list_id):
+            await context.abort(grpc.StatusCode.NOT_FOUND, "List not found.")
+
+        return records_pb2.DeletedResponse(deleted=True)
 
     async def SetBudget(self, request, context):
         user = await self._user(request, context)

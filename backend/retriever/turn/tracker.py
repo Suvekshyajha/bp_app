@@ -34,6 +34,7 @@ import facts_repo
 import journal_dates
 import journal_update
 import llm
+import records_client
 import repository
 import tracker_browse
 import tracker_lists
@@ -321,9 +322,30 @@ async def _budget_first(state: TurnState) -> dict | None:
     return {"tracker": {"kind": "say", "text": said["text"], "card_list_ids": said["list_ids"]}}
 
 
+# Words that say a message is about the user's records, so it must not be answered by the model alone
+_ABOUT_RECORDS = re.compile(
+    r"\b(?:journal|tracker|budget|expenses?|checklist|list|spent|paid|bought|tick|untick|workout|diary)\b", re.IGNORECASE,
+)
+RECORDS_DOWN_TEXT = (
+    "I can't reach your records (journal, trackers and budgets) just now, so nothing was saved or changed. "
+    "Please try again in a moment."
+)
+
+
 @_logged("read_tracker")
 async def node_read_tracker(state: TurnState) -> dict:
-    return await _budget_first(state) or await _delete_and_more(state) or await _read_with_side(state)
+    """What the message is for. If the records service cannot be reached, chat goes on:
+    a message that is about records gets this fixed text (nothing saved), every other one is ordinary chat."""
+
+    try:
+        return await _budget_first(state) or await _delete_and_more(state) or await _read_with_side(state)
+    except records_client.RecordsUnavailable:
+        message = state["query"]
+
+        if tracker_parse.numbers_in(message) or _ABOUT_RECORDS.search(message):
+            return {"tracker": {"kind": "say", "text": RECORDS_DOWN_TEXT}}
+
+        return {"tracker": None}
 
 
 async def _read_message(state: TurnState, answering: bool = True) -> dict:

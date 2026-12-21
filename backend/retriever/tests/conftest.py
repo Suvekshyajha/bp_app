@@ -27,6 +27,99 @@ os.environ["CARE_GROQ_API_KEY"] = ""  # the care step uses the faked main client
 
 
 # ---------------------------------------------------------------------------
+# The records service. The journal and the trackers live there, and this
+# service only reaches them through records_client, so the tests talk to a real
+# one: a separate process with its own database and keys (the two services use
+# the same module names, so they cannot share one Python process). It starts
+# once per run; every test starts with its tables emptied.
+# ---------------------------------------------------------------------------
+
+import pytest
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+
+RECORDS_TOKEN = "records-test-token-0123456789"
+RECORDS_TABLES = ("journal_entries", "tracker_records", "tracker_lists", "unit_rates")
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+
+        return probe.getsockname()[1]
+
+
+@pytest.fixture(scope="session")
+def records_service():
+    """A running records service. Yields the path of its database file."""
+
+    import pathlib
+
+    folder = tempfile.mkdtemp()
+    database = os.path.join(folder, "records.db")
+    port = _free_port()
+    environment = {
+        **os.environ,
+        "RECORDS_ENCRYPTION_KEYS": Fernet.generate_key().decode(),
+        "RECORDS_DATABASE_URL": "",
+        "RECORDS_DB_PATH": database,
+        "RECORDS_SERVICE_PORT": str(port),
+        "RECORDS_SERVICE_TOKEN": RECORDS_TOKEN,
+        "METRICS_PORT": "0",
+        "PYTHONPATH": "",
+    }
+    environment.pop("CHAT_SERVICE_TOKEN", None)
+    service = subprocess.Popen(
+        [sys.executable, "main.py"], cwd=pathlib.Path(__file__).parent.parent.parent / "records",
+        env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+    try:
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+                break
+            except OSError:
+                if service.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError("The records service did not start for the tests.")
+                time.sleep(0.1)
+
+        import records_client
+
+        records_client.configure(f"127.0.0.1:{port}", RECORDS_TOKEN)
+
+        yield database
+    finally:
+        service.terminate()
+        try:
+            service.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            service.kill()
+
+
+@pytest.fixture(autouse=True)
+def records(records_service):
+    """Every test starts with nothing in the records service."""
+
+    import records_client
+
+    records_client.configure()  # a test that pointed it elsewhere gets the real one back
+
+    with sqlite3.connect(records_service, timeout=10) as connection:
+        for table in RECORDS_TABLES:
+            try:
+                connection.execute(f"DELETE FROM {table}")
+            except sqlite3.OperationalError:
+                pass  # the service makes its tables when it starts
+
+    yield
+
+
+# ---------------------------------------------------------------------------
 # Shared fixtures for test_turn.py and test_grpc.py.
 #
 # They replace the model, the search and Qdrant with fakes by patching the

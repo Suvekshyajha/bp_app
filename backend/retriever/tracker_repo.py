@@ -1,56 +1,28 @@
-"""Number records (amount, unit, category, day): saving, finding, totals.
+"""Number records (amount, unit, category, day), through the records service.
 
-Amount, unit and category are encrypted at rest, so SQL cannot add them up:
-the user's own rows are read and totalled here, in Decimal. The number of
-records per user is capped, which keeps that cheap. Every query filters by
-user_id.
+The same functions this module has always had; each is now one call to the
+records service, which owns the data, adds up the totals and checks every value
+again. This service opens no records table. A save the service refuses (the
+list is not the user's, the user is at the cap, a value is not valid) answers
+False, as before; an unreachable service raises records_client.RecordsUnavailable.
 """
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date
 from decimal import Decimal
 
-from sqlalchemy.exc import IntegrityError
+import grpc
 
-from database import SessionLocal
-import tracker_lists
-import tracker_workout
-from models import TrackerRecord
+import records_client
+import records_convert as convert
+import records_pb2
 
 MAX_RECORDS_PER_USER = 5000
 
 
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _record(row: TrackerRecord) -> dict:
-    return {
-        "id": row.id,
-        "amount": Decimal(row.amount),
-        "unit": row.unit or "",
-        "category": row.category,
-        "date": row.entry_date,
-        "list_id": row.list_id,
-        "done": bool(row.done),
-        "detail": tracker_workout.loads(row.detail),
-    }
-
-
-def _mine(
-    db, user_id: str, date_from: date | None = None, date_to: date | None = None, list_id: str | None = None,
-):
-    query = db.query(TrackerRecord).filter(TrackerRecord.user_id == user_id)
-
-    if list_id:
-        query = query.filter(TrackerRecord.list_id == list_id)
-
-    if date_from:
-        query = query.filter(TrackerRecord.entry_date >= date_from)
-
-    if date_to:
-        query = query.filter(TrackerRecord.entry_date <= date_to)
-
-    return query
+def _is_no(error: records_client.RecordsError) -> bool:
+    return error.code in (
+        grpc.StatusCode.NOT_FOUND, grpc.StatusCode.INVALID_ARGUMENT, grpc.StatusCode.RESOURCE_EXHAUSTED,
+    )
 
 
 def save_record(
@@ -60,47 +32,20 @@ def save_record(
 ) -> bool:
     """Save a new record. False when the id already exists (nothing changes),
     or the user is at the cap. With replace, a record the user already has
-    under this id is edited instead (the Tracker page). A list_id
-    must be one of the user's own lists, or nothing is saved."""
+    under this id is edited instead (the Tracker page). A list_id must be one
+    of the user's own lists, or nothing is saved."""
 
-    with SessionLocal() as db:
-        if list_id and not tracker_lists.owns(db, user_id, list_id):
+    try:
+        return records_client.call("SaveRecord", records_pb2.SaveRecordRequest(
+            user_id=user_id, id=record_id, amount=str(amount), unit=unit or "", category=category, entry_date=convert.iso(day),
+            message_id=message_id or "", conversation_id=conversation_id or "", replace=replace, list_id=list_id or "",
+            detail=convert.detail_message(detail), has_detail=bool(detail),
+        )).saved
+    except records_client.RecordsError as error:
+        if _is_no(error):
             return False
 
-        row = db.get(TrackerRecord, record_id)
-
-        if row is not None:
-            if not replace or row.user_id != user_id:
-                return False
-
-            row.amount, row.unit, row.category, row.entry_date = str(amount), unit, category, day
-
-            if list_id:
-                row.list_id = list_id
-
-            row.detail = tracker_workout.dumps(detail)
-
-            row.updated_at = _now()
-            db.commit()
-            return True
-
-        if _mine(db, user_id).count() >= MAX_RECORDS_PER_USER:
-            return False
-
-        db.add(TrackerRecord(
-            id=record_id, user_id=user_id, entry_date=day, amount=str(amount), unit=unit,
-            category=category, message_id=message_id or None, conversation_id=conversation_id or None,
-            list_id=list_id or tracker_lists.default_id(db, user_id), detail=tracker_workout.dumps(detail),
-            created_at=_now(), updated_at=_now(),
-        ))
-
-        try:
-            db.commit()
-        except IntegrityError:  # the same id saved at the same moment
-            db.rollback()
-            return False
-
-    return True
+        raise
 
 
 def update_record(
@@ -109,116 +54,82 @@ def update_record(
 ) -> dict | None:
     """Change only the given fields of one of the user's records."""
 
-    with SessionLocal() as db:
-        row = _mine(db, user_id).filter(TrackerRecord.id == record_id).first()
-
-        if row is None:
+    try:
+        reply = records_client.call("UpdateRecord", records_pb2.UpdateRecordRequest(
+            user_id=user_id, id=record_id,
+            has_amount=amount is not None, amount=str(amount) if amount is not None else "",
+            has_unit=unit is not None, unit=unit or "",
+            has_category=category is not None, category=category or "",
+            has_day=day is not None, entry_date=convert.iso(day),
+            has_detail=detail is not None, detail=convert.detail_message(detail),
+        ))
+    except records_client.RecordsError as error:
+        if _is_no(error):
             return None
 
-        if amount is not None:
-            row.amount = str(amount)
+        raise
 
-        if unit is not None:
-            row.unit = unit
+    return convert.record(reply.record)
 
-        if category is not None:
-            row.category = category
 
-        if day is not None:
-            row.entry_date = day
+def _one(method: str, request) -> dict | None:
+    reply = records_client.call(method, request)
 
-        if detail is not None:
-            row.detail = tracker_workout.dumps(detail)
-
-        row.updated_at = _now()
-        db.commit()
-
-        return _record(row)
+    return convert.record(reply.record) if reply.found else None
 
 
 def get_record(user_id: str, record_id: str) -> dict | None:
     """One of the user's records, or None when it is not theirs."""
 
-    with SessionLocal() as db:
-        row = _mine(db, user_id).filter(TrackerRecord.id == record_id).first()
-
-        return _record(row) if row else None
+    return _one("GetRecord", records_pb2.RecordIdRequest(user_id=user_id, id=record_id))
 
 
 def set_done(user_id: str, record_id: str, done: bool) -> dict | None:
     """Tick a record off (or back on) the user's list. None when it is not theirs."""
 
-    with SessionLocal() as db:
-        row = _mine(db, user_id).filter(TrackerRecord.id == record_id).first()
-
-        if row is None:
+    try:
+        reply = records_client.call("SetRecordDone", records_pb2.SetRecordDoneRequest(
+            user_id=user_id, id=record_id, done=bool(done),
+        ))
+    except records_client.RecordsError as error:
+        if _is_no(error):
             return None
 
-        row.done = bool(done)
-        row.updated_at = _now()
-        db.commit()
+        raise
 
-        return _record(row)
+    return convert.record(reply.record)
 
 
 def latest_in_conversation(user_id: str, conversation_id: str) -> dict | None:
     """The record most recently approved in this chat, for "sorry, it was 350"."""
 
-    with SessionLocal() as db:
-        row = (
-            _mine(db, user_id)
-            .filter(TrackerRecord.conversation_id == conversation_id)
-            .order_by(TrackerRecord.created_at.desc())
-            .first()
-        )
-
-        return _record(row) if row else None
+    return _one("LatestRecordInChat", records_pb2.LatestRecordInChatRequest(user_id=user_id, conversation_id=conversation_id or ""))
 
 
 def find_repeat(
-    user_id: str, conversation_id: str, amount: Decimal, unit: str, category: str, day: date,
-    within_minutes: int = 10,
+    user_id: str, conversation_id: str, amount: Decimal, unit: str, category: str, day: date, within_minutes: int = 10,
 ) -> dict | None:
     """A record with the same values saved from this chat a moment ago."""
 
-    since = _now() - timedelta(minutes=within_minutes)
-
-    with SessionLocal() as db:
-        rows = (
-            _mine(db, user_id, day, day)
-            .filter(TrackerRecord.conversation_id == conversation_id, TrackerRecord.created_at >= since)
-            .all()
-        )
-
-        for row in rows:
-            found = _record(row)
-
-            if (found["amount"], found["unit"], found["category"]) == (amount, unit, category):
-                return found
-
-    return None
+    return _one("FindRepeatRecord", records_pb2.FindRepeatRecordRequest(
+        user_id=user_id, conversation_id=conversation_id or "", amount=str(amount), unit=unit or "", category=category,
+        entry_date=convert.iso(day), within_minutes=within_minutes,
+    ))
 
 
 def totals(
     user_id: str, date_from: date, date_to: date, category: str | None = None, *, list_id: str | None = None,
 ) -> list[dict]:
-    """Per category and unit: how much and how many, added up here, never by a model."""
+    """Per category and unit: how much and how many, added up by the records service, never by a model."""
 
-    sums: dict[tuple[str, str], dict] = {}
+    reply = records_client.call("RecordTotals", records_pb2.RecordTotalsRequest(
+        user_id=user_id, date_from=convert.iso(date_from), date_to=convert.iso(date_to),
+        category=category or "", list_id=list_id or "",
+    ))
 
-    with SessionLocal() as db:
-        for row in _mine(db, user_id, date_from, date_to, list_id).all():
-            found = _record(row)
-
-            if category and found["category"] != category:
-                continue
-
-            key = (found["category"], found["unit"])
-            line = sums.setdefault(key, {"category": key[0], "unit": key[1], "total": Decimal(0), "count": 0})
-            line["total"] += found["amount"]
-            line["count"] += 1
-
-    return [sums[key] for key in sorted(sums)]
+    return [
+        {"category": t.category, "unit": t.unit, "total": Decimal(t.total), "count": t.count} for t in reply.totals
+    ]
 
 
 def list_records(
@@ -227,37 +138,23 @@ def list_records(
 ) -> dict:
     """The newest records first: {"items", "total" (all of the user's), "matched"}."""
 
-    with SessionLocal() as db:
-        total = _mine(db, user_id).count()
-        rows = (
-            _mine(db, user_id, date_from, date_to, list_id)
-            .order_by(TrackerRecord.entry_date.desc(), TrackerRecord.created_at.desc())
-            .all()
-        )
+    reply = records_client.call("ListRecords", records_pb2.ListRecordsRequest(
+        user_id=user_id, date_from=convert.iso(date_from), date_to=convert.iso(date_to), category=category or "",
+        limit=max(limit, 0), list_id=list_id or "",
+    ))
 
-    found = [_record(row) for row in rows]
-
-    if category:
-        found = [record for record in found if record["category"] == category]
-
-    return {"items": found[: max(limit, 0)], "total": total, "matched": len(found)}
+    return {"items": [convert.record(item) for item in reply.items], "total": reply.total, "matched": reply.matched}
 
 
 def delete_record(user_id: str, record_id: str) -> bool:
-    with SessionLocal() as db:
-        gone = _mine(db, user_id).filter(TrackerRecord.id == record_id).delete()
-        db.commit()
-
-    return gone > 0
+    return records_client.call("DeleteRecord", records_pb2.RecordIdRequest(user_id=user_id, id=record_id)).deleted
 
 
 def units(user_id: str) -> list[str]:
     """The units the user has used, for suggestions."""
 
-    with SessionLocal() as db:
-        return sorted({row.unit for row in _mine(db, user_id).all() if row.unit})
+    return list(records_client.call("RecordUnits", records_pb2.UserRequest(user_id=user_id)).values)
 
 
 def categories(user_id: str) -> list[str]:
-    with SessionLocal() as db:
-        return sorted({row.category for row in _mine(db, user_id).all()})
+    return list(records_client.call("RecordCategories", records_pb2.UserRequest(user_id=user_id)).values)

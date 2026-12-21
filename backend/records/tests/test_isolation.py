@@ -65,11 +65,12 @@ async def test_another_user_cannot_touch_a_record(records):
 async def test_another_user_cannot_use_delete_or_budget_another_users_list(records):
     list_id = await a_has_everything(records)
 
-    assert not (await records.DeleteTrackerList(pb.TrackerListIdRequest(user_id=B, list_id=list_id))).deleted
-    assert not (await records.ClearTrackerList(pb.TrackerListIdRequest(user_id=B, list_id=list_id))).deleted
+    assert await code_of(records.DeleteTrackerList(pb.TrackerListIdRequest(user_id=B, list_id=list_id))) == grpc.StatusCode.NOT_FOUND
+    assert await code_of(records.ClearTrackerList(pb.TrackerListIdRequest(user_id=B, list_id=list_id))) == grpc.StatusCode.NOT_FOUND
     assert not (await records.GetTrackerList(pb.TrackerListIdRequest(user_id=B, list_id=list_id))).found
     assert not (await records.SetBudget(pb.SetBudgetRequest(user_id=B, list_id=list_id, amount="100", unit="rs"))).found
-    assert not (await records.RenameTrackerList(pb.RenameTrackerListRequest(user_id=B, list_id=list_id, name="mine"))).found
+    rename = pb.RenameTrackerListRequest(user_id=B, list_id=list_id, name="mine")
+    assert await code_of(records.RenameTrackerList(rename)) == grpc.StatusCode.NOT_FOUND
 
     # a record saved into someone else's list is refused
     into = pb.SaveRecordRequest(user_id=B, id="22222222-2222-4222-8222-222222222222", amount="5", unit="rs",

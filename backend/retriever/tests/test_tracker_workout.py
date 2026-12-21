@@ -86,17 +86,6 @@ def gym():
     return tracker_lists.create_list(USER, "Gym", "workout")
 
 
-def test_the_detail_round_trips_and_is_encrypted_at_rest():
-    record_id = save(gym()["id"], {"sets": 3, "reps": 10, "weight": "40", "weight_unit": "kg"})
-
-    assert tracker_repo.list_records(USER, None, None, None, 5)["items"][0]["detail"] == {
-        "sets": 3, "reps": 10, "weight": "40", "weight_unit": "kg",
-    }
-    with SessionLocal() as db:
-        raw = db.execute(text("SELECT detail FROM tracker_records WHERE id = :id"), {"id": record_id}).scalar()
-    assert raw and "sets" not in raw and "40" not in raw
-
-
 def test_a_record_with_no_detail_has_an_empty_one():
     save(gym()["id"], None, amount="5")
 
@@ -114,9 +103,12 @@ def test_update_can_change_the_detail_and_leaves_it_alone_otherwise():
 
 
 def test_a_replace_save_changes_the_detail():
-    record_id = save(gym()["id"], {"sets": 3})
+    list_id = gym()["id"]
+    record_id = save(list_id, {"sets": 3})
 
-    tracker_repo.save_record(USER, record_id, Decimal("0"), "", "bench press", DAY, "", "", replace=True, detail={"reps": 8})
+    assert tracker_repo.save_record(
+        USER, record_id, Decimal("0"), "", "bench press", DAY, "", "", replace=True, list_id=list_id, detail={"reps": 8},
+    )
 
     assert tracker_repo.list_records(USER, None, None, None, 5)["items"][0]["detail"] == {"reps": 8}
 

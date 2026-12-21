@@ -9,6 +9,7 @@ module as text. Every query filters by user_id; never log amounts or names.
 from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
+from common.budget_text import money, sentence  # noqa: F401
 import tracker_lists
 import tracker_rates
 import tracker_repo
@@ -21,14 +22,6 @@ def _text(amount: Decimal) -> str:
     """A number as plain text: no exponent, no trailing zeros."""
 
     return format(amount.normalize(), "f")
-
-
-def money(amount: Decimal, unit: str) -> str:
-    """"5,000" or "1,234.5 Rs", for the replies."""
-
-    number = format(amount.normalize(), ",f")
-
-    return f"{number} {unit}" if unit else number
 
 
 def set_budget(user_id: str, list_id: str, amount: Decimal, unit: str) -> dict | None:
@@ -151,35 +144,3 @@ def snapshot(user_id: str, list_id: str) -> dict | None:
         return None
 
     return {**card, "sentence": sentence(card), "as_of": datetime.now(timezone.utc).isoformat()}
-
-
-def sentence(card: dict) -> str:
-    """"Groceries: 1,200 left of 5,000." or "Groceries is over budget by 300." Fixed text."""
-
-    unit = card["unit"]
-    name = card["list_name"]
-
-    if card["over"]:
-        text = f"{name} is over budget by {money(abs(Decimal(card['remaining'])), unit)}."
-    else:
-        text = f"{name}: {money(Decimal(card['remaining']), unit)} left of {money(Decimal(card['budget']), unit)}."
-
-    # A checklist: items not ticked yet are not spent, but they may already add up to more than is left
-    coming = Decimal(card["spent"]) + Decimal(card["planned"]) - Decimal(card["budget"])
-
-    if not card["over"] and coming > 0:
-        text += (
-            f" The items still to buy come to {money(Decimal(card['planned']), unit)}"
-            f" and would go over the budget by {money(coming, unit)}."
-        )
-
-    if card.get("converted"):
-        text += f" Converted from {', '.join(card['converted'])}."
-
-    if card.get("missing"):
-        text += (
-            f" Not counted yet (no rate): {', '.join(card['missing'])}."
-            f" Tell me the rate, for example: 1 {unit} = 1.6 {card['missing'][0]}."
-        )
-
-    return text

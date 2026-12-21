@@ -342,9 +342,13 @@ async def _comparable_facts(user_id: str, question: str) -> list[dict]:
     return await _similar_facts(user_id, vectors["dense"])
 
 
-async def remove_facts_of_messages(message_ids: list[str]) -> None:
+async def remove_facts_of_messages(message_ids: list[str], user_id: str | None = None) -> None:
     """Delete the facts whose only remembered sources are these messages:
-    search points first, then the rows (in their own transaction)."""
+    search points first, then the rows (in their own transaction). With the
+    user, the journal entries made from them go first, in the records service."""
+
+    if user_id:
+        await asyncio.to_thread(journal_repo.drop_for_messages, user_id, list(message_ids))
 
     orphans = await asyncio.to_thread(facts_repo.orphaned_by, message_ids)
     await asyncio.to_thread(delete_fact_points, orphans)
@@ -455,7 +459,7 @@ async def save_approved_facts(
     ) or await asyncio.to_thread(repository.forgotten_ids, [message_id])
 
     if gone:
-        await remove_facts_of_messages([message_id])
+        await remove_facts_of_messages([message_id], user_id)
         return []
 
     logger.info("Facts saved: %d, replaced %d", len(changed), len(removed))

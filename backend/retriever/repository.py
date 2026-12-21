@@ -15,6 +15,7 @@ from sqlalchemy import func, or_, tuple_
 from sqlalchemy.exc import IntegrityError
 
 import facts_repo
+import journal_repo
 from database import SessionLocal
 from models import Conversation, Message
 
@@ -358,12 +359,31 @@ def message_ids_from(
         return [row.id for row in rows]
 
 
+def _drop_journal(user_id: str | None, conversation_id: str, message_ids: list[str]) -> None:
+    """Journal entries approved from these messages live in the records service:
+    remove them there first, so a failure leaves everything as it was and the
+    same request can be sent again. Entries the user changed since stay."""
+
+    if not message_ids:
+        return
+
+    if user_id is None:
+        with SessionLocal() as db:
+            conversation = db.get(Conversation, conversation_id)
+            user_id = conversation.user_id if conversation else None
+
+    if user_id:
+        journal_repo.drop_for_messages(user_id, list(message_ids))
+
+
 def delete_messages(conversation_id: str, message_ids: list[str]) -> None:
     """Delete these messages of one chat. (The search index is cleaned
     separately, see qdrant_store.)"""
 
     if not message_ids:
         return
+
+    _drop_journal(None, conversation_id, message_ids)
 
     with SessionLocal() as db:
         _invalidate_summary(db, conversation_id, message_ids)
@@ -399,6 +419,7 @@ def delete_conversation(user_id: str, conversation_id: str) -> None:
             db.query(Message.id).filter(Message.conversation_id == conversation_id)
         }
 
+        _drop_journal(user_id, conversation_id, list(deleted))
         facts_repo.drop_sources(db, list(deleted))
         _unlink_continuations(db, conversation)
 
@@ -591,6 +612,9 @@ def exchange_of(user_id: str, conversation_id: str, message_id: str) -> list[dic
 
 
 def set_forgotten(conversation_id: str, message_ids: list[str], forgotten: bool) -> None:
+    if forgotten:
+        _drop_journal(None, conversation_id, message_ids)
+
     with SessionLocal() as db:
         # Forgotten text must not live on in the summary; text remembered
         # again was left out of it, so the summary is rebuilt either way

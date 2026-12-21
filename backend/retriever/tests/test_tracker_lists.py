@@ -198,15 +198,6 @@ def test_another_user_cannot_delete_my_list():
     assert records.list_records(USER, None, None, None, 10)["total"] == 1
 
 
-def test_list_names_are_encrypted_at_rest():
-    lists.create_list(USER, "Secret plans", "spending")
-
-    with SessionLocal() as db:
-        raw = [row[0] for row in db.execute(text("SELECT name FROM tracker_lists")).all()]
-
-    assert raw and all("Secret plans" not in value and "Expenses" not in value for value in raw)
-
-
 def test_the_new_record_columns_exist_after_the_schema_is_migrated():
     with SessionLocal() as db:
         db.execute(text("SELECT list_id, done, detail FROM tracker_records"))

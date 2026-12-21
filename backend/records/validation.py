@@ -51,6 +51,16 @@ def text(raw: str, limit: int) -> str | None:
     return clean if len(clean) <= limit else None
 
 
+def unit(raw: str, limit: int) -> str | None:
+    """A unit as it is saved: the user's own case ("Rs", "INR") is kept, because
+    chat replies show it that way; units are compared ignoring case everywhere.
+    Trimmed, one space between words, no leading #, no hidden characters. None when too long."""
+
+    clean = " ".join(strip_hidden_characters(raw or "").strip().lstrip("#").split())
+
+    return clean if len(clean) <= limit else None
+
+
 def day(value: str) -> date | None:
     """A real day between 1970 and tomorrow (a day ahead of UTC is still "today" east of it)."""
 

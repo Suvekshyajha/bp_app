@@ -45,21 +45,6 @@ def test_an_invalid_name_or_kind_is_invalid_argument(name, kind):
     assert call(work) == grpc.StatusCode.INVALID_ARGUMENT
 
 
-def test_a_name_already_used_is_already_exists_and_the_cap_is_resource_exhausted(monkeypatch):
-    monkeypatch.setattr(tracker_lists, "MAX_LISTS_PER_USER", 3)  # the default list counts
-
-    async def work(stub):
-        await stub.CreateTrackerList(named("Groceries"))
-        with pytest.raises(grpc.aio.AioRpcError) as taken:
-            await stub.CreateTrackerList(named("groceries"))
-        await stub.CreateTrackerList(named("Another"))
-        with pytest.raises(grpc.aio.AioRpcError) as full:
-            await stub.CreateTrackerList(named("One too many"))
-        return code(taken), code(full)
-
-    assert call(work) == (grpc.StatusCode.ALREADY_EXISTS, grpc.StatusCode.RESOURCE_EXHAUSTED)
-
-
 def test_rename_and_delete_a_list_and_another_user_gets_not_found():
     async def work(stub):
         made = await stub.CreateTrackerList(named("Groceries"))

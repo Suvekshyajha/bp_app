@@ -105,16 +105,6 @@ def test_topic_search_respects_dates_and_the_user(model):
     assert all("Their" not in t for batch in model["entries"] for t in batch)
 
 
-def test_the_search_vector_is_stored_encrypted(model):
-    save("Tomatoes", "garden")
-    topic("garden")
-
-    with SessionLocal() as db:
-        stored = db.execute(text("SELECT vector FROM journal_entries")).scalar()
-
-    assert stored and "1.0" not in stored
-
-
 def test_a_failing_embedding_service_is_not_reported_as_no_entries(model, monkeypatch):
     save("Tomatoes", "garden")
 
@@ -140,40 +130,12 @@ def test_recent_entries_come_with_their_text_but_long_lists_do_not():
     assert "content" not in journal.list_entries(USER, limit=1000)["items"][0]
 
 
-def test_saving_takes_no_reread_after_writing():
-    seen = []
-    listener = lambda conn, cursor, statement, *a: seen.append(statement.split()[0])
-    event.listen(engine, "before_cursor_execute", listener)
-
-    try:
-        save("Quick")
-    finally:
-        event.remove(engine, "before_cursor_execute", listener)
-
-    assert seen[-1] == "INSERT"
-
-
 @pytest.mark.parametrize("asked", ["entries about work", "Show me my entries about work", "notes on work", "work"])
 def test_filler_around_a_topic_is_ignored(model, asked):
     save("Sent the proposal", "client")
     topic(asked)
 
     assert model["query"] == ["work"]
-
-
-def test_keyword_search_and_lists_never_read_the_vectors():
-    save("Tomatoes", "garden")
-    seen = []
-    listener = lambda conn, cursor, statement, *a: seen.append(statement)
-    event.listen(engine, "before_cursor_execute", listener)
-
-    try:
-        journal.list_entries(USER, query="garden")
-        journal.list_entries(USER)
-    finally:
-        event.remove(engine, "before_cursor_execute", listener)
-
-    assert seen and not any("journal_entries.vector" in s for s in seen)
 
 
 def test_the_same_topic_is_asked_of_the_model_once(model):

@@ -110,24 +110,6 @@ def test_delete_removes_the_entry():
     assert listed()["total"] == 0
 
 
-def test_title_and_text_are_encrypted_in_the_database():
-    save("Secret title", "Secret body")
-
-    with SessionLocal() as db:
-        row = db.execute(text("SELECT title, content FROM journal_entries")).one()
-
-    assert "Secret" not in row[0] + row[1]
-
-
-def test_a_user_can_keep_only_so_many_entries(monkeypatch):
-    monkeypatch.setattr(journal, "MAX_ENTRIES_PER_USER", 1)
-    first = save()
-    save("edit still works", entry_id=first["id"])
-
-    with pytest.raises(journal.TooManyEntries):
-        save()
-
-
 @pytest.mark.parametrize("title,content,day", [
     ("", "  ", date(2026, 11, 1)),
     ("t" * 201, "", date(2026, 11, 1)),

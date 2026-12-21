@@ -18,6 +18,7 @@ import journal_dates
 import journal_repo
 import journal_search
 import llm
+import records_client
 import repository
 from common.sanitize import clean_for_prompt
 from turn import answer as answering
@@ -31,6 +32,9 @@ MAX_ENTRIES = 40
 MAX_ENTRY_CHARS = 600
 MAX_BLOCK_CHARS = 14_000
 
+RECORDS_DOWN_TEXT = (
+    "I can't reach your journal just now, so I can't answer that from it. Please try again in a moment."
+)
 UNAVAILABLE_TEXT = (
     "I couldn't search your journal by topic just now, so I can't say whether "
     "anything matches. Please try again, or ask by date."
@@ -191,6 +195,8 @@ async def node_answer_journal(state: TurnState) -> dict:
             )
     except journal_search.SearchUnavailable:
         fixed = UNAVAILABLE_TEXT
+    except records_client.RecordsUnavailable:
+        fixed = RECORDS_DOWN_TEXT
 
     parts: list[str] = []
     failed = False

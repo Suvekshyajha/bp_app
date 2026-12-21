@@ -74,16 +74,6 @@ def test_a_mood_outside_one_to_five_is_refused(mood):
         save(mood=mood)
 
 
-def test_mood_and_tags_are_encrypted_in_the_database():
-    save(mood=3, tags=["secretlabel"])
-
-    with SessionLocal() as db:
-        row = db.execute(text("SELECT mood, tags FROM journal_entries")).one()
-
-    assert "secretlabel" not in row[1]
-    assert row[0] != "3"
-
-
 def test_the_list_can_be_narrowed_by_mood_by_tag_and_by_words():
     save("Run", "Morning run.", mood=5, tags=["health"])
     save("Work", "Long meeting.", mood=2, tags=["work"])

@@ -228,8 +228,9 @@ def drop_sources(db, message_ids: list[str]) -> list[str]:
     # later: its waiting proposal and paused graph go too
     _drop_proposals(db, list(message_ids))
 
-    # Journal entries approved from these messages go the same way
-    journal_repo.drop_for_messages(db, list(message_ids))
+    # Journal entries approved from these messages go the same way, but they
+    # live in the records service: the callers drop them there first
+    # (journal_repo.drop_for_messages), before this transaction
 
     orphans = _orphans(db, list(message_ids))
 

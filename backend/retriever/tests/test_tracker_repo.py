@@ -51,16 +51,6 @@ def test_saving_the_same_id_twice_keeps_one_record():
     assert records.latest_in_conversation(USER, CHAT)["amount"] == Decimal("450")
 
 
-def test_amount_unit_and_category_are_encrypted_in_the_database():
-    save("123.45", "kilometres", "secretcategory")
-
-    with SessionLocal() as db:
-        row = db.execute(text("SELECT amount, unit, category FROM tracker_records")).one()
-
-    joined = "".join(row)
-    assert "123.45" not in joined and "kilometres" not in joined and "secretcategory" not in joined
-
-
 def test_totals_add_per_category_and_unit_inside_the_range_only():
     save("450", "", "food", date(2026, 11, 20))
     save("150.25", "", "food", date(2026, 11, 22))
@@ -126,22 +116,6 @@ def test_find_repeat_matches_same_values_within_ten_minutes_only():
     assert records.find_repeat(USER, CHAT, Decimal("450"), "", "food", date(2026, 11, 21)) is None
     assert records.find_repeat(USER, "c2", Decimal("450"), "", "food", DAY) is None
     assert records.find_repeat(OTHER, CHAT, Decimal("450"), "", "food", DAY) is None
-
-    with SessionLocal() as db:
-        db.query(TrackerRecord).update({"created_at": datetime.now(timezone.utc) - timedelta(minutes=11)})
-        db.commit()
-
-    assert records.find_repeat(USER, CHAT, Decimal("450"), "", "food", DAY) is None
-
-
-def test_the_per_user_cap_stops_new_records(monkeypatch):
-    monkeypatch.setattr(records, "MAX_RECORDS_PER_USER", 1)
-
-    _, first = save("1")
-    _, second = save("2")
-    _, other = save("3", user=OTHER)
-
-    assert (first, second, other) == (True, False, True)
 
 
 def test_list_records_filters_by_dates_and_category_and_pages():

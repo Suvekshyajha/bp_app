@@ -159,19 +159,6 @@ def test_one_user_cannot_see_change_or_delete_anothers_record():
     assert [r["amount"] for r in tracker_repo.list_records(USER, None, None, None, 10)["items"]] == [Decimal("450")]
 
 
-def test_a_full_list_is_resource_exhausted(monkeypatch):
-    monkeypatch.setattr(tracker_repo, "MAX_RECORDS_PER_USER", 1)
-
-    async def work(stub):
-        await stub.SaveRecord(item("1"))
-        try:
-            await stub.SaveRecord(item("2"))
-        except grpc.aio.AioRpcError as error:
-            return error.code()
-
-    assert call(work) == grpc.StatusCode.RESOURCE_EXHAUSTED
-
-
 def test_the_units_the_user_has_used_come_back_for_suggestions():
     async def work(stub):
         await stub.SaveRecord(item("5", "km", "ran"))
