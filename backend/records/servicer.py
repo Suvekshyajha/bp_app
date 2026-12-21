@@ -1,0 +1,564 @@
+"""The gRPC side of the records service: checks, calls the repositories, answers.
+
+Every call names its user and every query below filters by that user. Another
+user's id, entry or list gets the same answer as one that does not exist.
+Nothing here logs record text, names or amounts.
+"""
+
+import asyncio
+from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation
+
+import grpc
+from google.protobuf.timestamp_pb2 import Timestamp
+
+from common import workout_detail
+
+import journal_repo
+import records_pb2
+import records_pb2_grpc
+import tracker_budget
+import tracker_lists
+import tracker_rates
+import tracker_repo
+import validation
+
+MAX_IDS = 200
+MAX_MESSAGE_IDS = 1000
+
+
+# ---------- Converting between our data and protobuf ----------
+
+def _stamp(value: datetime | None) -> Timestamp:
+    stamp = Timestamp()
+
+    if isinstance(value, datetime):
+        stamp.FromDatetime(value if value.tzinfo else value.replace(tzinfo=timezone.utc))
+
+    return stamp
+
+
+def _moment(stamp: Timestamp) -> datetime:
+    """UTC without a label, the way the database keeps and returns times."""
+
+    return stamp.ToDatetime()
+
+
+def _iso(value) -> str:
+    return value.isoformat() if isinstance(value, date) else str(value or "")
+
+
+def _journal(item: dict) -> records_pb2.JournalEntry:
+    return records_pb2.JournalEntry(
+        id=item["id"], title=item.get("title") or "", content=item.get("content") or "",
+        has_content="content" in item, entry_date=_iso(item.get("entry_date")),
+        preview=item.get("preview") or "", mood=item.get("mood") or 0, tags=item.get("tags") or [],
+        updated_at=_stamp(item.get("updated_at")),
+    )
+
+
+def _detail(detail: dict | None) -> records_pb2.WorkoutDetail:
+    detail = detail or {}
+
+    return records_pb2.WorkoutDetail(
+        sets=detail.get("sets") or 0, reps=detail.get("reps") or 0, weight=detail.get("weight") or "",
+        weight_unit=detail.get("weight_unit") or "", minutes=detail.get("minutes") or 0,
+    )
+
+
+def _detail_dict(message: records_pb2.WorkoutDetail) -> dict:
+    """The fields that were given (0 and empty mean "not given")."""
+
+    return {key: value for key, value in {
+        "sets": message.sets or None, "reps": message.reps or None, "weight": message.weight or None,
+        "weight_unit": message.weight_unit or None, "minutes": message.minutes or None,
+    }.items() if value is not None}
+
+
+def _record(item: dict) -> records_pb2.Record:
+    return records_pb2.Record(
+        id=item["id"], amount=str(item["amount"]), unit=item["unit"] or "", category=item["category"],
+        entry_date=_iso(item["date"]), list_id=item.get("list_id") or "", done=bool(item.get("done")),
+        detail=_detail(item.get("detail")),
+    )
+
+
+def _list(item: dict) -> records_pb2.TrackerList:
+    return records_pb2.TrackerList(
+        id=item["id"], name=item["name"], kind=item["kind"], is_default=item["is_default"],
+        count=item["count"], checklist=item["checklist"], budget=item["budget"], budget_unit=item["budget_unit"],
+    )
+
+
+def _status(card: dict) -> records_pb2.BudgetStatus:
+    as_of = Timestamp()
+    as_of.FromDatetime(datetime.fromisoformat(card["as_of"]))
+
+    return records_pb2.BudgetStatus(
+        list_id=card["list_id"], list_name=card["list_name"], checklist=card["checklist"], budget=card["budget"],
+        unit=card["unit"], spent=card["spent"], planned=card["planned"], remaining=card["remaining"],
+        over=card["over"], skipped=card["skipped"], missing=card["missing"], converted=card["converted"],
+        items=[records_pb2.BudgetItem(**item) for item in card["items"]],
+        sentence=card["sentence"], as_of=as_of,
+    )
+
+
+def _decimal(text: str) -> Decimal | None:
+    try:
+        value = Decimal(str(text).strip())
+    except (InvalidOperation, ValueError):
+        return None
+
+    return value if value.is_finite() else None
+
+
+class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
+
+    # ---------- checks shared by the calls ----------
+
+    @staticmethod
+    async def _user(request, context) -> str:
+        user = (request.user_id or "").strip()
+
+        if not user or len(user) > 128:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required.")
+
+        return user
+
+    @staticmethod
+    async def _range(request, context, needed: bool = True) -> tuple[date | None, date | None]:
+        first, last = validation.any_day(request.date_from), validation.any_day(request.date_to)
+
+        if (needed and (first is None or last is None)) or (request.date_from and first is None) or (request.date_to and last is None):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid date.")
+
+        return first, last
+
+    # ---------- Journal ----------
+
+    async def ListJournal(self, request, context):
+        user = await self._user(request, context)
+        first, last = await self._range(request, context, needed=False)
+        limit = min(max(request.limit or 5, 1), 100)
+
+        found = await asyncio.to_thread(
+            journal_repo.list_entries, user, request.query[:200], first, last, limit,
+            max(min(request.mood, 5), 0), request.tag[:60],
+        )
+
+        return records_pb2.ListJournalResponse(
+            entries=[_journal(item) for item in found["items"]], total=found["total"], matched=found["matched"],
+        )
+
+    async def GetJournal(self, request, context):
+        user = await self._user(request, context)
+
+        try:
+            return _journal({**await asyncio.to_thread(journal_repo.get_entry, user, request.id), "preview": ""})
+        except journal_repo.EntryNotFound:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Entry not found.")
+
+    async def SaveJournal(self, request, context):
+        user = await self._user(request, context)
+        entry_id, when = validation.identifier(request.id), validation.any_day(request.entry_date)
+
+        if not entry_id or when is None:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The entry or its date is not valid.")
+
+        try:
+            saved = await asyncio.to_thread(
+                journal_repo.save_entry, user, entry_id, request.title, request.content, when,
+                request.mood, list(request.tags),
+            )
+        except journal_repo.EntryNotFound:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Entry not found.")
+        except journal_repo.TooManyEntries:
+            await context.abort(
+                grpc.StatusCode.RESOURCE_EXHAUSTED,
+                f"You can keep at most {journal_repo.MAX_ENTRIES_PER_USER} journal entries.",
+            )
+        except ValueError:  # also InvalidEntry
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The entry or its date is not valid.")
+
+        return _journal(saved)
+
+    async def SaveJournalFromChat(self, request, context):
+        user = await self._user(request, context)
+        entry_id, when = validation.identifier(request.id), validation.any_day(request.entry_date)
+
+        if not entry_id or when is None:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The entry or its date is not valid.")
+
+        saved = await asyncio.to_thread(
+            journal_repo.save_from_chat, user, entry_id, request.title, request.content, when,
+            request.message_id[:validation.MAX_ID_CHARS], request.conversation_id[:validation.MAX_ID_CHARS],
+        )
+
+        return records_pb2.SaveJournalFromChatResponse(saved=saved is not None, entry=_journal(saved) if saved else None)
+
+    async def DeleteJournal(self, request, context):
+        user = await self._user(request, context)
+
+        return records_pb2.DeletedResponse(deleted=await asyncio.to_thread(journal_repo.delete_entry, user, request.id))
+
+    async def JournalDays(self, request, context):
+        user = await self._user(request, context)
+        first, last = await self._range(request, context)
+        days = await asyncio.to_thread(journal_repo.day_summaries, user, first, last)
+
+        return records_pb2.JournalDaysResponse(days=[
+            records_pb2.JournalDay(entry_date=_iso(d["entry_date"]), count=d["count"], mood=d["mood"]) for d in days
+        ])
+
+    async def JournalEntryDays(self, request, context):
+        user = await self._user(request, context)
+        first, last = await self._range(request, context)
+
+        return records_pb2.DaysResponse(
+            days=[_iso(d) for d in await asyncio.to_thread(journal_repo.days_with_entries, user, first, last)]
+        )
+
+    async def JournalIdsBetween(self, request, context):
+        user = await self._user(request, context)
+        first, last = await self._range(request, context)
+        found = await asyncio.to_thread(journal_repo.ids_between, user, first, last)
+
+        return records_pb2.JournalIdsResponse(items=[
+            records_pb2.JournalIdPreview(id=i["id"], entry_date=_iso(i["date"]), preview=i["preview"]) for i in found
+        ])
+
+    async def JournalChangeCandidates(self, request, context):
+        user = await self._user(request, context)
+        day = validation.any_day(request.day)
+
+        if request.day and day is None:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid date.")
+
+        found = await asyncio.to_thread(journal_repo.change_candidates, user, request.conversation_id, day)
+
+        return records_pb2.JournalChangeCandidatesResponse(candidates=[
+            records_pb2.JournalCandidate(
+                id=c["id"], title=c["title"], content=c["content"], entry_date=c["date"], from_this_chat=c["from_this_chat"],
+            ) for c in found
+        ])
+
+    async def JournalItemsByIds(self, request, context):
+        user = await self._user(request, context)
+        ids = list(request.ids)[:MAX_IDS]
+        found = await asyncio.to_thread(journal_repo.items_by_ids, user, ids, min(max(request.limit or 5, 1), 100))
+
+        return records_pb2.ListJournalResponse(entries=[_journal(item) for item in found], total=len(found), matched=len(found))
+
+    async def JournalWithoutVector(self, request, context):
+        user = await self._user(request, context)
+        found = await asyncio.to_thread(journal_repo.without_vector, user, min(max(request.limit or 50, 1), 200))
+
+        return records_pb2.JournalWithoutVectorResponse(entries=[
+            records_pb2.JournalToEmbed(id=e["id"], text=e["text"], updated_at=_stamp(e["updated_at"])) for e in found
+        ])
+
+    async def SetJournalVector(self, request, context):
+        user = await self._user(request, context)
+
+        if not request.vector or len(request.vector) > 200_000:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The vector is not valid.")
+
+        stored = await asyncio.to_thread(
+            journal_repo.set_vector, user, request.id, request.vector, _moment(request.updated_at),
+        )
+
+        return records_pb2.SetJournalVectorResponse(stored=stored)
+
+    async def JournalVectorVersions(self, request, context):
+        user = await self._user(request, context)
+        first, last = await self._range(request, context, needed=False)
+        found = await asyncio.to_thread(journal_repo.vector_versions, user, first, last)
+
+        return records_pb2.JournalVectorVersionsResponse(versions=[
+            records_pb2.JournalVectorVersion(id=i, updated_at=_stamp(at)) for i, at in found
+        ])
+
+    async def ReadJournalVectors(self, request, context):
+        user = await self._user(request, context)
+        found = await asyncio.to_thread(journal_repo.read_vectors, user, list(request.ids)[:MAX_IDS])
+
+        return records_pb2.ReadJournalVectorsResponse(vectors=[records_pb2.JournalVector(id=i, vector=v) for i, v in found])
+
+    async def DropJournalForMessages(self, request, context):
+        user = await self._user(request, context)
+        ids = list(request.message_ids)
+
+        if len(ids) > MAX_MESSAGE_IDS:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Too many messages.")
+
+        return records_pb2.DropJournalForMessagesResponse(
+            dropped=await asyncio.to_thread(journal_repo.drop_for_messages, user, ids)
+        )
+
+    # ---------- Tracker records ----------
+
+    async def ListRecords(self, request, context):
+        user = await self._user(request, context)
+        first, last = await self._range(request, context, needed=False)
+        found = await asyncio.to_thread(
+            tracker_repo.list_records, user, first, last, request.category or None,
+            min(max(request.limit, 0), tracker_repo.MAX_RECORDS_PER_USER), list_id=request.list_id or None,
+        )
+
+        return records_pb2.ListRecordsResponse(
+            items=[_record(item) for item in found["items"]], total=found["total"], matched=found["matched"],
+        )
+
+    async def GetRecord(self, request, context):
+        user = await self._user(request, context)
+        found = await asyncio.to_thread(tracker_repo.get_record, user, request.id)
+
+        return records_pb2.RecordResponse(found=found is not None, record=_record(found) if found else None)
+
+    async def SaveRecord(self, request, context):
+        user = await self._user(request, context)
+        record_id = validation.identifier(request.id)
+        target = await asyncio.to_thread(tracker_lists.get_list, user, request.list_id) if request.list_id else None
+
+        if request.list_id and target is None:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "List not found.")
+
+        is_workout = bool(target and target["kind"] == "workout")
+        given = _detail_dict(request.detail) if request.has_detail else {}
+        detail = workout_detail.clean(given)
+
+        # Every field given must be valid, and details belong to workout lists
+        if given and (not is_workout or len(detail) < len(given)):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The workout details are not valid.")
+
+        value = validation.amount(request.amount, allow_zero=bool(target and target["checklist"]) or (is_workout and bool(detail)))
+        category = validation.text(request.category, validation.MAX_CATEGORY_CHARS)
+        unit = validation.text(request.unit, validation.MAX_UNIT_CHARS)
+        when = validation.day(request.entry_date)
+
+        if not record_id or value is None or not category or unit is None or when is None:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The record is not valid.")
+
+        saved = await asyncio.to_thread(
+            tracker_repo.save_record, user, record_id, value, unit, category, when,
+            request.message_id[:validation.MAX_ID_CHARS], request.conversation_id[:validation.MAX_ID_CHARS],
+            replace=request.replace, list_id=request.list_id or None, detail=detail or None,
+        )
+
+        if not saved and request.replace:
+            held = await asyncio.to_thread(tracker_repo.list_records, user, None, None, None, 0)
+
+            if held["total"] >= tracker_repo.MAX_RECORDS_PER_USER:
+                await context.abort(
+                    grpc.StatusCode.RESOURCE_EXHAUSTED, f"You can keep at most {tracker_repo.MAX_RECORDS_PER_USER} records.",
+                )
+
+            # The id belongs to someone else: the same answer as for an id that does not exist
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Record not found.")
+
+        return records_pb2.SaveRecordResponse(saved=saved)
+
+    async def UpdateRecord(self, request, context):
+        user = await self._user(request, context)
+        current = await asyncio.to_thread(tracker_repo.get_record, user, request.id)
+
+        if current is None:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Record not found.")
+
+        target = await asyncio.to_thread(tracker_lists.get_list, user, current["list_id"]) if current["list_id"] else None
+        is_workout = bool(target and target["kind"] == "workout")
+        fields: dict = {}
+        invalid = False
+
+        if request.has_amount:
+            value = validation.amount(request.amount, allow_zero=bool(target and (target["checklist"] or is_workout)))
+            invalid = invalid or value is None
+            fields["amount"] = value
+
+        if request.has_unit:
+            unit = validation.text(request.unit, validation.MAX_UNIT_CHARS)
+            invalid = invalid or unit is None
+            fields["unit"] = unit
+
+        if request.has_category:
+            category = validation.text(request.category, validation.MAX_CATEGORY_CHARS)
+            invalid = invalid or not category
+            fields["category"] = category
+
+        if request.has_day:
+            when = validation.day(request.entry_date)
+            invalid = invalid or when is None
+            fields["day"] = when
+
+        if request.has_detail:
+            given = _detail_dict(request.detail)
+            detail = workout_detail.clean(given)
+            invalid = invalid or not is_workout or len(detail) < len(given)
+            fields["detail"] = detail
+
+        if invalid:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The record is not valid.")
+
+        changed = await asyncio.to_thread(tracker_repo.update_record, user, request.id, **fields)
+
+        if changed is None:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Record not found.")
+
+        return records_pb2.RecordResponse(found=True, record=_record(changed))
+
+    async def SetRecordDone(self, request, context):
+        user = await self._user(request, context)
+        found = await asyncio.to_thread(tracker_repo.set_done, user, request.id, request.done)
+
+        if found is None:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Record not found.")
+
+        return records_pb2.RecordResponse(found=True, record=_record(found))
+
+    async def DeleteRecord(self, request, context):
+        user = await self._user(request, context)
+
+        return records_pb2.DeletedResponse(deleted=await asyncio.to_thread(tracker_repo.delete_record, user, request.id))
+
+    async def LatestRecordInChat(self, request, context):
+        user = await self._user(request, context)
+        found = await asyncio.to_thread(tracker_repo.latest_in_conversation, user, request.conversation_id)
+
+        return records_pb2.RecordResponse(found=found is not None, record=_record(found) if found else None)
+
+    async def FindRepeatRecord(self, request, context):
+        user = await self._user(request, context)
+        value, when = _decimal(request.amount), validation.any_day(request.entry_date)
+
+        if value is None or when is None:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The record is not valid.")
+
+        found = await asyncio.to_thread(
+            tracker_repo.find_repeat, user, request.conversation_id, value, request.unit, request.category, when,
+            min(max(request.within_minutes or 10, 1), 1440),
+        )
+
+        return records_pb2.RecordResponse(found=found is not None, record=_record(found) if found else None)
+
+    async def RecordTotals(self, request, context):
+        user = await self._user(request, context)
+        first, last = await self._range(request, context)
+        found = await asyncio.to_thread(
+            tracker_repo.totals, user, first, last, request.category or None, list_id=request.list_id or None,
+        )
+
+        return records_pb2.RecordTotalsResponse(totals=[
+            records_pb2.RecordTotal(category=t["category"], unit=t["unit"], total=str(t["total"]), count=t["count"])
+            for t in found
+        ])
+
+    async def RecordUnits(self, request, context):
+        user = await self._user(request, context)
+
+        return records_pb2.StringsResponse(values=await asyncio.to_thread(tracker_repo.units, user))
+
+    async def RecordCategories(self, request, context):
+        user = await self._user(request, context)
+
+        return records_pb2.StringsResponse(values=await asyncio.to_thread(tracker_repo.categories, user))
+
+    # ---------- Tracker lists and budgets ----------
+
+    async def ListTrackerLists(self, request, context):
+        user = await self._user(request, context)
+
+        return records_pb2.TrackerListsResponse(
+            lists=[_list(item) for item in await asyncio.to_thread(tracker_lists.all_lists, user)]
+        )
+
+    async def ExistingTrackerLists(self, request, context):
+        user = await self._user(request, context)
+
+        return records_pb2.TrackerListsResponse(
+            lists=[_list(item) for item in await asyncio.to_thread(tracker_lists.existing, user)]
+        )
+
+    async def DefaultTrackerList(self, request, context):
+        user = await self._user(request, context)
+
+        return _list(await asyncio.to_thread(tracker_lists.default_list, user))
+
+    @staticmethod
+    def _one(found: dict | None) -> records_pb2.TrackerListResponse:
+        return records_pb2.TrackerListResponse(found=found is not None, list=_list(found) if found else None)
+
+    async def GetTrackerList(self, request, context):
+        user = await self._user(request, context)
+
+        return self._one(await asyncio.to_thread(tracker_lists.get_list, user, request.list_id))
+
+    async def CreateTrackerList(self, request, context):
+        user = await self._user(request, context)
+
+        return self._one(await asyncio.to_thread(
+            tracker_lists.create_list, user, request.name, request.kind, request.checklist,
+        ))
+
+    async def RenameTrackerList(self, request, context):
+        user = await self._user(request, context)
+
+        return self._one(await asyncio.to_thread(tracker_lists.rename_list, user, request.list_id, request.name))
+
+    async def DeleteTrackerList(self, request, context):
+        user = await self._user(request, context)
+
+        return records_pb2.DeletedResponse(deleted=await asyncio.to_thread(tracker_lists.delete_list, user, request.list_id))
+
+    async def ClearTrackerList(self, request, context):
+        user = await self._user(request, context)
+
+        return records_pb2.DeletedResponse(deleted=await asyncio.to_thread(tracker_lists.clear_list, user, request.list_id))
+
+    async def SetBudget(self, request, context):
+        user = await self._user(request, context)
+        value = _decimal(request.amount)
+
+        if value is None:
+            return self._one(None)
+
+        return self._one(await asyncio.to_thread(tracker_budget.set_budget, user, request.list_id, value, request.unit))
+
+    async def ClearBudget(self, request, context):
+        user = await self._user(request, context)
+
+        return records_pb2.DeletedResponse(deleted=await asyncio.to_thread(tracker_budget.clear_budget, user, request.list_id))
+
+    async def GetBudgetStatus(self, request, context):
+        user = await self._user(request, context)
+        card = await asyncio.to_thread(tracker_budget.snapshot, user, request.list_id)
+
+        return records_pb2.BudgetStatusResponse(found=card is not None, status=_status(card) if card else None)
+
+    # ---------- Rates ----------
+
+    async def SetRate(self, request, context):
+        user = await self._user(request, context)
+        first, second = _decimal(request.amount_a), _decimal(request.amount_b)
+
+        if first is None or second is None:
+            return records_pb2.SetRateResponse(saved=False)
+
+        return records_pb2.SetRateResponse(saved=await asyncio.to_thread(
+            tracker_rates.set_rate, user, first, request.unit_a, second, request.unit_b,
+        ))
+
+    async def ListRates(self, request, context):
+        user = await self._user(request, context)
+        table = await asyncio.to_thread(tracker_rates.table, user)
+
+        return records_pb2.ListRatesResponse(rates=[
+            records_pb2.Rate(from_unit=a, to_unit=b, per=str(per)) for (a, b), per in sorted(table.items())
+        ])
+
+    async def UnitsInUse(self, request, context):
+        user = await self._user(request, context)
+
+        return records_pb2.StringsResponse(values=sorted(await asyncio.to_thread(tracker_rates.units_in_use, user)))
+
+    async def Health(self, request, context):
+        return records_pb2.HealthResponse(ok=True)

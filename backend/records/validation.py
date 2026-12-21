@@ -1,0 +1,80 @@
+"""What the records service accepts. It does not trust its callers.
+
+The chat and the pages both check what they send, and this checks again: this
+service is the one place that writes the data, so a bug or a wrong call in
+another service must not be able to store something invalid.
+"""
+
+import re
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+
+from common.sanitize import strip_hidden_characters
+
+MAX_AMOUNT = Decimal("1000000000")
+MAX_DECIMALS = 4
+MAX_CATEGORY_CHARS = 40
+MAX_UNIT_CHARS = 20
+MAX_ID_CHARS = 64
+EARLIEST_DATE = date(1970, 1, 1)
+
+_CURRENCY = re.compile(r"[₹$€£\s]|^(?:rs\.?|inr|usd|eur|gbp)|(?:rs\.?|inr|usd|eur|gbp|rupees)$", re.IGNORECASE)
+
+
+def amount(text: str, allow_zero: bool = False) -> Decimal | None:
+    """A plain number (a currency sign or word and thousands commas are dropped),
+    finite, not negative, at most 1,000,000,000 and 4 decimals. Zero only when
+    allowed (a checklist item not priced yet, a workout with details). Else None."""
+
+    plain = _CURRENCY.sub("", str(text or "")).replace(",", "")
+
+    if not re.fullmatch(r"\d{1,10}(?:\.\d{1,%d})?" % MAX_DECIMALS, plain):
+        return None
+
+    try:
+        value = Decimal(plain)
+    except InvalidOperation:
+        return None
+
+    if value > MAX_AMOUNT or (value < 0) or (value == 0 and not allow_zero):
+        return None
+
+    return value
+
+
+def text(raw: str, limit: int) -> str | None:
+    """A unit or category as it is saved: trimmed, lower case, one space between
+    words, no leading #, no hidden characters. None when it is too long."""
+
+    clean = " ".join(strip_hidden_characters(raw or "").strip().lstrip("#").lower().split())
+
+    return clean if len(clean) <= limit else None
+
+
+def day(value: str) -> date | None:
+    """A real day between 1970 and tomorrow (a day ahead of UTC is still "today" east of it)."""
+
+    try:
+        found = date.fromisoformat(value)
+    except (ValueError, TypeError):
+        return None
+
+    latest = datetime.now(timezone.utc).date() + timedelta(days=1)
+
+    return found if EARLIEST_DATE <= found <= latest else None
+
+
+def any_day(value: str) -> date | None:
+    """A real day, for searching (no limit on how far it reaches), or None."""
+
+    try:
+        return date.fromisoformat(value) if value else None
+    except ValueError:
+        return None
+
+
+def identifier(value: str) -> str | None:
+    """An id as the browser or the chat makes it (a UUID, or text made from one),
+    short and made of plain characters, else None."""
+
+    return value if value and len(value) <= MAX_ID_CHARS and re.fullmatch(r"[A-Za-z0-9_.:-]+", value) else None
