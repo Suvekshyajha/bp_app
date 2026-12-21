@@ -73,6 +73,10 @@ def _error(error: ChatServiceError) -> HTTPException:
         return HTTPException(status_code=400, detail="The record or its date is not valid.")
     if error.code == grpc.StatusCode.RESOURCE_EXHAUSTED:
         return HTTPException(status_code=409, detail=error.message or "The record list is full.")
+    if error.code == grpc.StatusCode.ALREADY_EXISTS:
+        return HTTPException(status_code=409, detail=error.message or "That is already saved.")
+    if error.code == grpc.StatusCode.FAILED_PRECONDITION:
+        return HTTPException(status_code=400, detail=error.message or "That record does not fit this list.")
     return HTTPException(status_code=503, detail="Records are unavailable. Please try again.")
 
 

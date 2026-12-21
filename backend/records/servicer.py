@@ -343,8 +343,8 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
         kind = target["kind"] if target else "spending"
         problem = list_kinds.shape_error(kind, str(value), unit, category)
 
-        if problem or (kind in list_kinds.EXTRA and given):
-            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, problem or "The record is not valid.")
+        if problem:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, problem)
 
         if kind == "habit" and await self._habit_done(user, request.list_id, category, when, record_id):
             await context.abort(grpc.StatusCode.ALREADY_EXISTS, "That habit is already logged for that day.")
@@ -422,11 +422,16 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
                 "amount": str(fields.get("amount", current["amount"])), "unit": fields.get("unit", current["unit"]),
                 "category": fields.get("category", current["category"]),
             }
-            invalid = bool(list_kinds.shape_error(kind, final["amount"], final["unit"], final["category"]))
+            problem = list_kinds.shape_error(kind, final["amount"], final["unit"], final["category"])
 
-            if not invalid and kind == "habit" and ("category" in fields or "day" in fields):
+            if problem:
+                await context.abort(grpc.StatusCode.FAILED_PRECONDITION, problem)
+
+            if kind == "habit" and ("category" in fields or "day" in fields):
                 when = fields.get("day") or current["date"]
-                invalid = await self._habit_done(user, current["list_id"], final["category"], when, request.id)
+
+                if await self._habit_done(user, current["list_id"], final["category"], when, request.id):
+                    await context.abort(grpc.StatusCode.ALREADY_EXISTS, "That habit is already logged for that day.")
 
         if invalid:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The record is not valid.")

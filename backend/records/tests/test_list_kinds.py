@@ -135,7 +135,9 @@ async def test_a_record_must_fit_its_list_kind(records, on):
         (habit.id, "3", "", "meditate"), (habit.id, "1", "km", "meditate"),
         (reading.id, "1", "", "Dune"), (reading.id, "300", "pages", "Dune"), (water.id, "500", "", "water"),
     ]:
-        assert (await code_of(save(records, list_id, amount, unit, category)))[0] == grpc.StatusCode.INVALID_ARGUMENT
+        code, details = await code_of(save(records, list_id, amount, unit, category))
+
+        assert code == grpc.StatusCode.FAILED_PRECONDITION and details  # a reason the page can show
 
 
 @pytest.mark.asyncio
@@ -158,7 +160,7 @@ async def test_an_edit_that_breaks_the_kind_is_refused(records, on):
 
     bad = pb.UpdateRecordRequest(user_id=U, id=record_id, has_amount=True, amount="2")
 
-    assert (await code_of(records.UpdateRecord(bad)))[0] == grpc.StatusCode.INVALID_ARGUMENT
+    assert (await code_of(records.UpdateRecord(bad)))[0] == grpc.StatusCode.FAILED_PRECONDITION
     assert (await records.GetRecord(pb.RecordIdRequest(user_id=U, id=record_id))).record.amount == "1"
 
 
@@ -189,3 +191,19 @@ async def test_another_users_list_is_not_found_on_every_path(records, on):
 
     assert (await code_of(save(records, theirs.id, "1", "", "meditate")))[0] == grpc.StatusCode.NOT_FOUND
     assert (await records.ListRecords(pb.ListRecordsRequest(user_id=OTHER, limit=10, list_id=theirs.id))).total == 0
+
+
+@pytest.mark.asyncio
+async def test_moving_a_habit_onto_a_day_it_is_already_done_is_refused(records, on):
+    habit = (await make(records, "habit", "Habits")).list
+    await save(records, habit.id, "1", "", "meditate", day=today(-1))
+    moving = str(uuid.uuid4())
+    await save(records, habit.id, "1", "", "meditate", id=moving)
+
+    change = pb.UpdateRecordRequest(user_id=U, id=moving, has_day=True, entry_date=today(-1))
+
+    assert (await code_of(records.UpdateRecord(change)))[0] == grpc.StatusCode.ALREADY_EXISTS
+    assert (await records.GetRecord(pb.RecordIdRequest(user_id=U, id=moving))).record.entry_date == today()
+
+    same_day = pb.UpdateRecordRequest(user_id=U, id=moving, has_day=True, entry_date=today())
+    assert (await records.UpdateRecord(same_day)).found  # saving a record onto its own day is not a clash

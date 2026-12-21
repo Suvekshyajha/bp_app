@@ -954,10 +954,13 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         ))):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The workout details are not valid.")
 
-        saved = await asyncio.to_thread(
-            tracker_repo.save_record, request.user_id, record_id, amount, unit, category, day, "", "",
-            replace=True, list_id=request.list_id or None, detail=detail or None,
-        )
+        try:
+            saved = await asyncio.to_thread(
+                tracker_repo.save_record, request.user_id, record_id, amount, unit, category, day, "", "",
+                replace=True, list_id=request.list_id or None, detail=detail or None, explain=True,
+            )
+        except tracker_repo.RecordRefused as refused:
+            await context.abort(refused.code, refused.message)
 
         if not saved:
             held = await asyncio.to_thread(tracker_repo.list_records, request.user_id, None, None, None, 0)

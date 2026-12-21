@@ -152,3 +152,18 @@ def test_an_unavailable_service_is_503(logged_in, calls, monkeypatch):
     monkeypatch.setattr(chat_client, "record_units", down, raising=False)
 
     assert logged_in.get("/api/records/units").status_code == 503
+
+
+@pytest.mark.parametrize("code, status, text", [
+    (grpc.StatusCode.ALREADY_EXISTS, 409, "That habit is already logged for that day."),
+    (grpc.StatusCode.FAILED_PRECONDITION, 400, "A habit is logged as done: an amount of 1 and no unit."),
+])
+def test_a_refusal_with_a_reason_reaches_the_page_as_text(logged_in, calls, monkeypatch, code, status, text):
+    async def refuse(*args, **more):
+        raise ChatServiceError(code, text)
+
+    monkeypatch.setattr(chat_client, "save_record", refuse)
+
+    reply = logged_in.put(f"/api/records/{RECORD_ID}", json=RECORD)
+
+    assert reply.status_code == status and reply.json()["detail"] == text

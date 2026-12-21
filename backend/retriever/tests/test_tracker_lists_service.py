@@ -187,3 +187,51 @@ def test_a_switched_off_service_is_reported_as_failed_precondition_not_as_a_used
         return error.value.code(), error.value.details()
 
     assert call(work) == (grpc.StatusCode.FAILED_PRECONDITION, "These list types are switched off.")
+
+
+def test_the_page_is_told_why_a_record_does_not_fit_its_list_or_repeats_a_habit():
+    async def work(stub):
+        habits = await stub.CreateTrackerList(named("Habits", "habit"))
+        water = await stub.CreateTrackerList(named("Water", "total"))
+        outcomes = {}
+
+        def attempt(amount, unit, category, list_id):
+            record = item(amount, unit, category, "2026-12-05")
+            record.list_id = list_id
+
+            return record
+
+        await stub.SaveRecord(attempt("1", "", "meditate", habits.id))
+
+        for key, record in {
+            "repeat": attempt("1", "", "Meditate", habits.id),
+            "shape": attempt("3", "", "meditate", habits.id),
+            "no_unit": attempt("500", "", "water", water.id),
+        }.items():
+            with pytest.raises(grpc.aio.AioRpcError) as error:
+                await stub.SaveRecord(record)
+
+            outcomes[key] = (error.value.code(), error.value.details())
+
+        return outcomes
+
+    outcomes = call(work)
+
+    assert outcomes["repeat"] == (grpc.StatusCode.ALREADY_EXISTS, "That habit is already logged for that day.")
+    assert outcomes["shape"][0] == grpc.StatusCode.FAILED_PRECONDITION and outcomes["shape"][1]
+    assert outcomes["no_unit"][0] == grpc.StatusCode.FAILED_PRECONDITION and outcomes["no_unit"][1]
+
+
+def test_a_chat_save_into_a_list_it_does_not_fit_just_saves_nothing(monkeypatch):
+    import uuid
+    from datetime import date
+    from decimal import Decimal
+
+    async def work(stub):
+        return await stub.CreateTrackerList(named("Habits", "habit"))
+
+    habits = call(work)
+
+    saved = tracker_repo.save_record(USER, str(uuid.uuid4()), Decimal("450"), "rs", "lunch", date(2026, 12, 5), "m", "c", list_id=habits.id)
+
+    assert saved is False

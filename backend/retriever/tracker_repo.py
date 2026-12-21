@@ -22,18 +22,30 @@ MAX_RECORDS_PER_USER = 5000
 def _is_no(error: records_client.RecordsError) -> bool:
     return error.code in (
         grpc.StatusCode.NOT_FOUND, grpc.StatusCode.INVALID_ARGUMENT, grpc.StatusCode.RESOURCE_EXHAUSTED,
+        grpc.StatusCode.FAILED_PRECONDITION, grpc.StatusCode.ALREADY_EXISTS,  # the record does not fit its list's kind / a habit repeat
     )
+
+
+class RecordRefused(Exception):
+    """The records service said no with a reason the user can read (a record that does not fit its list, or a habit
+    already logged that day). Only raised when the caller asks to explain; otherwise save_record just returns False."""
+
+    def __init__(self, code: grpc.StatusCode, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
 
 
 def save_record(
     user_id: str, record_id: str, amount: Decimal, unit: str, category: str, day: date,
     message_id: str, conversation_id: str, *, replace: bool = False, list_id: str | None = None,
-    detail: dict | None = None,
+    detail: dict | None = None, explain: bool = False,
 ) -> bool:
     """Save a new record. False when the id already exists (nothing changes),
     or the user is at the cap. With replace, a record the user already has
     under this id is edited instead (the Tracker page). A list_id must be one
-    of the user's own lists, or nothing is saved."""
+    of the user's own lists, or nothing is saved. With explain, a record that does not fit its list or a habit
+    already logged raises RecordRefused (with the reason) instead of returning False."""
 
     try:
         return records_client.call("SaveRecord", records_pb2.SaveRecordRequest(
@@ -42,6 +54,9 @@ def save_record(
             detail=convert.detail_message(detail), has_detail=bool(detail),
         )).saved
     except records_client.RecordsError as error:
+        if explain and error.code in (grpc.StatusCode.FAILED_PRECONDITION, grpc.StatusCode.ALREADY_EXISTS):
+            raise RecordRefused(error.code, str(error)) from None
+
         if _is_no(error):
             return False
 
