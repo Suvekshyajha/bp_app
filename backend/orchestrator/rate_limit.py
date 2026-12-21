@@ -249,6 +249,16 @@ login_account_limiter = SlidingWindowRateLimiter(
 )
 
 
+# Changing the password asks for the current one, so it can be guessed through a stolen session.
+# Every try is counted BEFORE the password is checked, per user, and a correct one clears the count.
+PASSWORD_CHANGE_LIMIT = int(os.getenv("PASSWORD_CHANGE_LIMIT", "5"))
+
+password_change_limiter = SlidingWindowRateLimiter(
+    max_events=PASSWORD_CHANGE_LIMIT,
+    window_seconds=LOGIN_FAILURE_WINDOW_SECONDS,
+)
+
+
 # The AI services' quotas are shared by everyone, so each user gets a share.
 # Changes that cost an embedding call (facts, forget / remember):
 ai_write_limiter = SlidingWindowRateLimiter(

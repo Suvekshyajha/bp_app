@@ -10,6 +10,7 @@ from rate_limit import (
     login_account_limiter,
     login_failure_limiter,
     login_ip_limiter,
+    password_change_limiter,
     signup_ip_limiter,
     too_many,
 )
@@ -21,6 +22,7 @@ from auth import (
     clear_session_cookie,
     create_session,
     delete_session,
+    end_all_sessions,
     get_current_user,
     hash_password,
     set_session_cookie,
@@ -45,6 +47,11 @@ class SignupRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(max_length=MAX_PASSWORD_CHARS)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(max_length=MAX_PASSWORD_CHARS)
+    new_password: str = Field(min_length=8, max_length=MAX_PASSWORD_CHARS)
 
 
 def user_info(user: User) -> dict:
@@ -177,6 +184,60 @@ def logout(
     clear_session_cookie(response)
 
     return {"message": "Logged out."}
+
+
+@router.post("/change-password")
+def change_password(
+    data: ChangePasswordRequest,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Change the password of the signed-in user and sign out every other device.
+
+    The current password is asked for, and wrong tries are counted, because anyone holding a
+    stolen session could otherwise guess it and take the account over. This browser gets a new
+    session; every older one stops working. Neither password is ever logged.
+    """
+
+    # Counted before the password is checked, so parallel guesses cannot all get in
+    allowed, retry_after = password_change_limiter.allow(user.id)
+
+    if not allowed:
+        raise too_many(retry_after, "wrong password tries")
+
+    if not verify_password(data.current_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Your current password is not right.")
+
+    password_change_limiter.reset(user.id)
+
+    if is_common(data.new_password):
+        raise HTTPException(
+            status_code=400,
+            detail="That password is too common. Choose one that is harder to guess.",
+        )
+
+    if data.new_password == data.current_password:
+        raise HTTPException(
+            status_code=400,
+            detail="Choose a password that is different from your current one.",
+        )
+
+    user.password_hash = hash_password(data.new_password)
+    db.commit()
+
+    # Every session ends, this browser's too: it is given a new one, so a cookie that leaked
+    # before the change can no longer be used.
+    others = max(end_all_sessions(db, user.id) - 1, 0)
+    set_session_cookie(response, create_session(db, user.id))
+    response.headers["Cache-Control"] = "no-store"
+
+    logger.info("Password changed: user=%s signed_out=%d", user.id, others)
+
+    return {
+        "message": "Password changed.",
+        "signed_out_other_devices": others,
+    }
 
 
 @router.get("/me")

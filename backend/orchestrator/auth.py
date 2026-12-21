@@ -161,6 +161,16 @@ def keep_session(db: Session, token: str | None) -> None:
         db.commit()
 
 
+def end_all_sessions(db: Session, user_id: str) -> int:
+    """Delete every session of this user, on every device. Returns how many there were
+    (used when the password changes: the caller then starts one new session)."""
+
+    ended = db.query(UserSession).filter(UserSession.user_id == user_id).delete()
+    db.commit()
+
+    return ended
+
+
 def delete_session(db: Session, token: str | None) -> None:
     if not token:
         return
