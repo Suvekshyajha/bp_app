@@ -80,6 +80,29 @@ describe("web sources", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
+  it("gives the marker in the answer the same number as the row in the list", () => {
+    // The answer cites the second excerpt first, so it is "1" for the reader in both places
+    show("Lima [C2]. Cusco [C1].", [web("https://a.com/1", "a.com"), web("https://b.org/2", "b.org")]);
+    const first = screen.getAllByRole("button", { name: /^Source \d$/ })[0];
+    expect(first.textContent).toBe("1");
+    fireEvent.click(first);
+    expect(screen.getByRole("link", { name: "Open page" }).getAttribute("href")).toBe("https://b.org/2");
+    const row = screen.getByRole("list", { name: "Web sources" }).querySelector("li");
+    expect(row?.textContent).toContain("Source 1");
+    expect(row?.textContent).toContain("b.org");
+  });
+
+  it("shows no marker for a citation that points at no excerpt", () => {
+    show("Lima [C5].", [web("https://a.com/1", "a.com"), web("https://b.org/2", "b.org")]);
+    expect(screen.queryByRole("button", { name: /^Source \d/ })).toBeNull();
+    expect(screen.queryByText("5")).toBeNull();
+  });
+
+  it("never links an address that carries a password", () => {
+    show("x [C1]", [web("https://user:pw@evil.com/x", "evil.com")]);
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   it("offers a web search only for an answer without web sources", () => {
     const search = vi.fn();
     show("x", [], search);
