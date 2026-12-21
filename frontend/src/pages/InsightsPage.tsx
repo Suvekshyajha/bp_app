@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowRightIcon } from "../components/Icons";
 import { ActivityCard } from "../components/insights/ActivityCard";
 import { BudgetsCard } from "../components/insights/BudgetsCard";
+import { MoodCard } from "../components/insights/MoodCard";
 import { SpendingCard } from "../components/insights/SpendingCard";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { monthOf, shiftMonth, type Month } from "../services/journalStats";
@@ -17,9 +18,6 @@ const CARDS = [
   { id: "activity", title: "Training and journaling" },
   { id: "mood", title: "Mood and habits" },
 ] as const;
-
-// The source each card waits for, until the cards that draw them exist
-const CARD_SOURCE = { spending: "records", budgets: "budgets", activity: "records", mood: "days" } as const;
 
 // Worked out from what is already saved, never by the AI and never stored: one place to see spending,
 // budgets, training, writing and mood side by side.
@@ -65,7 +63,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
                 ) : card.id === "activity" ? (
                   <ActivityCard lists={data.lists} records={data.records} days={data.days} month={month} />
                 ) : (
-                  <div data-card={card.id} data-state={data[CARD_SOURCE[card.id]].status} />
+                  <MoodCard lists={data.lists} records={data.records} days={data.days} month={month} />
                 )}
               </section>
             ))}

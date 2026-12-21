@@ -1629,3 +1629,5 @@ a.primary-button { text-decoration: none; }
 .insights-legend { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; color: var(--text-muted); font-size: 12px; }
 .insights-legend span + i { margin-left: 10px; }
 .insights-sentence { margin: 0; font-size: 14px; }
+.insights-mood { display: grid; gap: 10px; }
+.insights-activity { display: grid; gap: 8px; }
