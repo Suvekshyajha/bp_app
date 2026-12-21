@@ -38,7 +38,7 @@ MAX_MESSAGE_BYTES = 256 * 1024
 
 def build_server(token: str | None) -> grpc.aio.Server:
     server = grpc.aio.server(
-        interceptors=grpc_server.server_interceptors(token),
+        interceptors=grpc_server.server_interceptors(token, count_as="records (served)"),
         options=[("grpc.max_receive_message_length", MAX_MESSAGE_BYTES)],
     )
     records_pb2_grpc.add_RecordsServiceServicer_to_server(RecordsServicer(), server)

@@ -403,6 +403,12 @@ class Provider:
         elif closed:
             logger.info("provider breaker closed provider=%s", self.name)
 
+    def record(self, op: str, kind: str, seconds: float) -> None:
+        """Count a call that was made TO this service (see `served`): the outcome and the time, nothing
+        more. It limits nothing and never opens a breaker."""
+
+        self._observe(op, kind, seconds)
+
     # --- what the metrics show ---
 
     def snapshot(self) -> dict:
@@ -487,6 +493,17 @@ def provider(name: str) -> Provider:
             found = _providers[name] = Provider(name)
 
         return found
+
+
+def served(name: str) -> Provider:
+    """A provider for the calls this service RECEIVES, to be counted with `record`: no limit and no breaker
+    (a service that is only called must never refuse a caller because of its own numbers). Name it apart
+    from the caller's provider of the same service, for example "records (served)"."""
+
+    found = provider(name)
+    found.limit = found.threshold = 0
+
+    return found
 
 
 def cache(name: str, size: int, ttl: float) -> TTLCache:

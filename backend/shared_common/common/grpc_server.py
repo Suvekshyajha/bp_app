@@ -9,9 +9,11 @@ allowed only on this machine, with a warning anywhere else.
 
 import hmac
 import logging
+import time
 
 import grpc
 
+from common import resilience
 from common.log import set_request_id
 
 logger = logging.getLogger(__name__)
@@ -81,6 +83,99 @@ class CallLogInterceptor(grpc.aio.ServerInterceptor):
         return handler
 
 
+# What a gRPC status means for the counts (the same names the metrics page uses for outside calls)
+_KIND_OF_CODE = {
+    grpc.StatusCode.OK: "ok",
+    grpc.StatusCode.CANCELLED: "cancelled",
+    grpc.StatusCode.DEADLINE_EXCEEDED: "timeout",
+    grpc.StatusCode.UNAVAILABLE: "connection",
+    grpc.StatusCode.RESOURCE_EXHAUSTED: "rate_limit",
+    grpc.StatusCode.INVALID_ARGUMENT: "client",
+    grpc.StatusCode.NOT_FOUND: "client",
+    grpc.StatusCode.ALREADY_EXISTS: "client",
+    grpc.StatusCode.FAILED_PRECONDITION: "client",
+    grpc.StatusCode.OUT_OF_RANGE: "client",
+    grpc.StatusCode.PERMISSION_DENIED: "client",
+    grpc.StatusCode.UNAUTHENTICATED: "client",
+}
+
+
+def kind_of_code(code: grpc.StatusCode | None) -> str:
+    """How a reply is counted: a refusal by the caller's own mistake is "client" ("rejected"), a fault of this
+    service is "server"."""
+
+    return _KIND_OF_CODE.get(code, "server") if code is not None else "ok"
+
+
+class MetricsInterceptor(grpc.aio.ServerInterceptor):
+    """Counts every call this service receives, by method and outcome, for the metrics page.
+
+    Only the method name, the status and the time are kept: never the request, the user or any text.
+    Put it first, so a call refused for a wrong token is counted too.
+    """
+
+    def __init__(self, name: str):
+        self._provider = resilience.served(name)
+
+    def _count(self, method: str, started: float, context, error: BaseException | None) -> None:
+        if isinstance(error, grpc.aio.AbortError):
+            kind = kind_of_code(context.code())
+        elif error is not None:
+            kind = "server"
+        else:
+            kind = kind_of_code(context.code())
+
+        self._provider.record(method, kind, time.monotonic() - started)
+
+    async def intercept_service(self, continuation, handler_call_details):
+        handler = await continuation(handler_call_details)
+        if handler is None:
+            return None
+
+        method = handler_call_details.method.rsplit("/", 1)[-1]
+
+        if handler.unary_unary:
+            inner = handler.unary_unary
+
+            async def unary_unary(request, context):
+                started, failure = time.monotonic(), None
+                try:
+                    return await inner(request, context)
+                except BaseException as error:
+                    failure = error
+                    raise
+                finally:
+                    self._count(method, started, context, failure)
+
+            return grpc.unary_unary_rpc_method_handler(
+                unary_unary,
+                request_deserializer=handler.request_deserializer,
+                response_serializer=handler.response_serializer,
+            )
+
+        if handler.unary_stream:
+            inner = handler.unary_stream
+
+            async def unary_stream(request, context):
+                started, failure = time.monotonic(), None
+                try:
+                    async for response in inner(request, context):
+                        yield response
+                except BaseException as error:
+                    failure = error
+                    raise
+                finally:
+                    self._count(method, started, context, failure)
+
+            return grpc.unary_stream_rpc_method_handler(
+                unary_stream,
+                request_deserializer=handler.request_deserializer,
+                response_serializer=handler.response_serializer,
+            )
+
+        return handler
+
+
 class ServiceTokenInterceptor(grpc.aio.ServerInterceptor):
     """Rejects every call that does not carry the shared secret.
 
@@ -112,11 +207,13 @@ class ServiceTokenInterceptor(grpc.aio.ServerInterceptor):
         return await continuation(handler_call_details)
 
 
-def server_interceptors(token: str | None) -> list:
-    """Logging first, so it also logs calls the token check refuses. No
-    token only with CHAT_ALLOW_NO_AUTH, for local development."""
+def server_interceptors(token: str | None, count_as: str | None = None) -> list:
+    """Counting first when `count_as` names this service on the metrics page (for example "records (served)"),
+    then logging, so both also see the calls the token check refuses. No token only with
+    CHAT_ALLOW_NO_AUTH, for local development."""
 
-    interceptors = [CallLogInterceptor()]
+    interceptors = [MetricsInterceptor(count_as)] if count_as else []
+    interceptors.append(CallLogInterceptor())
     if token:
         interceptors.append(ServiceTokenInterceptor(token))
     return interceptors
