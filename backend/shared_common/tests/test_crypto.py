@@ -65,3 +65,34 @@ def test_missing_or_bad_key_is_refused(keys, value):
 
     with pytest.raises(crypto.EncryptionConfigError):
         crypto.check_configured()
+
+
+def test_a_service_can_use_its_own_keys(monkeypatch):
+    own = Fernet.generate_key().decode()
+    monkeypatch.setenv("ENCRYPTION_KEYS_VAR", "RECORDS_ENCRYPTION_KEYS")
+    monkeypatch.setenv("RECORDS_ENCRYPTION_KEYS", own)
+    monkeypatch.setattr(crypto, "_fernet", None)
+
+    token = crypto.encrypt("private")
+
+    # The chat keys cannot read what the records keys wrote
+    other = crypto.make_cipher(Fernet.generate_key().decode())
+    with pytest.raises(crypto.EncryptionConfigError):
+        crypto.read_with(other, token)
+
+    assert crypto.make_cipher(own) and crypto.read_with(crypto.make_cipher(own), token) == "private"
+
+
+def test_a_missing_key_names_the_setting_that_is_missing(monkeypatch):
+    monkeypatch.setenv("ENCRYPTION_KEYS_VAR", "RECORDS_ENCRYPTION_KEYS")
+    monkeypatch.delenv("RECORDS_ENCRYPTION_KEYS", raising=False)
+    monkeypatch.setattr(crypto, "_fernet", None)
+
+    with pytest.raises(crypto.EncryptionConfigError, match="RECORDS_ENCRYPTION_KEYS"):
+        crypto.encrypt("x")
+
+
+def test_read_with_passes_plain_text_through():
+    cipher = crypto.make_cipher(Fernet.generate_key().decode())
+
+    assert crypto.read_with(cipher, "old plain text") == "old plain text"

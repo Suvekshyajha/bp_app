@@ -146,22 +146,23 @@ def _sqlite_engine(path: Path, busy_timeout_ms: int | None) -> Engine:
     return engine
 
 
-def make_engine(sqlite_path: Path, busy_timeout_ms: int | None = None) -> Engine:
-    """Postgres if DATABASE_URL is set, otherwise the SQLite file given.
+def make_engine(sqlite_path: Path, busy_timeout_ms: int | None = None, url_var: str = "DATABASE_URL") -> Engine:
+    """Postgres if the setting `url_var` (DATABASE_URL unless a service has its
+    own database) is set, otherwise the SQLite file given.
 
     Load the .env file before calling this.
     """
 
-    url = clean_database_url(os.getenv("DATABASE_URL", ""))
+    url = clean_database_url(os.getenv(url_var, ""))
 
     if url:
         return _postgres_engine(url)
 
-    _check_sqlite_allowed()
+    _check_sqlite_allowed(url_var)
     return _sqlite_engine(sqlite_path, busy_timeout_ms)
 
 
-def _check_sqlite_allowed() -> None:
+def _check_sqlite_allowed(url_var: str = "DATABASE_URL") -> None:
     """Refuse SQLite in production, where its file does not survive a restart."""
 
     if os.getenv("APP_ENV", "").strip().lower() != "production":
@@ -169,14 +170,14 @@ def _check_sqlite_allowed() -> None:
 
     if os.getenv("ALLOW_SQLITE_IN_PRODUCTION", "").strip().lower() == "true":
         logger.warning(
-            "APP_ENV=production without DATABASE_URL: using SQLite because "
+            f"APP_ENV=production without {url_var}: using SQLite because "
             "ALLOW_SQLITE_IN_PRODUCTION=true. All data is lost at every restart."
         )
         return
 
     raise RuntimeError(
-        "DATABASE_URL is required in production; SQLite data would be lost "
-        "on restart. Set DATABASE_URL to a postgresql:// address (or "
+        f"{url_var} is required in production; SQLite data would be lost "
+        f"on restart. Set {url_var} to a postgresql:// address (or "
         "ALLOW_SQLITE_IN_PRODUCTION=true for a throwaway demo)."
     )
 

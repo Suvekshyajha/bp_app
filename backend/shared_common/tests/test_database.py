@@ -201,3 +201,18 @@ def test_db_check_reports_a_failure_without_the_password(monkeypatch, capsys, tm
     out = capsys.readouterr()
     assert "Could not connect to the database at db.example:5432/app" in out.err
     assert SECRET not in out.out + out.err
+
+
+def test_a_service_can_have_its_own_database_setting(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://other/db")  # the chat services' database: must not be used
+
+    engine = make_engine(tmp_path / "records.db", url_var="RECORDS_DATABASE_URL")
+
+    assert engine.dialect.name == "sqlite"
+
+
+def test_production_names_the_setting_that_is_missing(tmp_path, monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+
+    with pytest.raises(RuntimeError, match="RECORDS_DATABASE_URL"):
+        make_engine(tmp_path / "records.db", url_var="RECORDS_DATABASE_URL")

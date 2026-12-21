@@ -34,8 +34,43 @@ PREFIX = "enc:v1:"
 _fernet: MultiFernet | None = None
 
 
+def keys_var() -> str:
+    """The setting the keys are read from. The chat services use the default;
+    another service with its own keys (the records service) names its own with
+    ENCRYPTION_KEYS_VAR before anything is encrypted."""
+
+    return os.getenv("ENCRYPTION_KEYS_VAR", "CHAT_ENCRYPTION_KEYS")
+
+
 class EncryptionConfigError(RuntimeError):
-    """CHAT_ENCRYPTION_KEYS is missing or not valid."""
+    """The encryption keys are missing or not valid."""
+
+
+def make_cipher(raw: str, name: str = "CHAT_ENCRYPTION_KEYS") -> MultiFernet:
+    """A cipher from comma-separated Fernet keys. `name` is only used in errors."""
+
+    keys = [part.strip() for part in (raw or "").split(",") if part.strip()]
+
+    if not keys or keys == ["your_encryption_keys_here"]:
+        raise EncryptionConfigError(f"{name} is not set. Make one with: python crypto.py genkey")
+
+    try:
+        return MultiFernet([Fernet(key.encode()) for key in keys])
+    except (ValueError, TypeError) as error:
+        raise EncryptionConfigError(f"{name} holds a key that is not a valid Fernet key.") from error
+
+
+def read_with(cipher: MultiFernet, value: str, name: str = "CHAT_ENCRYPTION_KEYS") -> str:
+    """Plain text passes through; an encrypted value is read with this cipher
+    (for copying data from a store that has other keys)."""
+
+    if not is_encrypted(value):
+        return value
+
+    try:
+        return cipher.decrypt(value[len(PREFIX):].encode("ascii")).decode("utf-8")
+    except InvalidToken as error:
+        raise EncryptionConfigError(f"Could not decrypt a stored value: wrong or missing key in {name}.") from error
 
 
 def _keys() -> MultiFernet:
@@ -46,20 +81,8 @@ def _keys() -> MultiFernet:
     if _fernet is not None:
         return _fernet
 
-    raw = os.getenv("CHAT_ENCRYPTION_KEYS", "")
-    keys = [part.strip() for part in raw.split(",") if part.strip()]
-
-    if not keys or keys == ["your_encryption_keys_here"]:
-        raise EncryptionConfigError(
-            "CHAT_ENCRYPTION_KEYS is not set. Make one with: python crypto.py genkey"
-        )
-
-    try:
-        _fernet = MultiFernet([Fernet(key.encode()) for key in keys])
-    except (ValueError, TypeError) as error:
-        raise EncryptionConfigError(
-            "CHAT_ENCRYPTION_KEYS holds a key that is not a valid Fernet key."
-        ) from error
+    name = keys_var()
+    _fernet = make_cipher(os.getenv(name, ""), name)
 
     return _fernet
 
@@ -92,7 +115,7 @@ def decrypt(value: str) -> str:
     except InvalidToken as error:
         raise EncryptionConfigError(
             "Could not decrypt a stored value: wrong or missing key in "
-            "CHAT_ENCRYPTION_KEYS."
+            f"{keys_var()}."
         ) from error
 
 
@@ -108,7 +131,7 @@ def decrypt_bytes(data: bytes) -> bytes:
     except InvalidToken as error:
         raise EncryptionConfigError(
             "Could not decrypt a stored file: wrong or missing key in "
-            "CHAT_ENCRYPTION_KEYS."
+            f"{keys_var()}."
         ) from error
 
 
