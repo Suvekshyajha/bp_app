@@ -1,8 +1,8 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { forgotPassword } from "../api";
-import { LogoIcon } from "../components/Icons";
-import { ThemeToggle } from "../components/ThemeToggle";
+import { AuthBadge, AuthLayout } from "../components/AuthLayout";
+import { ArrowRightIcon, MailIcon } from "../components/Icons";
 
 // Asks for an e-mail with a link to choose a new password. It says the same thing whether or not the
 // address has an account (the server does too), so it cannot be used to find out who is registered.
@@ -34,15 +34,22 @@ export function ForgotPasswordPage() {
   };
 
   return (
-    <main className="login-page">
-      <ThemeToggle className="theme-toggle--corner" />
-      <div className="login-main">
-        <section className="login-card" aria-labelledby="forgot-title">
-          <div className="login-brand">
-            <div className="brand-mark" aria-hidden="true"><LogoIcon /></div>
-            <span className="brand-name">Info<strong>Mate</strong></span>
-          </div>
-
+    <AuthLayout step={answer ? 2 : 1}>
+      {answer ? (
+        <div className="auth-panel">
+          <AuthBadge tone="success"><MailIcon /></AuthBadge>
+          <h1 id="forgot-title">Check your e-mail</h1>
+          <p className="login-description" role="status">{answer}</p>
+          <p className="field-hint auth-tip">
+            Nothing arrived? Look in your spam folder, or wait a few minutes and ask again.
+          </p>
+          <button type="button" className="auth-secondary" onClick={() => setAnswer("")}>
+            Use a different address
+          </button>
+        </div>
+      ) : (
+        <div className="auth-panel">
+          <AuthBadge><MailIcon /></AuthBadge>
           <div className="login-intro">
             <h1 id="forgot-title">Forgot your password?</h1>
             <p className="login-description">
@@ -50,42 +57,33 @@ export function ForgotPasswordPage() {
             </p>
           </div>
 
-          {answer ? (
-            <>
-              <p className="account-success" role="status">{answer}</p>
-              <p className="field-hint">
-                Nothing arrived? Look in your spam folder, or wait a few minutes and ask again.
-              </p>
-            </>
-          ) : (
-            <form onSubmit={submit} className="login-form">
-              <div className="form-field">
-                <label htmlFor="forgot-email">Email address</label>
-                <input
-                  id="forgot-email"
-                  type="email"
-                  autoComplete="email"
-                  maxLength={254}
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  placeholder="you@example.com"
-                  disabled={sending}
-                  required
-                />
-              </div>
+          <form onSubmit={submit} className="login-form">
+            <div className="form-field">
+              <label htmlFor="forgot-email">Email address</label>
+              <input
+                id="forgot-email"
+                type="email"
+                autoComplete="email"
+                maxLength={254}
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="you@example.com"
+                disabled={sending}
+                required
+              />
+            </div>
 
-              {error && <p className="error-message" role="alert">{error}</p>}
+            {error && <p className="error-message" role="alert">{error}</p>}
 
-              <button type="submit" className="primary-button" aria-busy={sending} disabled={sending || !email.trim()}>
-                {sending ? "Sending…" : "Send me a link"}
-                {sending && <span className="button-spinner" aria-hidden="true" />}
-              </button>
-            </form>
-          )}
+            <button type="submit" className="primary-button" aria-busy={sending} disabled={sending || !email.trim()}>
+              {sending ? "Sending…" : "Send me a link"}
+              {sending ? <span className="button-spinner" aria-hidden="true" /> : <ArrowRightIcon />}
+            </button>
+          </form>
+        </div>
+      )}
 
-          <p className="privacy-footnote"><Link to="/login">Back to log in</Link></p>
-        </section>
-      </div>
-    </main>
+      <p className="privacy-footnote"><Link to="/login">Back to log in</Link></p>
+    </AuthLayout>
   );
 }

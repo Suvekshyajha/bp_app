@@ -137,4 +137,64 @@ describe("the reset password page", () => {
     fireEvent.click(screen.getByRole("button", { name: /Show passwords/ }));
     expect((screen.getByLabelText("New password") as HTMLInputElement).type).toBe("text");
   });
+
+  describe("what the page shows around the form", () => {
+    const steps = () => screen.getAllByRole("listitem").filter((item) => item.classList.contains("auth-step"));
+    const states = () => steps().map((item) => item.className.replace("auth-step auth-step--", ""));
+
+    it("shows the third step as the one in progress, with the first two done", () => {
+      openWith("#token=" + TOKEN);
+
+      expect(states()).toEqual(["done", "done", "current"]);
+      expect(steps()[2].getAttribute("aria-current")).toBe("step");
+    });
+
+    it("ticks each requirement as it is met, and says so in words for a screen reader", () => {
+      openWith("#token=" + TOKEN);
+      const rules = () => screen.getByRole("list", { name: "Password requirements" }).querySelectorAll("li");
+
+      expect([...rules()].map((li) => li.className)).toEqual(["", ""]);
+      expect(rules()[0].textContent).toMatch(/\(not yet\)/);
+
+      type("New password", "short");
+      expect(rules()[0].className).toBe("");
+
+      type("New password", NEW);
+      expect(rules()[0].className).toBe("is-met");
+      expect(rules()[0].textContent).toMatch(/\(done\)/);
+      expect(rules()[1].className).toBe("");
+
+      type("Repeat the new password", NEW);
+      expect(rules()[1].className).toBe("is-met");
+
+      type("Repeat the new password", NEW + "x");
+      expect(rules()[1].className).toBe("");
+    });
+
+    it("never calls an empty pair of fields a match", () => {
+      openWith("#token=" + TOKEN);
+
+      const second = screen.getByRole("list", { name: "Password requirements" }).querySelectorAll("li")[1];
+      expect(second.className).toBe("");
+    });
+
+    it("marks every step done once the password is changed, and offers only the way to log in", async () => {
+      openWith("#token=" + TOKEN);
+      fill();
+      fireEvent.click(submit());
+      await screen.findByRole("status");
+
+      expect(states()).toEqual(["done", "done", "done"]);
+      expect(screen.getByRole("heading", { name: "All set" })).toBeTruthy();
+      expect(screen.queryByRole("link", { name: "Back to log in" })).toBeNull();
+    });
+
+    it("does not claim a link was opened when there is none: the second step is the one to do", () => {
+      openWith("");
+
+      expect(states()).toEqual(["done", "current", "todo"]);
+      expect(screen.getByRole("heading", { name: "This link can't be used" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Back to log in" }).getAttribute("href")).toBe("/login");
+    });
+  });
 });

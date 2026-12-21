@@ -89,9 +89,18 @@ describe("the pages for someone who cannot log in", () => {
 
   it("opens the reset page without a login", async () => {
     clearIdentity();
-    window.history.pushState({}, "", "/reset-password");
+    window.history.pushState({}, "", "/reset-password#token=Ab3_-xYz9QwErTyUiOpAsDfGhJkLzXcVbNm012345678");
     render(<App />);
 
     expect(await screen.findByRole("heading", { name: "Choose a new password" })).toBeTruthy();
+  });
+
+  it("opens the reset page without a login or a link too, and says the link is needed", async () => {
+    clearIdentity();
+    window.history.pushState({}, "", "/reset-password");
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "This link can't be used" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Send me a new link" }).getAttribute("href")).toBe("/forgot-password");
   });
 });

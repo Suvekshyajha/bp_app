@@ -142,3 +142,19 @@ export function GlobeIcon() {
     </svg>
   );
 }
+
+export const MailIcon = () => (
+  <Icon><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="M3.5 7.5l8.5 6 8.5-6" /></Icon>
+);
+
+export const LockIcon = () => (
+  <Icon><rect x="5" y="11" width="14" height="9" rx="2.5" /><path d="M8 11V8a4 4 0 018 0v3" /></Icon>
+);
+
+export const CheckIcon = () => (
+  <Icon><path d="M5 12.5l4.5 4.5L19 7.5" /></Icon>
+);
+
+export const AlertIcon = () => (
+  <Icon><path d="M12 4l9 15.5H3L12 4z" /><path d="M12 10v4M12 17h.01" /></Icon>
+);

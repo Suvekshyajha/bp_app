@@ -70,4 +70,28 @@ describe("the forgot password page", () => {
     await waitFor(() => expect(send().disabled).toBe(false));
     expect((screen.getByLabelText("Email address") as HTMLInputElement).value).toBe("alice@example.com");
   });
+
+  it("shows the steps beside the form, the first one in progress", () => {
+    open();
+
+    const steps = screen.getAllByRole("listitem").filter((item) => item.classList.contains("auth-step"));
+    expect(steps.map((item) => item.className.replace("auth-step auth-step--", ""))).toEqual(["current", "todo", "todo"]);
+  });
+
+  it("moves to the second step and a clear heading once the answer is in, and lets the person start again", async () => {
+    open();
+    typeEmail("alice@example.com");
+    fireEvent.click(send());
+
+    expect(await screen.findByRole("heading", { name: "Check your e-mail" })).toBeTruthy();
+    const steps = screen.getAllByRole("listitem").filter((item) => item.classList.contains("auth-step"));
+    expect(steps.map((item) => item.className.replace("auth-step auth-step--", ""))).toEqual(["done", "current", "todo"]);
+    expect(screen.getByRole("link", { name: "Back to log in" }).getAttribute("href")).toBe("/login");
+
+    fireEvent.click(screen.getByRole("button", { name: "Use a different address" }));
+
+    expect(screen.getByRole("heading", { name: "Forgot your password?" })).toBeTruthy();
+    expect((screen.getByLabelText("Email address") as HTMLInputElement).value).toBe("alice@example.com");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
 });

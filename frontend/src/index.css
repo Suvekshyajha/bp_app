@@ -1528,3 +1528,50 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .login-forgot a, .privacy-footnote a { color: var(--primary); font-weight: 600; text-decoration: none; }
 .login-forgot a:hover, .privacy-footnote a:hover { text-decoration: underline; }
 a.primary-button { text-decoration: none; }
+
+/* ---- Forgot password and new password: the login page's layout, plus where you are in the steps ---- */
+.auth-card { display: grid; gap: 0; }
+.auth-panel { display: grid; gap: 14px; animation: fade-in 0.2s var(--ease); }
+.auth-panel .login-form { margin-top: 8px; }
+.auth-panel .login-description, .auth-panel h1 { margin: 0; }
+.auth-panel .login-intro { display: grid; gap: 8px; }
+.auth-panel a.primary-button { margin-top: 6px; }
+
+.auth-badge { display: grid; width: 52px; height: 52px; place-items: center; border-radius: 16px; background: var(--lavender); color: var(--primary); }
+.auth-badge .icon { width: 26px; height: 26px; }
+.auth-badge--success { background: var(--success-soft); color: var(--success-ink); }
+.auth-badge--warning { background: var(--warning-soft, #fbf1dc); color: var(--warning-ink, #7a4b00); }
+
+.auth-tip { margin: 0; }
+.auth-secondary { width: fit-content; min-height: 40px; padding: 0 14px; border: 1px solid var(--field-border); border-radius: 9px; background: transparent; color: var(--text); cursor: pointer; font-size: 14px; font-weight: 600; }
+.auth-secondary:hover { border-color: var(--primary); background: var(--lavender); color: var(--primary); }
+.auth-secondary:focus-visible { outline: 2px solid transparent; box-shadow: var(--focus-ring); }
+
+/* What a good new password needs, ticked as it is typed */
+.auth-rules { display: grid; gap: 7px; margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--auth-bg); color: var(--text-muted); font-size: 13.5px; list-style: none; }
+.auth-rules li { display: flex; align-items: center; gap: 10px; }
+.auth-rules li.is-met { color: var(--text); }
+.auth-rule-mark { display: grid; width: 18px; height: 18px; flex: 0 0 18px; place-items: center; border: 1.5px solid var(--field-border); border-radius: 50%; color: #fff; transition: background-color 0.15s, border-color 0.15s; }
+.auth-rule-mark .icon { width: 12px; height: 12px; stroke-width: 3; }
+.auth-rules li.is-met .auth-rule-mark { border-color: var(--success); background: var(--success); }
+
+/* The three steps, in the left panel */
+.auth-steps { display: grid; gap: 0; margin: 36px 0 0; padding: 0; list-style: none; }
+.auth-step { position: relative; display: flex; align-items: center; gap: 14px; padding: 9px 0; color: var(--text-muted); font-size: 15px; }
+.auth-step + .auth-step::before { content: ""; position: absolute; top: -9px; left: 13px; width: 2px; height: 18px; background: var(--border); }
+.auth-step--done + .auth-step::before, .auth-step--current + .auth-step::before { background: var(--accent); }
+.auth-step-mark { display: grid; width: 28px; height: 28px; flex: 0 0 28px; place-items: center; border: 1.5px solid var(--field-border); border-radius: 50%; background: var(--auth-panel); font-size: 13px; font-weight: 700; }
+.auth-step-mark .icon { width: 14px; height: 14px; stroke-width: 3; }
+.auth-step--current { color: var(--text); font-weight: 650; }
+.auth-step--current .auth-step-mark { border-color: var(--primary); background: var(--primary); box-shadow: var(--focus-ring); color: #fff; }
+:root[data-theme="dark"] .auth-step--current .auth-step-mark { color: #14131f; }
+.auth-step--done { color: var(--text); }
+.auth-step--done .auth-step-mark { border-color: var(--success); background: var(--success); color: #fff; }
+
+@media (max-width: 899px) {
+  .auth-card { padding-top: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-panel { animation: none; }
+  .auth-rule-mark { transition: none; }
+}
