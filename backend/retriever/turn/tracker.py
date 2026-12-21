@@ -44,7 +44,9 @@ import tracker_newlist
 import tracker_parse
 import tracker_rename
 import tracker_repo
+import tracker_table
 import tracker_tick
+import tracker_view
 import understand
 from turn import answer as answering
 from turn import approval, care, shared
@@ -354,9 +356,11 @@ async def _read_message(state: TurnState, answering: bool = True) -> dict:
 
     message = state["query"]
 
+    # A total asked listwise or itemwise is read by words that are sure (tracker_view): the rules decide, so a model
+    # that takes it for chat cannot leave the question to a model that would write a number of its own
     if (
         not understand.ENABLED or state.get("document_ids") or care.looks_at_risk(message)
-        or not message.strip() or len(message) > understand.MAX_CHARS
+        or not message.strip() or len(message) > understand.MAX_CHARS or tracker_view.asks(message)
     ):
         return await _read_by_rules(state)
 
@@ -490,8 +494,9 @@ async def _rules_for(state: TurnState) -> dict:
 
         return {"tracker": await journal_update.propose(state["user_id"], state["conversation_id"], message, today)}
 
-    # "add a new list" and the answers to the questions that follow it
-    if len(message) <= 2 * tracker_newlist.MAX_ANSWER_CHARS:
+    # "add a new list" and the answers to the questions that follow it. Not for a total asked listwise or
+    # itemwise ("show me the total listwise for groceries and lunch"): browsing a list would answer that wrongly
+    if len(message) <= 2 * tracker_newlist.MAX_ANSWER_CHARS and not tracker_view.asks(message):
         history = await asyncio.to_thread(repository.recent_messages, state["conversation_id"], 2)
         today = journal_dates.local_today(state.get("time_zone") or "")
         wanted = tracker_newlist.read_request(message)
@@ -587,6 +592,13 @@ async def _rules_for(state: TurnState) -> dict:
             category = None
 
         extra = {"list_ids": [entry["id"] for entry in named], "list_names": [entry["name"] for entry in named]} if named else {}
+
+        # "show my total listwise / itemwise", "in which list how much": a table, not a sentence
+        if view := tracker_view.read(message):
+            extra["view"] = view
+
+            if how := tracker_view.order(message):
+                extra["order"] = how
 
         return {"tracker": {"kind": "query", **_plain({k: asked[k] for k in ("from", "to")}),
                             "category": category, "unit": asked["unit"], "label": asked["label"], **extra}}
@@ -804,6 +816,8 @@ def route_after_read(state: TurnState) -> str:
 
 _REFERENCE_WORDS = frozenset({"them", "those", "these", "both", "it"})
 _REFERS = re.compile(r"\b(?:them|those|these|both|same)\b", re.IGNORECASE)
+# A message that names both splits ("listwise and itemwise"), so its "both" is about the splits
+_BOTH_VIEWS = re.compile(r"\blists?\s*-?\s*wi[sz]e\b.*\bitems?\s*-?\s*wi[sz]e\b|\bitems?\s*-?\s*wi[sz]e\b.*\blists?\s*-?\s*wi[sz]e\b", re.IGNORECASE)
 
 
 async def _lists_asked(state: TurnState, message: str) -> list[dict]:
@@ -813,7 +827,13 @@ async def _lists_asked(state: TurnState, message: str) -> list[dict]:
     user_id = state["user_id"]
     named = await asyncio.to_thread(tracker_lists.find_all_in_text, user_id, message)
 
-    if named or not _REFERS.search(message):
+    # "listwise and itemwise both" says both views: "both" does not mean two lists named before
+    said = message
+
+    if tracker_view.read(message) == tracker_view.BOTH and _BOTH_VIEWS.search(message):
+        said = re.sub(r"\bboth\b", " ", tracker_view.strip(message))
+
+    if named or not _REFERS.search(said):
         return named
 
     history = await asyncio.to_thread(repository.recent_messages, state["conversation_id"], 6)
@@ -828,7 +848,43 @@ async def _lists_asked(state: TurnState, message: str) -> list[dict]:
     return []
 
 
+async def _table_reply(user_id: str, found: dict, view: str) -> str:
+    """A total as a table: a row per list or per item (with its list), over the lists named or all of them."""
+
+    start, end = date.fromisoformat(found["from"]), date.fromisoformat(found["to"])
+    lists = await asyncio.to_thread(tracker_lists.existing, user_id)
+
+    if found.get("list_ids"):
+        by_id = {entry["id"]: entry for entry in lists}
+        lists = [by_id[list_id] for list_id in found["list_ids"] if list_id in by_id]  # in the order they were said
+
+    parts = []
+
+    for entry in lists[:tracker_lists.MAX_LISTS_PER_USER]:
+        rows = await asyncio.to_thread(tracker_repo.totals, user_id, start, end, found.get("category"), list_id=entry["id"])
+        parts.append((entry, [row for row in rows if not found.get("unit") or row["unit"] == found["unit"]]))
+
+    scope = ", ".join(part for part in (
+        " and ".join(entry["name"] for entry in lists) if found.get("list_ids") else "",
+        found.get("category") or "",
+        found["label"],
+    ) if part)
+
+    return tracker_table.build(view, parts, scope, how=found.get("order"))
+
+
 async def _totals_reply(user_id: str, found: dict) -> str:
+    view = found.get("view")
+
+    # Nothing narrowed the question ("how much did I spend this month") and there are several lists:
+    # say which list each amount is in, so a plain sentence of categories is not all there is
+    if not view and not found.get("list_ids") and not found.get("category"):
+        if len(await asyncio.to_thread(tracker_lists.existing, user_id)) >= 2:
+            view = tracker_view.BOTH
+
+    if view:
+        return await _table_reply(user_id, found, view)
+
     if found.get("list_ids"):
         parts = []
 

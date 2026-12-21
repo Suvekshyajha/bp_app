@@ -14,6 +14,7 @@ from decimal import Decimal, InvalidOperation
 
 import journal_dates
 import tracker_numbers
+import tracker_view
 import tracker_workout
 
 MAX_RECORDS_PER_MESSAGE = 20  # the most a card can hold (the approval takes 20 decisions)
@@ -135,7 +136,14 @@ def asks_for_total(message: str) -> bool:
 
     text = _squash(re.sub(r"[^\w\s'-]", " ", message or ""))
 
-    if not 0 < len(text) <= MAX_MESSAGE_CHARS or not _TOTAL_START.match(text):
+    if not 0 < len(text) <= MAX_MESSAGE_CHARS:
+        return False
+
+    # "show my total listwise", "in which list how much did I spend": a total split by list or item
+    if tracker_view.asks(text):
+        return True
+
+    if not _TOTAL_START.match(text):
         return False
 
     return _TOTAL_TOPIC.search(text) is not None and (
@@ -328,6 +336,12 @@ def ground_correction(item: dict, message: str, today: date) -> dict:
 
 # ---------- Questions about totals ----------
 
+_ALL_OF_IT = frozenset({
+    "spending", "spendings", "expense", "expenses", "money", "everything", "all", "all of it", "it all", "my spending",
+    "total", "totals", "my total", "my totals", "cost", "costs", "my expenses", "my money", "the total", "stuff",
+})
+
+
 def read_query(
     message: str, today: date, known_categories: list[str], known_units: list[str] | None = None,
 ) -> dict | None:
@@ -342,6 +356,7 @@ def read_query(
     days = journal_dates.period_in(text, today)
     label = journal_dates.period_words(text) if days else ""
     rest = text.replace(label, " ") if label else text
+    rest = tracker_view.strip(rest)  # "total of groceries item wise": the view words are not a category
 
     category = next(
         (c for c in sorted(known_categories, key=len, reverse=True) if re.search(rf"\b{re.escape(c)}\b", rest)),
@@ -350,6 +365,10 @@ def read_query(
 
     if category is None and (named := re.search(r"\b(?:on|for|of)\s+(?:my |the |a )?([a-z][a-z -]{0,38})$", rest.strip())):
         category = _tidy(named.group(1), MAX_CATEGORY_CHARS) or None
+
+    # "a table of my spending", "total of everything": a word for all of it, not the name of a category
+    if category and category.casefold() in _ALL_OF_IT and category.casefold() not in {c.casefold() for c in known_categories}:
+        category = None
 
     unit = next(
         (u for u in sorted(known_units or [], key=len, reverse=True) if re.search(rf"\b{re.escape(u)}\b", rest)),
