@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { ArrowRightIcon } from "../components/Icons";
+import { SpendingCard } from "../components/insights/SpendingCard";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { monthOf, shiftMonth, type Month } from "../services/journalStats";
 import { localDate } from "../services/journalText";
+import { monthName } from "../services/monthLabel";
 import { useInsightsData } from "./useInsightsData";
 
 const sameMonth = (a: Month, b: Month) => a.year === b.year && a.month === b.month;
-
-const monthName = (shown: Month) =>
-  new Date(shown.year, shown.month, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
 
 const CARDS = [
   { id: "spending", title: "Spending" },
@@ -57,7 +56,11 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
             {CARDS.map((card) => (
               <section key={card.id} className="journal-card insights-card" aria-labelledby={`insights-${card.id}`}>
                 <div className="journal-card-head"><h2 id={`insights-${card.id}`}>{card.title}</h2></div>
-                <div data-card={card.id} data-state={data[CARD_SOURCE[card.id]].status} />
+                {card.id === "spending" ? (
+                  <SpendingCard lists={data.lists} records={data.records} month={month} />
+                ) : (
+                  <div data-card={card.id} data-state={data[CARD_SOURCE[card.id]].status} />
+                )}
               </section>
             ))}
           </div>
