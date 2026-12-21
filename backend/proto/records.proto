@@ -1,0 +1,504 @@
+syntax = "proto3";
+
+package records.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// The user's journal, tracker lists, tracker records, unit rates and budgets.
+//
+// Rules for every call:
+//  - user_id comes from the caller (the orchestrator takes it from the session
+//    only) and EVERY query filters by it. Another user's id, list or entry is
+//    answered NOT_FOUND (or false / empty), never "forbidden".
+//  - Money and weights are strings, never floats. Days are ISO "YYYY-MM-DD".
+//  - Errors: INVALID_ARGUMENT (not valid), NOT_FOUND (none, or not yours),
+//    RESOURCE_EXHAUSTED (a cap such as 1000 entries), UNAUTHENTICATED (no or
+//    wrong service token).
+//  - The service never calls an outside service; embedding vectors for journal
+//    search are made by the caller and sent in.
+service RecordsService {
+    // ---- Journal ----
+    rpc ListJournal (ListJournalRequest) returns (ListJournalResponse);
+    rpc GetJournal (JournalIdRequest) returns (JournalEntry);
+    // A page save: adds the entry, or changes it when the id is the user's already
+    rpc SaveJournal (SaveJournalRequest) returns (JournalEntry);
+    // An entry the user approved in a chat; saved = false when it already exists, is not valid or the journal is full
+    rpc SaveJournalFromChat (SaveJournalFromChatRequest) returns (SaveJournalFromChatResponse);
+    rpc DeleteJournal (JournalIdRequest) returns (DeletedResponse);
+    // Per day: how many entries and the average mood (the calendar and the mood chart)
+    rpc JournalDays (JournalRangeRequest) returns (JournalDaysResponse);
+    // The days in a range that have an entry, newest first
+    rpc JournalEntryDays (JournalRangeRequest) returns (DaysResponse);
+    rpc JournalIdsBetween (JournalRangeRequest) returns (JournalIdsResponse);
+    // The entries a chat may mean by "my journal entry" (this chat's newest first, then the newest), full text
+    rpc JournalChangeCandidates (JournalChangeCandidatesRequest) returns (JournalChangeCandidatesResponse);
+    rpc JournalItemsByIds (JournalItemsByIdsRequest) returns (ListJournalResponse);
+    // Journal search by meaning: the caller embeds, the service only stores and returns vectors
+    rpc JournalWithoutVector (JournalWithoutVectorRequest) returns (JournalWithoutVectorResponse);
+    rpc SetJournalVector (SetJournalVectorRequest) returns (SetJournalVectorResponse);
+    rpc JournalVectorVersions (JournalVectorVersionsRequest) returns (JournalVectorVersionsResponse);
+    rpc ReadJournalVectors (ReadJournalVectorsRequest) returns (ReadJournalVectorsResponse);
+    // The chat messages are being deleted or forgotten: remove the entries made from them (not the ones the user changed since)
+    rpc DropJournalForMessages (DropJournalForMessagesRequest) returns (DropJournalForMessagesResponse);
+
+    // ---- Tracker records ----
+    rpc ListRecords (ListRecordsRequest) returns (ListRecordsResponse);
+    rpc GetRecord (RecordIdRequest) returns (RecordResponse);
+    // saved = false when the id exists (and replace is off), the list is not the user's, or the user is at the cap
+    rpc SaveRecord (SaveRecordRequest) returns (SaveRecordResponse);
+    rpc UpdateRecord (UpdateRecordRequest) returns (RecordResponse);
+    rpc SetRecordDone (SetRecordDoneRequest) returns (RecordResponse);
+    rpc DeleteRecord (RecordIdRequest) returns (DeletedResponse);
+    // The record most recently approved in this chat ("sorry, it was 350")
+    rpc LatestRecordInChat (LatestRecordInChatRequest) returns (RecordResponse);
+    // A record with the same values saved from this chat a moment ago
+    rpc FindRepeatRecord (FindRepeatRecordRequest) returns (RecordResponse);
+    rpc RecordTotals (RecordTotalsRequest) returns (RecordTotalsResponse);
+    rpc RecordUnits (UserRequest) returns (StringsResponse);
+    rpc RecordCategories (UserRequest) returns (StringsResponse);
+
+    // ---- Tracker lists and budgets ----
+    // The user's lists, default first, with record counts; makes the default list if it is missing
+    rpc ListTrackerLists (UserRequest) returns (TrackerListsResponse);
+    // Only reads: never makes the default list (safe for every chat message)
+    rpc ExistingTrackerLists (UserRequest) returns (TrackerListsResponse);
+    rpc DefaultTrackerList (UserRequest) returns (TrackerList);
+    rpc GetTrackerList (TrackerListIdRequest) returns (TrackerListResponse);
+    rpc CreateTrackerList (CreateTrackerListRequest) returns (TrackerListResponse);
+    rpc RenameTrackerList (RenameTrackerListRequest) returns (TrackerListResponse);
+    rpc DeleteTrackerList (TrackerListIdRequest) returns (DeletedResponse);
+    rpc ClearTrackerList (TrackerListIdRequest) returns (DeletedResponse);   // every record, the list stays
+    rpc SetBudget (SetBudgetRequest) returns (TrackerListResponse);
+    rpc ClearBudget (TrackerListIdRequest) returns (DeletedResponse);
+    // Where a list's budget stands, worked out from the records on every call; found = false without a budget
+    rpc GetBudgetStatus (TrackerListIdRequest) returns (BudgetStatusResponse);
+
+    // ---- Rates between units ----
+    rpc SetRate (SetRateRequest) returns (SetRateResponse);
+    rpc ListRates (UserRequest) returns (ListRatesResponse);
+    rpc UnitsInUse (UserRequest) returns (StringsResponse);
+
+    rpc Health (HealthRequest) returns (HealthResponse);
+}
+
+// ---------------------------------------------------------------- shared
+
+message UserRequest {
+    string user_id = 1;
+}
+
+message DeletedResponse {
+    bool deleted = 1;
+}
+
+message StringsResponse {
+    repeated string values = 1;
+}
+
+message DaysResponse {
+    repeated string days = 1;   // ISO days
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+    bool ok = 1;
+}
+
+// ---------------------------------------------------------------- journal
+
+message JournalEntry {
+    string id = 1;
+    string title = 2;
+    string content = 3;          // only when has_content (short lists carry the full text)
+    bool has_content = 4;
+    string entry_date = 5;       // ISO day
+    string preview = 6;
+    int32 mood = 7;              // 0 = none given, else 1-5
+    repeated string tags = 8;
+    google.protobuf.Timestamp updated_at = 9;
+}
+
+message ListJournalRequest {
+    string user_id = 1;
+    string query = 2;
+    string date_from = 3;
+    string date_to = 4;
+    int32 limit = 5;
+    int32 mood = 6;
+    string tag = 7;
+}
+
+message ListJournalResponse {
+    repeated JournalEntry entries = 1;
+    int32 total = 2;     // all of the user's entries
+    int32 matched = 3;   // how many fit the search and dates
+}
+
+message JournalIdRequest {
+    string user_id = 1;
+    string id = 2;
+}
+
+message SaveJournalRequest {
+    string user_id = 1;
+    string id = 2;               // chosen by the browser (a UUID)
+    string title = 3;
+    string content = 4;
+    string entry_date = 5;
+    int32 mood = 6;
+    repeated string tags = 7;
+}
+
+message SaveJournalFromChatRequest {
+    string user_id = 1;
+    string id = 2;               // worked out from the chat message, so one approval makes one entry
+    string title = 3;
+    string content = 4;
+    string entry_date = 5;
+    string message_id = 6;
+    string conversation_id = 7;
+}
+
+message SaveJournalFromChatResponse {
+    bool saved = 1;
+    JournalEntry entry = 2;
+}
+
+message JournalRangeRequest {
+    string user_id = 1;
+    string date_from = 2;
+    string date_to = 3;
+}
+
+message JournalDay {
+    string entry_date = 1;
+    int32 count = 2;
+    float mood = 3;              // average of the moods given, 0 = none
+}
+
+message JournalDaysResponse {
+    repeated JournalDay days = 1;
+}
+
+message JournalIdPreview {
+    string id = 1;
+    string entry_date = 2;
+    string preview = 3;          // the first 40 characters
+}
+
+message JournalIdsResponse {
+    repeated JournalIdPreview items = 1;
+}
+
+message JournalChangeCandidatesRequest {
+    string user_id = 1;
+    string conversation_id = 2;
+    string day = 3;              // ISO day, or empty for any
+}
+
+message JournalCandidate {
+    string id = 1;
+    string title = 2;
+    string content = 3;
+    string entry_date = 4;
+    bool from_this_chat = 5;
+}
+
+message JournalChangeCandidatesResponse {
+    repeated JournalCandidate candidates = 1;   // this chat's first (newest first), then the newest overall; at most 250
+}
+
+message JournalItemsByIdsRequest {
+    string user_id = 1;
+    repeated string ids = 2;
+    int32 limit = 3;
+}
+
+message JournalWithoutVectorRequest {
+    string user_id = 1;
+    int32 limit = 2;
+}
+
+message JournalToEmbed {
+    string id = 1;
+    string text = 2;             // title and content
+    google.protobuf.Timestamp updated_at = 3;
+}
+
+message JournalWithoutVectorResponse {
+    repeated JournalToEmbed entries = 1;
+}
+
+message SetJournalVectorRequest {
+    string user_id = 1;
+    string id = 2;
+    string vector = 3;           // as the caller encodes it
+    google.protobuf.Timestamp updated_at = 4;   // stored only if the entry has not changed since
+}
+
+message SetJournalVectorResponse {
+    bool stored = 1;
+}
+
+message JournalVectorVersionsRequest {
+    string user_id = 1;
+    string date_from = 2;
+    string date_to = 3;
+}
+
+message JournalVectorVersion {
+    string id = 1;
+    google.protobuf.Timestamp updated_at = 2;
+}
+
+message JournalVectorVersionsResponse {
+    repeated JournalVectorVersion versions = 1;
+}
+
+message ReadJournalVectorsRequest {
+    string user_id = 1;
+    repeated string ids = 2;
+}
+
+message JournalVector {
+    string id = 1;
+    string vector = 2;
+}
+
+message ReadJournalVectorsResponse {
+    repeated JournalVector vectors = 1;
+}
+
+message DropJournalForMessagesRequest {
+    string user_id = 1;
+    repeated string message_ids = 2;
+}
+
+message DropJournalForMessagesResponse {
+    int32 dropped = 1;
+}
+
+// ---------------------------------------------------------------- tracker records
+
+// Workout details kept next to a record; every field is optional (0 or empty = not given)
+message WorkoutDetail {
+    int32 sets = 1;
+    int32 reps = 2;
+    string weight = 3;
+    string weight_unit = 4;
+    int32 minutes = 5;
+}
+
+message Record {
+    string id = 1;
+    string amount = 2;           // a decimal number as text
+    string unit = 3;
+    string category = 4;
+    string entry_date = 5;
+    string list_id = 6;
+    bool done = 7;
+    WorkoutDetail detail = 8;
+}
+
+message RecordResponse {
+    bool found = 1;
+    Record record = 2;
+}
+
+message RecordIdRequest {
+    string user_id = 1;
+    string id = 2;
+}
+
+message ListRecordsRequest {
+    string user_id = 1;
+    string date_from = 2;
+    string date_to = 3;
+    string category = 4;
+    int32 limit = 5;
+    string list_id = 6;
+}
+
+message ListRecordsResponse {
+    repeated Record items = 1;   // newest first
+    int32 total = 2;             // all of the user's records
+    int32 matched = 3;
+}
+
+message SaveRecordRequest {
+    string user_id = 1;
+    string id = 2;               // chosen by the browser, or worked out from a chat message
+    string amount = 3;
+    string unit = 4;
+    string category = 5;
+    string entry_date = 6;
+    string message_id = 7;
+    string conversation_id = 8;
+    bool replace = 9;            // edit a record the user already has under this id (the Tracker page)
+    string list_id = 10;         // empty = the default list
+    WorkoutDetail detail = 11;
+    bool has_detail = 12;
+}
+
+message SaveRecordResponse {
+    bool saved = 1;
+}
+
+// Only the fields marked as given are changed
+message UpdateRecordRequest {
+    string user_id = 1;
+    string id = 2;
+    bool has_amount = 3;
+    string amount = 4;
+    bool has_unit = 5;
+    string unit = 6;
+    bool has_category = 7;
+    string category = 8;
+    bool has_day = 9;
+    string entry_date = 10;
+    bool has_detail = 11;
+    WorkoutDetail detail = 12;
+}
+
+message SetRecordDoneRequest {
+    string user_id = 1;
+    string id = 2;
+    bool done = 3;
+}
+
+message LatestRecordInChatRequest {
+    string user_id = 1;
+    string conversation_id = 2;
+}
+
+message FindRepeatRecordRequest {
+    string user_id = 1;
+    string conversation_id = 2;
+    string amount = 3;
+    string unit = 4;
+    string category = 5;
+    string entry_date = 6;
+    int32 within_minutes = 7;
+}
+
+message RecordTotalsRequest {
+    string user_id = 1;
+    string date_from = 2;
+    string date_to = 3;
+    string category = 4;
+    string list_id = 5;
+}
+
+message RecordTotal {
+    string category = 1;
+    string unit = 2;
+    string total = 3;
+    int32 count = 4;
+}
+
+message RecordTotalsResponse {
+    repeated RecordTotal totals = 1;
+}
+
+// ---------------------------------------------------------------- tracker lists and budgets
+
+message TrackerList {
+    string id = 1;
+    string name = 2;
+    string kind = 3;             // "spending" or "workout"
+    bool is_default = 4;
+    int32 count = 5;
+    bool checklist = 6;
+    string budget = 7;           // a decimal number as text, empty = no budget
+    string budget_unit = 8;
+}
+
+message TrackerListResponse {
+    bool found = 1;
+    TrackerList list = 2;
+}
+
+message TrackerListsResponse {
+    repeated TrackerList lists = 1;
+}
+
+message TrackerListIdRequest {
+    string user_id = 1;
+    string list_id = 2;
+}
+
+message CreateTrackerListRequest {
+    string user_id = 1;
+    string name = 2;
+    string kind = 3;
+    bool checklist = 4;
+}
+
+message RenameTrackerListRequest {
+    string user_id = 1;
+    string list_id = 2;
+    string name = 3;
+}
+
+message SetBudgetRequest {
+    string user_id = 1;
+    string list_id = 2;
+    string amount = 3;
+    string unit = 4;
+}
+
+message BudgetItem {
+    string id = 1;
+    string name = 2;
+    string amount = 3;
+    string unit = 4;
+    bool done = 5;
+}
+
+message BudgetStatus {
+    string list_id = 1;
+    string list_name = 2;
+    bool checklist = 3;
+    string budget = 4;
+    string unit = 5;
+    string spent = 6;
+    string planned = 7;
+    string remaining = 8;
+    bool over = 9;
+    int32 skipped = 10;
+    repeated string missing = 11;
+    repeated string converted = 12;
+    repeated BudgetItem items = 13;
+    string sentence = 14;        // the fixed one-line text
+    google.protobuf.Timestamp as_of = 15;
+}
+
+message BudgetStatusResponse {
+    bool found = 1;
+    BudgetStatus status = 2;
+}
+
+// ---------------------------------------------------------------- rates
+
+message SetRateRequest {
+    string user_id = 1;
+    string amount_a = 2;
+    string unit_a = 3;
+    string amount_b = 4;
+    string unit_b = 5;
+}
+
+message SetRateResponse {
+    bool saved = 1;
+}
+
+message Rate {
+    string from_unit = 1;
+    string to_unit = 2;
+    string per = 3;              // how many to_unit make one from_unit
+}
+
+message ListRatesResponse {
+    repeated Rate rates = 1;     // both directions
+}

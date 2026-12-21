@@ -1,0 +1,8 @@
+# The records service: journal, tracker lists, records, rates and budgets.
+# It calls no outside service, so there is no LLM, embedding or search client here.
+grpcio
+protobuf
+sqlalchemy
+psycopg2-binary
+cryptography
+python-dotenv
