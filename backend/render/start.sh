@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the whole backend in one container: the retriever, the ingestion service,
+# Runs the whole backend in one container: the records service, the retriever, the ingestion service,
 # the ingestion worker and the orchestrator. Only the orchestrator is public.
 # If any of them ends, the others are stopped and the container exits, so the
 # host starts it again.
@@ -12,11 +12,18 @@ if [ "${APP_ENV:-}" = "production" ] && [ -z "${DATABASE_URL// /}" ] \
     exit 1
 fi
 
+if [ "${APP_ENV:-}" = "production" ] && [ -z "${RECORDS_DATABASE_URL// /}" ] \
+    && [ "${ALLOW_SQLITE_IN_PRODUCTION:-}" != "true" ]; then
+    echo "RECORDS_DATABASE_URL is required in production; SQLite data would be lost on restart." >&2
+    exit 1
+fi
+
 # The services share these secrets only with each other, so new ones at every
 # start are fine. A value that is already set is kept.
 new_token() { python -c "import secrets; print(secrets.token_urlsafe(32))"; }
 export CHAT_SERVICE_TOKEN="${CHAT_SERVICE_TOKEN:-$(new_token)}"
 export INGEST_SERVICE_TOKEN="${INGEST_SERVICE_TOKEN:-$(new_token)}"
+export RECORDS_SERVICE_TOKEN="${RECORDS_SERVICE_TOKEN:-$(new_token)}"
 
 # gRPC logs only real errors. Its info lines include a "Handshake failed ...
 # HTTP_REQUEST" every second: Render probing the internal TLS ports with plain
@@ -30,6 +37,9 @@ export CHAT_SERVICE_ADDRESS=127.0.0.1:50051
 export INGEST_BIND_HOST=127.0.0.1
 export INGEST_PORT=8100
 export INGEST_SERVICE_ADDRESS=127.0.0.1:8100
+export RECORDS_BIND_HOST=127.0.0.1
+export RECORDS_SERVICE_PORT=50052
+export RECORDS_SERVICE_ADDRESS=127.0.0.1:50052
 
 # TLS between the services. A new self-signed pair at every start, like the
 # tokens above: it exists only inside this container, is never committed and
@@ -50,9 +60,16 @@ if [ -z "${CHAT_TLS_CERT:-}" ]; then
     export INGEST_TLS_CERT="$CHAT_TLS_CERT"
     export INGEST_TLS_KEY="$CHAT_TLS_KEY"
     export INGEST_TLS_CA="$CHAT_TLS_CERT"
+    export RECORDS_TLS_CERT="$CHAT_TLS_CERT"
+    export RECORDS_TLS_KEY="$CHAT_TLS_KEY"
+    export RECORDS_TLS_CA="$CHAT_TLS_CERT"
 fi
 
 pids=()
+
+# The records service first: the retriever calls it for journals and trackers
+(cd /app/records && exec python main.py) &
+pids+=($!)
 
 (cd /app/retriever && exec python main.py) &
 pids+=($!)

@@ -86,7 +86,7 @@ jobs:
       # If one service fails, still let the others finish so you see all results.
       fail-fast: false
       matrix:
-        service: [orchestrator, retriever, ingestion]
+        service: [orchestrator, retriever, ingestion, records]
     defaults:
       run:
         working-directory: backend/${{ matrix.service }}
@@ -124,15 +124,17 @@ jobs:
 
       # The gRPC files are generated from backend/proto and are not stored in
       # Git. chat.proto: orchestrator and retriever. ingest.proto:
-      # orchestrator and ingestion.
+      # orchestrator and ingestion. records.proto: the records service and the
+      # retriever (whose tests start a real records service).
       # This step runs from the repository root, not from the service folder.
       - name: Generate gRPC code
         working-directory: ${{ github.workspace }}
         run: |
           case "${{ matrix.service }}" in
             orchestrator) protos="chat ingest" ;;
-            retriever)    protos="chat" ;;
+            retriever)    protos="chat records" ;;
             ingestion)    protos="ingest" ;;
+            records)      protos="records" ;;
           esac
           for name in $protos; do
             python -m grpc_tools.protoc -I backend/proto \
@@ -140,6 +142,12 @@ jobs:
               --grpc_python_out=backend/${{ matrix.service }} \
               backend/proto/$name.proto
           done
+          # The retriever's tests start the records service from its own folder
+          if [ "${{ matrix.service }}" = "retriever" ]; then
+            python -m grpc_tools.protoc -I backend/proto \
+              --python_out=backend/records --grpc_python_out=backend/records \
+              backend/proto/records.proto
+          fi
 
       # Dummy values only; no real key is needed or used. The ingestion tests
       # set their own test token and temp database in tests/conftest.py.

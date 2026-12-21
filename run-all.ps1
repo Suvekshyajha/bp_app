@@ -7,14 +7,15 @@
 #
 # It starts, in this order (each one waits for the previous one):
 #     1. Qdrant            (Docker, port 6333)
-#     2. Retriever         (gRPC, port 50051)   - new window
-#     3. Ingestion service (gRPC, port 8100)    - new window
-#     4. Ingestion worker  (no port)            - new window, BelowNormal priority
-#     5. Orchestrator      (FastAPI, port 8000) - new window
-#     6. Frontend          (Vite, port 5173)    - new window
+#     2. Records service   (gRPC, port 50052)   - new window
+#     3. Retriever         (gRPC, port 50051)   - new window
+#     4. Ingestion service (gRPC, port 8100)    - new window
+#     5. Ingestion worker  (no port)            - new window, BelowNormal priority
+#     6. Orchestrator      (FastAPI, port 8000) - new window
+#     7. Frontend          (Vite, port 5173)    - new window
 # Then it opens http://localhost:5173 in your browser.
 #
-# To stop: close the five windows (or press Ctrl+C in each), then run:
+# To stop: close the six windows (or press Ctrl+C in each), then run:
 #     docker compose down
 
 $ErrorActionPreference = "Stop"
@@ -22,6 +23,7 @@ $ErrorActionPreference = "Stop"
 $Root         = $PSScriptRoot
 $Backend      = Join-Path $Root "backend"
 $Retriever    = Join-Path $Backend "retriever"
+$Records      = Join-Path $Backend "records"
 $Orchestrator = Join-Path $Backend "orchestrator"
 $Ingestion    = Join-Path $Backend "ingestion"
 $Frontend     = Join-Path $Root "frontend"
@@ -128,10 +130,15 @@ if (-not (Test-Path (Join-Path $Retriever ".env"))) {
     Fail "Missing backend\retriever\.env (it needs QDRANT_URL=http://localhost:6333)."
 }
 
+if (-not (Test-Path (Join-Path $Records ".env"))) {
+    Fail "Missing backend\records\.env (copy .env.example. It needs RECORDS_ENCRYPTION_KEYS and RECORDS_SERVICE_TOKEN, and the retriever's .env needs the same RECORDS_SERVICE_TOKEN)."
+}
+
 if (-not (Test-Path (Join-Path $Ingestion ".env"))) {
     Fail "Missing backend\ingestion\.env (copy .env.example. It needs INGEST_SERVICE_TOKEN, the same value as in the orchestrator, and the same CHAT_ENCRYPTION_KEYS as the retriever)."
 }
 
+$RecordsPython      = Get-VenvPython $Records
 $RetrieverPython    = Get-VenvPython $Retriever
 $OrchestratorPython = Get-VenvPython $Orchestrator
 $IngestionPython    = Get-VenvPython $Ingestion
@@ -149,35 +156,42 @@ if ($composeExit -ne 0) { Fail "docker compose failed. Check docker-compose.yml 
 Wait-ForPort 6333 "Qdrant" 60
 
 
-# ---------- 2. Retriever ----------
+# ---------- 2. Records service ----------
+Write-Step "Starting Records service (gRPC)"
+Start-InWindow "Records service (gRPC :50052)" $Records "& '$RecordsPython' main.py"
+
+Wait-ForPort 50052 "Records service" 60
+
+
+# ---------- 3. Retriever ----------
 Write-Step "Starting Retriever (gRPC) - the first start is slow, it loads the embedding models"
 Start-InWindow "Retriever (gRPC :50051)" $Retriever "& '$RetrieverPython' main.py"
 
 Wait-ForPort 50051 "Retriever" 300
 
 
-# ---------- 3. Ingestion service ----------
+# ---------- 4. Ingestion service ----------
 Write-Step "Starting Ingestion service (gRPC)"
 Start-InWindow "Ingestion service (gRPC :8100)" $Ingestion "& '$IngestionPython' main.py"
 
 Wait-ForPort 8100 "Ingestion service" 120
 
 
-# ---------- 4. Ingestion worker ----------
+# ---------- 5. Ingestion worker ----------
 # The worker is what turns an uploaded document from pending into ready. It runs at
 # BelowNormal priority so that reading a big PDF does not slow the live chat.
 Write-Step "Starting Ingestion worker (low priority)"
 Start-InWindow "Ingestion worker (BelowNormal)" $Ingestion "& '$IngestionPython' worker.py" -LowPriority
 
 
-# ---------- 5. Orchestrator ----------
+# ---------- 6. Orchestrator ----------
 Write-Step "Starting Orchestrator (FastAPI)"
 Start-InWindow "Orchestrator (FastAPI :8000)" $Orchestrator "& '$OrchestratorPython' -m uvicorn main:app --reload --port 8000"
 
 Wait-ForApi "http://localhost:8000/api/health" 90
 
 
-# ---------- 6. Frontend ----------
+# ---------- 7. Frontend ----------
 Write-Step "Starting Frontend (Vite)"
 
 if (-not (Test-Path (Join-Path $Frontend "node_modules"))) {
@@ -201,9 +215,10 @@ Write-Host "    App:          http://localhost:5173"
 Write-Host "    API docs:     off (set API_DOCS=true in backend\orchestrator\.env)"
 Write-Host "    API health:   http://localhost:8000/api/health"
 Write-Host "    Ingestion:    localhost:8100 (gRPC)"
+Write-Host "    Records:      localhost:50052 (gRPC)"
 Write-Host "    Qdrant:       http://localhost:6333/dashboard"
 Write-Host ""
-Write-Host "    To stop: close the 5 windows, then run: docker compose down"
+Write-Host "    To stop: close the 6 windows, then run: docker compose down"
 Write-Host ""
 
 Start-Process "http://localhost:5173"

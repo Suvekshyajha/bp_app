@@ -9,16 +9,16 @@ INFO MATE is a chat app with cross-chat memory and document Q&A. `README.md` is 
 ### Run
 
 ```powershell
-.\run-all.ps1        # Qdrant (Docker), retriever, ingestion API + worker, orchestrator, frontend
+.\run-all.ps1        # Qdrant (Docker), records, retriever, ingestion API + worker, orchestrator, frontend
 ```
 
-Manually: `docker compose up -d`, then `python main.py` in `backend/retriever` and `backend/ingestion`, `python worker.py` in `backend/ingestion`, `uvicorn main:app --reload --port 8000` in `backend/orchestrator`, `npm run dev` in `frontend`. Ports: Qdrant 6333, retriever 50051, ingestion 8100, orchestrator 8000, frontend 5173.
+Manually: `docker compose up -d`, then `python main.py` in `backend/records`, `backend/retriever` and `backend/ingestion`, `python worker.py` in `backend/ingestion`, `uvicorn main:app --reload --port 8000` in `backend/orchestrator`, `npm run dev` in `frontend`. Ports: Qdrant 6333, records 50052, retriever 50051, ingestion 8100, orchestrator 8000, frontend 5173.
 
-One-time setup (shared venv in `backend/.venv`): install `orchestrator/requirements-dev.txt`, `retriever/requirements.txt`, `ingestion/requirements.txt` and `pip install -e shared_common`. `run-all.ps1` prefers a service's own `.venv` over `backend/.venv`.
+One-time setup (shared venv in `backend/.venv`): install `orchestrator/requirements-dev.txt`, `retriever/requirements.txt`, `ingestion/requirements.txt`, `records/requirements-dev.txt` and `pip install -e shared_common`. `run-all.ps1` prefers a service's own `.venv` over `backend/.venv`.
 
 ### Test, lint, build
 
-Run backend tests from inside the service folder (`orchestrator`, `retriever`, `ingestion` or `shared_common`). Per-service `.venv` folders may be incomplete; `backend/.venv` is the one to use. No Qdrant, Docker or real keys are needed, but some modules need a secret to exist at import time.
+Run backend tests from inside the service folder (`orchestrator`, `retriever`, `ingestion`, `records` or `shared_common`). The retriever tests start a real records service as a child process (`tests/conftest.py`), so `records_pb2*.py` must exist in `backend/records`. Per-service `.venv` folders may be incomplete; `backend/.venv` is the one to use. No Qdrant, Docker or real keys are needed, but some modules need a secret to exist at import time.
 
 ```bash
 cd backend/retriever
@@ -37,7 +37,7 @@ CI (`.github/workflows/ci.yml`) runs the frontend, `shared_common` and all three
 
 ### gRPC code
 
-`*_pb2*.py` files are generated and git-ignored. After editing `backend/proto`, regenerate into both services that use the contract (`chat.proto`: orchestrator and retriever; `ingest.proto`: orchestrator and ingestion), from the repository root:
+`*_pb2*.py` files are generated and git-ignored. After editing `backend/proto`, regenerate into both services that use the contract (`chat.proto`: orchestrator and retriever; `ingest.proto`: orchestrator and ingestion; `records.proto`: records and retriever), from the repository root:
 
 ```bash
 python -m grpc_tools.protoc -I backend/proto --python_out=backend/retriever --grpc_python_out=backend/retriever backend/proto/chat.proto
@@ -49,11 +49,13 @@ python -m grpc_tools.protoc -I backend/proto --python_out=backend/retriever --gr
 Browser (React/Vite) --REST + WebSocket--> orchestrator (FastAPI)
 orchestrator --gRPC + service token--> retriever   --> Groq, Qdrant, chat database
 orchestrator --gRPC + service token--> ingestion (API + worker) --> Qdrant, ingest database
+retriever    --gRPC + service token--> records --> records database (journal, trackers, lists, budgets, rates)
 ```
 
 - **orchestrator**: users, sessions, rate limits, origin checks, and relaying. It takes `user_id` from the session only. It never stores messages or calls the LLM.
 - **retriever**: owns conversations and the whole chat turn. The internal services trust the `user_id` they are given, so every database lookup and Qdrant query must filter by it.
 - **ingestion**: the API accepts uploads and writes a job row; the worker parses, chunks, embeds, encrypts and upserts, marking a document `ready` last. It never calls the retriever; Qdrant is the only link (ingestion writes document chunks, the retriever only reads them).
+- **records**: owns journal entries, tracker lists, records, unit rates and budgets in its own database with its own keys (`RECORDS_ENCRYPTION_KEYS`, `RECORDS_DATABASE_URL`, `RECORDS_SERVICE_TOKEN`). It calls no outside service and re-checks every input (`validation.py`). The retriever reaches it only through `records_client.py` (provider "records"; `RecordsUnavailable` means nothing was saved or read, and chat goes on with fixed text for a message about records) and `records_convert.py`; it never opens the records database. Saving still waits for approval (`approve_facts`, an `interrupt()`).
 - **shared_common** (package `common`): encryption, embeddings (Gemini dense, BM25 sparse), prompt sanitising, service auth, logging, database engine. Modules such as `retriever/crypto.py` and `retriever/embeddings.py` only re-export it.
 
 A new field or action in chat history usually spans `chat.proto`, `retriever/repository.py` and `main.py`, `orchestrator/chat_client.py` and `history.py`, then `frontend/src` (`types.ts`, `api.ts`, hooks, components).

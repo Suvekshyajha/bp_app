@@ -18,9 +18,11 @@ WORKDIR /app
 COPY backend/orchestrator/requirements.txt /tmp/requirements/orchestrator.txt
 COPY backend/retriever/requirements.txt /tmp/requirements/retriever.txt
 COPY backend/ingestion/requirements.txt /tmp/requirements/ingestion.txt
+COPY backend/records/requirements.txt /tmp/requirements/records.txt
 RUN pip install -r /tmp/requirements/orchestrator.txt \
         -r /tmp/requirements/retriever.txt \
         -r /tmp/requirements/ingestion.txt \
+        -r /tmp/requirements/records.txt \
     && rm -rf /tmp/requirements
 
 COPY backend/shared_common /tmp/shared_common
@@ -33,11 +35,12 @@ RUN python -c "from common.embeddings import get_sparse; get_sparse()"
 COPY backend/orchestrator ./orchestrator
 COPY backend/retriever ./retriever
 COPY backend/ingestion ./ingestion
+COPY backend/records ./records
 COPY backend/render/start.sh ./start.sh
 COPY backend/proto /tmp/proto
 # The gRPC code is not stored in Git, so it is generated here.
 # The sed removes Windows line endings, which would stop the script.
-RUN for pair in orchestrator:chat retriever:chat orchestrator:ingest ingestion:ingest; do \
+RUN for pair in orchestrator:chat retriever:chat orchestrator:ingest ingestion:ingest retriever:records records:records; do \
         service=${pair%:*}; \
         python -m grpc_tools.protoc -I /tmp/proto \
             --python_out=$service --grpc_python_out=$service /tmp/proto/${pair#*:}.proto || exit 1; \
@@ -58,6 +61,7 @@ ENV HF_HUB_OFFLINE=1 \
     ORCH_DB_PATH=/data/orchestrator.db \
     CHAT_DB_PATH=/data/chat.db \
     INGEST_DB_PATH=/data/ingest.db \
+    RECORDS_DB_PATH=/data/records.db \
     INGEST_UPLOAD_DIR=/data/uploads
 
 EXPOSE 8000

@@ -31,6 +31,10 @@ services:
       # restart on the free plan.
       - key: DATABASE_URL
         sync: false
+      # The records service (journal, trackers) has its own database and
+      # its own keys: a second Postgres address, not the one above.
+      - key: RECORDS_DATABASE_URL
+        sync: false
 
       # Optional: keep original uploads (encrypted) in an S3-compatible
       # bucket, for example Neon Object Storage. Leave empty to turn it off.
@@ -56,6 +60,10 @@ services:
       # Render makes this key once. COPY IT somewhere safe: without it the
       # stored chats and documents cannot be read.
       - key: CHAT_ENCRYPTION_KEYS
+        generateValue: true
+      # The records service's own key, made once. COPY IT somewhere safe too:
+      # without it the journal and tracker records cannot be read.
+      - key: RECORDS_ENCRYPTION_KEYS
         generateValue: true
       # Keys the keyword search vectors (common/search_keys.py). Add it by hand
       # and run rekey_search_index.py once for data stored before:
