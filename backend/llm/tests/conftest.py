@@ -5,6 +5,7 @@ import os
 os.environ.pop("APP_ENV", None)
 
 import grpc  # noqa: E402
+import pytest  # noqa: E402
 import pytest_asyncio  # noqa: E402
 
 import llm_pb2_grpc  # noqa: E402
@@ -24,3 +25,14 @@ async def stub():
     yield llm_pb2_grpc.LlmServiceStub(channel), TOKEN
     await channel.close()
     await server.stop(None)
+
+
+@pytest.fixture(autouse=True)
+def fresh_resilience():
+    """Breakers and limits never leak from one test to the next."""
+
+    from common import resilience
+
+    resilience.reset()
+    yield
+    resilience.reset()
