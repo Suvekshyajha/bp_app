@@ -515,6 +515,9 @@ All limits are sliding windows kept in the orchestrator's memory. Over a limit t
 | Tracker requests, per user | 120 per 60 s | `RECORDS_RATE_LIMIT` |
 | Chat messages, per user per day | 300 per 24 h | `CHAT_DAILY_LIMIT` |
 | Password changes (wrong current password), per user | 5 per 15 min | `PASSWORD_CHANGE_LIMIT` |
+| "Forgot password" mails, per address | 3 per hour | `FORGOT_EMAIL_LIMIT`, `FORGOT_EMAIL_WINDOW_SECONDS` |
+| "Forgot password" requests, per IP | 5 per hour | `FORGOT_IP_LIMIT`, `FORGOT_IP_WINDOW_SECONDS` |
+| Tries of a reset link, per IP | 10 per 15 min | `RESET_TRY_LIMIT`, `RESET_TRY_WINDOW_SECONDS` |
 | Request body (not uploads) | 64 KB | `MAX_BODY_BYTES` |
 | Open chat connections, per user | 10 | `MAX_SOCKETS_PER_USER` |
 | Heartbeats, per user | 120 per 60 s | `PING_RATE_LIMIT` |
@@ -534,7 +537,8 @@ All limits are sliding windows kept in the orchestrator's memory. Over a limit t
 - **Blocking** is a table of its own (`blocked_users`): a blocked account has no session (the website, the chat connection and its heartbeats all refuse it) and cannot log in. You cannot block yourself or another administrator.
 - **Reset password** gives a temporary password, shown once in the reply and never logged. The account is signed out, and until its user has chosen a new password only `/api/me` and `/api/change-password` work (the website shows only the password page).
 - Every administrator action is one log line with ids only.
-- **Forgot your password?** There is no e-mail reset. The login page tells the user to ask the administrator, who resets it from the Usage page.
+- **Forgot your password?** The login page has a "Forgot your password?" link. The user types their e-mail and gets a message that says the same thing for every address (so it cannot be used to find out who has an account). If the address has an account that is not blocked, a mail with a one-time link is sent. Only a hash of the link's secret is stored. It works once, for `RESET_LINK_MINUTES` (30), and a newer request cancels the older link. The secret sits after a `#` in the link (`/reset-password#token=...`), so no server or log ever sees it, and the page removes it from the address bar. Choosing the new password ends every session of the account (and any administrator reset) and does not log the user in. If a mail cannot be sent, the answer to the user is the same and one log line says what kind of error it was, never the address.
+- **Sending the mail** uses any SMTP server: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURITY` (`starttls`, `ssl` or `none`) and `APP_URL` (where the website is) in `backend/orchestrator/.env`. With no `SMTP_HOST`, nothing is sent: in development the link is printed in the orchestrator terminal, and with `APP_ENV=production` only a warning is logged. The calls count as the outside provider `email` on the metrics pages. An administrator can still reset a password from the Usage page.
 
 ## Encryption at rest
 

@@ -42,6 +42,20 @@ services:
       - key: ADMIN_EMAILS
         sync: false
 
+      # Optional: the "forgot password" e-mail, through any SMTP server (Gmail
+      # app password, Brevo, Mailgun ...). Without SMTP_HOST no mail is sent.
+      # APP_URL is the website's address; the link in the mail starts with it.
+      - key: APP_URL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+
       # Optional: keep original uploads (encrypted) in an S3-compatible
       # bucket, for example Neon Object Storage. Leave empty to turn it off.
       - key: STORAGE_BUCKET

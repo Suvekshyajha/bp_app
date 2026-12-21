@@ -136,6 +136,24 @@ export async function changePassword(
   return { signedOutDevices: body.signed_out_other_devices ?? 0 };
 }
 
+// ---------- Forgot password (no login needed) ----------
+
+// Asks for an e-mail with a one-time link. The answer is the same whether or not the address has an
+// account, so the page can say nothing more than what the server says.
+export async function forgotPassword(email: string): Promise<string> {
+  const body = await sendJson<{ message: string }>("POST", "/api/forgot-password", { email });
+  return body?.message ?? "";
+}
+
+// Chooses the new password with the secret from the e-mailed link. The link works once.
+export async function resetPassword(token: string, newPassword: string): Promise<string> {
+  const body = await sendJson<{ message: string }>("POST", "/api/reset-password", {
+    token,
+    new_password: newPassword,
+  });
+  return body?.message ?? "";
+}
+
 // ---------- Administrator (accounts listed in ADMIN_EMAILS; anyone else gets a 404) ----------
 
 interface ServerAdminUser {

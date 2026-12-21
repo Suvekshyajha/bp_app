@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LoginPage } from "./LoginPage";
 
@@ -7,20 +8,18 @@ afterEach(cleanup);
 // The page opens on "sign up"; "Log in" switches it
 const goToLogin = () => fireEvent.click(screen.getByRole("button", { name: "Log in" }));
 
-describe("the login page note about a forgotten password", () => {
-  it("is shown on the log in form, with what to do", () => {
-    render(<LoginPage onAuthenticated={() => undefined} />);
+describe("the Forgot password link on the login page", () => {
+  it("is shown on the log in form and leads to the page that asks for an e-mail", () => {
+    render(<MemoryRouter><LoginPage onAuthenticated={() => undefined} /></MemoryRouter>);
     goToLogin();
 
-    const note = screen.getByText(/Forgot your password\?/);
-    expect(note.textContent).toMatch(/not available yet/);
-    expect(note.textContent).toMatch(/Ask the person who runs this app/);
+    expect(screen.getByRole("link", { name: "Forgot your password?" }).getAttribute("href")).toBe("/forgot-password");
   });
 
   it("is not shown when creating an account", () => {
-    render(<LoginPage onAuthenticated={() => undefined} />);
+    render(<MemoryRouter><LoginPage onAuthenticated={() => undefined} /></MemoryRouter>);
 
-    expect(screen.queryByText(/Forgot your password\?/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Forgot your password?" })).toBeNull();
   });
 });
 
@@ -30,7 +29,7 @@ describe("what the login keeps about the account", () => {
   async function logIn(reply: Record<string, unknown>, ok = true) {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok, json: async () => reply }));
     const onAuthenticated = vi.fn();
-    render(<LoginPage onAuthenticated={onAuthenticated} />);
+    render(<MemoryRouter><LoginPage onAuthenticated={onAuthenticated} /></MemoryRouter>);
     goToLogin();
     fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "Asha@Example.com" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct-horse-battery" } });

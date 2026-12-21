@@ -1524,3 +1524,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .usage-confirm-buttons .primary-button { height: 38px; }
 .usage-temp-code { width: fit-content; padding: 8px 12px; border-radius: 8px; background: var(--lavender-soft); font-size: 18px; letter-spacing: 0.04em; user-select: all; }
 @media (max-width: 720px) { .usage-table thead { display: none; } .usage-table tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--border); } .usage-table td { display: block; padding: 4px 10px; border: 0; } }
+.login-forgot { margin: 6px 0 0; font-size: 13.5px; }
+.login-forgot a, .privacy-footnote a { color: var(--primary); font-weight: 600; text-decoration: none; }
+.login-forgot a:hover, .privacy-footnote a:hover { text-decoration: underline; }
+a.primary-button { text-decoration: none; }

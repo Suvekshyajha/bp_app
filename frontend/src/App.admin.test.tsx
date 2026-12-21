@@ -76,3 +76,22 @@ describe("which page is reached", () => {
     await waitFor(() => expect(screen.getByText("the account page")).toBeTruthy());
   });
 });
+
+describe("the pages for someone who cannot log in", () => {
+  it("opens the forgot password page without a login", async () => {
+    clearIdentity();
+    window.history.pushState({}, "", "/forgot-password");
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Forgot your password?" })).toBeTruthy();
+    expect(api.getMe).not.toHaveBeenCalled();
+  });
+
+  it("opens the reset page without a login", async () => {
+    clearIdentity();
+    window.history.pushState({}, "", "/reset-password");
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Choose a new password" })).toBeTruthy();
+  });
+});

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import type { Identity } from "../types";
 import { setIdentity } from "../services/identity";
 import { API_BASE_URL } from "../config";
@@ -258,8 +259,8 @@ export function LoginPage({
           </form>
 
           {!isSignup && (
-            <p className="field-hint login-forgot">
-              Forgot your password? Reset by e-mail is not available yet. Ask the person who runs this app to set a new one.
+            <p className="login-forgot">
+              <Link to="/forgot-password">Forgot your password?</Link>
             </p>
           )}
 

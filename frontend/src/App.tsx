@@ -15,6 +15,8 @@ import { LibraryPage } from "./pages/LibraryPage";
 import { JournalPage } from "./pages/JournalPage";
 import { ExpensePage } from "./pages/ExpensePage";
 import { UsagePage } from "./pages/UsagePage";
+import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
+import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { AccountPage } from "./pages/AccountPage";
 
 export default function App() {
@@ -100,6 +102,9 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={identity ? <Navigate to={identity.mustChangePassword ? "/account" : "/chat"} replace /> : <LoginPage onAuthenticated={setIdentity} />} />
+        {/* No login needed: these are for someone who cannot log in */}
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/chat" element={gate((me) => <ChatPage identity={me} onLogout={logOut} />)} />
         <Route path="/library" element={gate((me) => <LibraryPage displayName={me.displayName} onLogout={logOut} />)} />
         <Route path="/journal" element={gate((me) => <JournalPage displayName={me.displayName} onLogout={logOut} />)} />
