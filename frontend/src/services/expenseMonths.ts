@@ -18,6 +18,13 @@ export function addAmounts(amounts: string[]): string {
   return fromCents(amounts.reduce((sum, amount) => sum + toCents(amount), 0n));
 }
 
+// a minus b, exact; "-60" when b is the bigger
+export function subtractAmounts(a: string, b: string): string {
+  const difference = toCents(a) - toCents(b);
+
+  return difference < 0n ? "-" + fromCents(-difference) : fromCents(difference);
+}
+
 export interface MonthTotal {
   month: string; // YYYY-MM
   totals: { unit: string; total: string }[]; // one per unit, by unit name

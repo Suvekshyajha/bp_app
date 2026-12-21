@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addAmounts, monthlyTotals, monthsBack } from "./expenseMonths";
+import { addAmounts, monthlyTotals, monthsBack, subtractAmounts } from "./expenseMonths";
 
 const rec = (amount: string, entryDate: string, unit = "inr") => ({ id: entryDate + amount, amount, unit, category: "x", entryDate });
 
@@ -13,6 +13,16 @@ describe("addAmounts", () => {
 
   it("keeps big sums exact", () => {
     expect(addAmounts(["999999999.99", "0.01"])).toBe("1000000000");
+  });
+});
+
+describe("subtractAmounts", () => {
+  it("subtracts exactly and keeps the sign", () => {
+    expect(subtractAmounts("20", "80")).toBe("-60");
+    expect(subtractAmounts("0.3", "0.1")).toBe("0.2");
+    expect(subtractAmounts("1", "1.25")).toBe("-0.25");
+    expect(subtractAmounts("5", "5")).toBe("0");
+    expect(subtractAmounts("250", "0")).toBe("250");
   });
 });
 
