@@ -65,3 +65,15 @@ class PasswordReset(Base):
     user_id = Column(String, ForeignKey("users.id"), primary_key=True)
     reset_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
 
+
+class PasswordResetToken(Base):
+    """A "forgot password" link that was e-mailed. Only the SHA-256 hash of the secret is stored, so a leaked
+    database cannot be used to take over an account. One per account (a new request replaces the old one),
+    and it is removed when it is used."""
+
+    __tablename__ = "password_reset_tokens"
+
+    token_hash = Column(String, primary_key=True)
+    user_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
+    expires_at = Column(UTCDateTime, nullable=False)
+

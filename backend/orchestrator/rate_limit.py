@@ -227,6 +227,23 @@ signup_ip_limiter = SlidingWindowRateLimiter(
 )
 
 
+# "Forgot password" requests: per IP address, and per e-mail address (the second is what stops one
+# person's inbox being flooded with mails). Both are counted whether or not the account exists.
+FORGOT_IP_LIMIT = int(os.getenv("FORGOT_IP_LIMIT", "5"))
+FORGOT_IP_WINDOW_SECONDS = float(os.getenv("FORGOT_IP_WINDOW_SECONDS", "3600"))
+FORGOT_EMAIL_LIMIT = int(os.getenv("FORGOT_EMAIL_LIMIT", "3"))
+FORGOT_EMAIL_WINDOW_SECONDS = float(os.getenv("FORGOT_EMAIL_WINDOW_SECONDS", "3600"))
+
+forgot_ip_limiter = SlidingWindowRateLimiter(max_events=FORGOT_IP_LIMIT, window_seconds=FORGOT_IP_WINDOW_SECONDS)
+forgot_email_limiter = SlidingWindowRateLimiter(max_events=FORGOT_EMAIL_LIMIT, window_seconds=FORGOT_EMAIL_WINDOW_SECONDS)
+
+# Tries of a reset link, per IP address: a link holds 256 bits of randomness, so this only stops noise
+RESET_TRY_LIMIT = int(os.getenv("RESET_TRY_LIMIT", "10"))
+RESET_TRY_WINDOW_SECONDS = float(os.getenv("RESET_TRY_WINDOW_SECONDS", "900"))
+
+reset_try_limiter = SlidingWindowRateLimiter(max_events=RESET_TRY_LIMIT, window_seconds=RESET_TRY_WINDOW_SECONDS)
+
+
 def too_many(retry_after: float, what: str):
     """The 429 the frontend shows, with Retry-After in whole seconds."""
 

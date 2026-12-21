@@ -1,16 +1,21 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
 from database import get_db
+import mailer
+import reset_tokens
 from rate_limit import (
     client_ip,
+    forgot_email_limiter,
+    forgot_ip_limiter,
     login_account_limiter,
     login_failure_limiter,
     login_ip_limiter,
     password_change_limiter,
+    reset_try_limiter,
     signup_ip_limiter,
     too_many,
 )
@@ -47,6 +52,20 @@ class SignupRequest(BaseModel):
     password: str = Field(min_length=8, max_length=MAX_PASSWORD_CHARS)
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    new_password: str = Field(min_length=8, max_length=MAX_PASSWORD_CHARS)
+
+
+# The same words whether or not the address has an account, so the form cannot be used to find accounts
+FORGOT_MESSAGE = "If an account exists for that address, we have sent a link to it. It works once, for a short time."
+BAD_LINK = "This link is not valid or has expired. Ask for a new one."
+
+
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(max_length=MAX_PASSWORD_CHARS)
@@ -74,6 +93,91 @@ def user_info(user: User, db: Session | None = None) -> dict:
 @router.get("/health")
 def health_check():
     return {"status": "healthy"}
+
+
+@router.post("/forgot-password")
+def forgot_password(
+    data: ForgotPasswordRequest,
+    request: Request,
+    response: Response,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    """Mail a one-time link to choose a new password. The answer is the same for every address."""
+
+    response.headers["Cache-Control"] = "no-store"
+
+    allowed, retry_after = forgot_ip_limiter.allow(client_ip(request))
+
+    if not allowed:
+        raise too_many(retry_after, "reset requests from your network")
+
+    email = str(data.email).lower()
+    answer = {"message": FORGOT_MESSAGE}
+
+    # Past a few a hour for one address the request is dropped, and the answer still looks the same
+    if not forgot_email_limiter.allow(email)[0]:
+        logger.warning("Password reset request limited for one address.")
+        return answer
+
+    user = db.query(User).filter(User.email == email).first()
+
+    # No mail for an unknown address or for a blocked account (nothing is said about either)
+    if user is None or is_blocked(db, user.id):
+        return answer
+
+    token = reset_tokens.issue(db, user.id)
+
+    # After the answer is sent, so a slow mail server cannot show whether the account exists
+    background.add_task(mailer.send_reset, email, reset_tokens.link(token), reset_tokens.valid_minutes())
+    logger.info("Password reset requested: user=%s", user.id)
+
+    return answer
+
+
+@router.post("/reset-password")
+def reset_password(
+    data: ResetPasswordRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    """Choose a new password with the link from the mail. Every session of the account ends, and the
+    user logs in again with the new password."""
+
+    response.headers["Cache-Control"] = "no-store"
+
+    allowed, retry_after = reset_try_limiter.allow(client_ip(request))
+
+    if not allowed:
+        raise too_many(retry_after, "tries of a reset link from your network")
+
+    user_id = reset_tokens.find(db, data.token)
+    user = db.get(User, user_id) if user_id else None
+
+    if user is None or is_blocked(db, user.id):
+        raise HTTPException(status_code=400, detail=BAD_LINK)
+
+    # A weak password is refused without spending the link, so another can be chosen
+    if is_common(data.new_password):
+        raise HTTPException(
+            status_code=400,
+            detail="That password is too common. Choose one that is harder to guess.",
+        )
+
+    user.password_hash = hash_password(data.new_password)
+    db.query(PasswordReset).filter(PasswordReset.user_id == user.id).delete()  # an administrator's reset is over too
+    reset_tokens.spend(db, user.id)
+    db.commit()
+
+    ended = end_all_sessions(db, user.id)
+
+    # Someone who forgot the password has probably tried it a few times: let the new one in at once
+    login_account_limiter.reset(user.email.lower())
+
+    logger.info("Password reset by link: user=%s signed_out=%d", user.id, ended)
+
+    return {"message": "Password changed. You can log in with it now."}
 
 
 @router.post("/signup")
