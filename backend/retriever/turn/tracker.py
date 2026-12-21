@@ -324,7 +324,7 @@ async def _budget_first(state: TurnState) -> dict | None:
 
 # Words that say a message is about the user's records, so it must not be answered by the model alone
 _ABOUT_RECORDS = re.compile(
-    r"\b(?:journal|tracker|budget|expenses?|checklist|list|spent|paid|bought|tick|untick|workout|diary)\b", re.IGNORECASE,
+    r"\b(?:journal|tracker|budget|expenses?|checklist|list|spend|spending|spent|paid|bought|tick|untick|workout|diary)\b", re.IGNORECASE,
 )
 RECORDS_DOWN_TEXT = (
     "I can't reach your records (journal, trackers and budgets) just now, so nothing was saved or changed. "
