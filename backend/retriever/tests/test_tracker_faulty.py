@@ -14,9 +14,7 @@ import tracker_lists
 import tracker_newlist as newlist
 from turn import answer as answering
 from test_fact_approval import CHAT, USER, ask, proposed, threads  # noqa: F401
-from test_tracker_turn import card_of, done_of, tracker  # noqa: F401
-
-TODAY = date.today()
+from test_tracker_turn import TODAY, card_of, done_of, tracker  # noqa: F401  (TODAY: the day the fixture gives the app)
 
 
 @pytest.fixture
@@ -60,6 +58,15 @@ def test_the_named_day_picks_that_entry(setup):
     card = card_of(ask(f"update my journal entry for {day.day} {day:%B}: dentist moved"))
 
     assert card.items[0]["previous"] == "Dentist visit."
+
+
+def test_a_named_day_in_an_earlier_month_picks_that_entry(setup):
+    day = TODAY - timedelta(days=40)
+    journal_repo.save_from_chat(USER, str(uuid.uuid4()), "t", "Hiking trip.", day, "m40", "other")
+
+    card = card_of(ask(f"update my journal entry for {day.day} {day:%B}: it rained"))
+
+    assert card.items[0]["previous"] == "Hiking trip."
 
 
 @pytest.mark.parametrize("when", ["2 January 2020", "last year"])

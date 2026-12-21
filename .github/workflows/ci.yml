@@ -76,7 +76,7 @@ jobs:
           pip install -e .
 
       - name: Test
-        run: python -m pytest
+        run: python -m pytest --durations=10
 
   # One job definition, run three times: once per service.
   backend:
@@ -149,4 +149,4 @@ jobs:
         env:
           GROQ_API_KEY: dummy-key-for-tests
           INGEST_SERVICE_TOKEN: dummy-token-for-tests
-        run: python -m pytest
+        run: python -m pytest --durations=10
