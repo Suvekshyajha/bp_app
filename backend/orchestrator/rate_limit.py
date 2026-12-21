@@ -99,6 +99,24 @@ class SlidingWindowRateLimiter:
 
             return True, 0.0
 
+    def count(self, key: str) -> int:
+        """How many events `key` has in the window now. Counts nothing (for the admin page)."""
+
+        now = self._clock()
+
+        with self._lock:
+            events = self._events.get(key)
+
+            if not events:
+                return 0
+
+            cutoff = now - self.window_seconds
+
+            while events and events[0] <= cutoff:
+                events.popleft()
+
+            return len(events)
+
     def record(self, key: str) -> None:
         """Count one event for `key` without asking (see check())."""
 

@@ -11,6 +11,7 @@ class Request:
     def __init__(self, token):
         self.cookies = {auth.SESSION_COOKIE_NAME: token}
         self.state = type("State", (), {})()
+        self.url = type("Url", (), {"path": "/api/me"})()  # a real request always has one
 
 
 def signed_in(db, minutes_left):

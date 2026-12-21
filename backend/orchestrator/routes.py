@@ -14,7 +14,7 @@ from rate_limit import (
     signup_ip_limiter,
     too_many,
 )
-from models import User
+from models import PasswordReset, User
 from passwords import is_common
 from auth import (
     DUMMY_PASSWORD_HASH,
@@ -25,6 +25,9 @@ from auth import (
     end_all_sessions,
     get_current_user,
     hash_password,
+    is_admin,
+    is_blocked,
+    must_change_password,
     set_session_cookie,
     verify_password,
 )
@@ -54,12 +57,18 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(min_length=8, max_length=MAX_PASSWORD_CHARS)
 
 
-def user_info(user: User) -> dict:
-    return {
+def user_info(user: User, db: Session | None = None) -> dict:
+    found = {
         "user_id": user.id,
         "username": user.username,
         "email": user.email,
+        "is_admin": is_admin(user),
     }
+
+    if db is not None:
+        found["must_change_password"] = must_change_password(db, user.id)
+
+    return found
 
 
 @router.get("/health")
@@ -163,12 +172,17 @@ def login(
     login_failure_limiter.reset(pair)
     login_account_limiter.reset(email)
 
+    # Said only to someone who knows the password, so the answer does not show which accounts are blocked
+    if is_blocked(db, user.id):
+        logger.info("Login refused, account blocked: user=%s", user.id)
+        raise HTTPException(status_code=403, detail="This account is blocked.")
+
     # A new session on every login
     logger.info("Login: user=%s", user.id)
     set_session_cookie(response, create_session(db, user.id))
 
     return {
-        **user_info(user),
+        **user_info(user, db),
         "message": "Login successful.",
     }
 
@@ -224,6 +238,7 @@ def change_password(
         )
 
     user.password_hash = hash_password(data.new_password)
+    db.query(PasswordReset).filter(PasswordReset.user_id == user.id).delete()
     db.commit()
 
     # Every session ends, this browser's too: it is given a new one, so a cookie that leaked
@@ -241,5 +256,5 @@ def change_password(
 
 
 @router.get("/me")
-def me(user: User = Depends(get_current_user)):
-    return user_info(user)
+def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return user_info(user, db)

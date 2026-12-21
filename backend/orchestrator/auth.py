@@ -9,7 +9,7 @@ from pwdlib import PasswordHash
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import User, UserSession
+from models import BlockedUser, PasswordReset, User, UserSession
 
 load_dotenv()
 
@@ -125,7 +125,23 @@ def get_session_user_id(db: Session, token: str | None) -> str | None:
         db.commit()
         return None
 
+    # A blocked account has no session, even one that was left open
+    if is_blocked(db, session.user_id):
+        return None
+
     return session.user_id
+
+
+def is_blocked(db: Session, user_id: str) -> bool:
+    """True if an administrator has blocked this account."""
+
+    return db.query(BlockedUser.user_id).filter(BlockedUser.user_id == user_id).first() is not None
+
+
+def must_change_password(db: Session, user_id: str) -> bool:
+    """True if an administrator reset this account's password: it must choose a new one first."""
+
+    return db.query(PasswordReset.user_id).filter(PasswordReset.user_id == user_id).first() is not None
 
 
 def extend_session(db: Session, token: str | None) -> None:
@@ -250,5 +266,34 @@ def get_current_user(
 
     # For the one log line main.py writes when the request fails
     request.state.user_id = user.id
+
+    # After an administrator's reset only these work, until the user has chosen a new password
+    if request.url.path not in PASSWORD_RESET_ALLOWED_PATHS and must_change_password(db, user.id):
+        raise HTTPException(status_code=403, detail="You must change your password first.")
+
+    return user
+
+
+PASSWORD_RESET_ALLOWED_PATHS = {"/api/me", "/api/change-password"}
+
+
+# ---------- Administrators ----------
+
+def admin_emails() -> set[str]:
+    """The e-mail addresses in ADMIN_EMAILS (comma separated, any capitals, spaces ignored).
+    Empty means nobody is an administrator. Read each time, so a test or a restart-free change works."""
+
+    return {part.strip().lower() for part in os.getenv("ADMIN_EMAILS", "").split(",") if part.strip()}
+
+
+def is_admin(user: User) -> bool:
+    return user.email.strip().lower() in admin_emails()
+
+
+def require_admin(user: User = Depends(get_current_user)) -> User:
+    """For the /api/admin routes. Anyone else gets the answer a page that does not exist would give."""
+
+    if not is_admin(user):
+        raise HTTPException(status_code=404, detail="Not found.")
 
     return user

@@ -9,6 +9,7 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from history import router as history_router
+import admin
 import models  # noqa: F401  (registers the tables)
 import chat_client
 import documents
@@ -188,6 +189,9 @@ app.include_router(records.router, prefix="/api")
 
 # List budgets: /api/budgets ...
 app.include_router(budgets.router, prefix="/api")
+
+# The administrator's routes: only the accounts named in ADMIN_EMAILS reach them
+app.include_router(admin.router, prefix="/api")
 
 # WebSocket: /ws/chat
 app.include_router(websocket.router)

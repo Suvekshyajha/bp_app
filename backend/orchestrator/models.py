@@ -41,3 +41,27 @@ class UserSession(Base):
         default=lambda: datetime.now(timezone.utc),
     )
     expires_at = Column(UTCDateTime, nullable=False)
+
+
+class BlockedUser(Base):
+    """An account an administrator has blocked. Its sessions are ended, and it cannot log in or chat.
+
+    A table of its own, not a column of `users`: new tables are made at start-up, while a new column
+    would need a migration this service does not have.
+    """
+
+    __tablename__ = "blocked_users"
+
+    user_id = Column(String, ForeignKey("users.id"), primary_key=True)
+    blocked_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class PasswordReset(Base):
+    """The account's password was reset by an administrator: the user must choose a new one before
+    anything else. Removed when they do."""
+
+    __tablename__ = "password_resets"
+
+    user_id = Column(String, ForeignKey("users.id"), primary_key=True)
+    reset_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+
