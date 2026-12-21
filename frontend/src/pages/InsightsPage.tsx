@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ArrowRightIcon } from "../components/Icons";
+import { BudgetsCard } from "../components/insights/BudgetsCard";
 import { SpendingCard } from "../components/insights/SpendingCard";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { monthOf, shiftMonth, type Month } from "../services/journalStats";
@@ -58,6 +59,8 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
                 <div className="journal-card-head"><h2 id={`insights-${card.id}`}>{card.title}</h2></div>
                 {card.id === "spending" ? (
                   <SpendingCard lists={data.lists} records={data.records} month={month} />
+                ) : card.id === "budgets" ? (
+                  <BudgetsCard budgets={data.budgets} />
                 ) : (
                   <div data-card={card.id} data-state={data[CARD_SOURCE[card.id]].status} />
                 )}
