@@ -43,3 +43,12 @@ describe("the Usage link", () => {
     expect(screen.queryByRole("link", { name: "Usage" })).toBeNull();
   });
 });
+
+describe("the Insights link", () => {
+  it("is shown to everyone and leads to /insights", () => {
+    setIdentity({ ...asha, isAdmin: false });
+    show();
+
+    expect(screen.getByRole("link", { name: "Insights" }).getAttribute("href")).toBe("/insights");
+  });
+});

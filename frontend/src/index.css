@@ -1575,3 +1575,16 @@ a.primary-button { text-decoration: none; }
   .auth-panel { animation: none; }
   .auth-rule-mark { transition: none; }
 }
+
+/* ---- Insights ---- */
+.insights-picker { display: flex; align-items: center; gap: 8px; }
+.insights-picker strong { min-width: 9.5em; font-size: 15px; text-align: center; }
+.insights-picker button { display: grid; min-width: 36px; height: 36px; place-items: center; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text); cursor: pointer; font-size: 13px; font-weight: 600; }
+.insights-picker button:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
+.insights-picker button:disabled { cursor: not-allowed; opacity: 0.45; }
+.insights-picker button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.insights-flip { display: grid; transform: scaleX(-1); }
+.insights-picker .icon { width: 16px; height: 16px; }
+.insights-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.insights-card { min-height: 160px; }
+@media (max-width: 899px) { .insights-grid { grid-template-columns: minmax(0, 1fr); } .insights-picker strong { min-width: 8em; } }

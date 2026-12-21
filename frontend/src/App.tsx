@@ -11,6 +11,7 @@ import { useKeepAlive } from "./hooks/useKeepAlive";
 import { clearJournalDraft } from "./services/journalDraft";
 import { LoginPage } from "./pages/LoginPage";
 import { ChatPage } from "./pages/ChatPage";
+import { InsightsPage } from "./pages/InsightsPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { JournalPage } from "./pages/JournalPage";
 import { ExpensePage } from "./pages/ExpensePage";
@@ -109,6 +110,7 @@ export default function App() {
         <Route path="/library" element={gate((me) => <LibraryPage displayName={me.displayName} onLogout={logOut} />)} />
         <Route path="/journal" element={gate((me) => <JournalPage displayName={me.displayName} onLogout={logOut} />)} />
         <Route path="/expenses" element={gate((me) => <ExpensePage displayName={me.displayName} onLogout={logOut} />)} />
+        <Route path="/insights" element={gate((me) => <InsightsPage displayName={me.displayName} onLogout={logOut} />)} />
         <Route
           path="/account"
           element={

@@ -107,6 +107,14 @@ export function JournalIcon() {
   );
 }
 
+export function ChartIcon() {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 20V11M12 20V5M19 20v-6" />
+    </svg>
+  );
+}
+
 export function WalletIcon() {
   return (
     <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

@@ -1,6 +1,6 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ChatIcon, FileIcon, JournalIcon, LogoIcon, LogoutIcon, MenuIcon, PlusIcon, UsersIcon, WalletIcon } from "./Icons";
+import { ChartIcon, ChatIcon, FileIcon, JournalIcon, LogoIcon, LogoutIcon, MenuIcon, PlusIcon, UsersIcon, WalletIcon } from "./Icons";
 import { getIdentity } from "../services/identity";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -9,6 +9,7 @@ const LINKS = [
   { id: "library", to: "/library", label: "Library", icon: <FileIcon /> },
   { id: "journal", to: "/journal", label: "Journal", icon: <JournalIcon /> },
   { id: "expenses", to: "/expenses", label: "Tracker", icon: <WalletIcon /> },
+  { id: "insights", to: "/insights", label: "Insights", icon: <ChartIcon /> },
 ] as const;
 
 // Shown only to an administrator (the server refuses anyone else on its own)
@@ -24,7 +25,7 @@ export function WorkspaceShell({
   canLeave = () => true,
   children,
 }: {
-  current: "library" | "journal" | "expenses" | "account" | "usage";
+  current: "library" | "journal" | "expenses" | "insights" | "account" | "usage";
   title: string;
   displayName: string;
   onLogout: () => void;
