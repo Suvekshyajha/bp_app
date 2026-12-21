@@ -80,13 +80,20 @@ jobs:
 
   # One job definition, run three times: once per service.
   backend:
-    name: Backend ${{ matrix.service }} (pytest)
+    name: Backend ${{ matrix.service }}${{ matrix.service == 'retriever' && format(' {0}/2', matrix.shard) || '' }} (pytest)
     runs-on: ubuntu-latest
     strategy:
       # If one service fails, still let the others finish so you see all results.
       fail-fast: false
       matrix:
         service: [orchestrator, retriever, ingestion, records]
+        # The retriever has by far the most tests, so it runs as two jobs side by side: pytest-split gives
+        # each half of the tests (see the Test step). The others have one job.
+        shard: [1, 2]
+        exclude:
+          - {service: orchestrator, shard: 2}
+          - {service: ingestion, shard: 2}
+          - {service: records, shard: 2}
     defaults:
       run:
         working-directory: backend/${{ matrix.service }}
@@ -157,7 +164,13 @@ jobs:
         env:
           GROQ_API_KEY: dummy-key-for-tests
           INGEST_SERVICE_TOKEN: dummy-token-for-tests
-        # The retriever has the most tests (1,800+): run them on every CPU of the runner. Each worker has its own
-        # databases and its own records service; "loadfile" keeps one file on one worker, so tests that share
-        # state inside a file stay together. The other services are too quick to gain from it.
-        run: python -m pytest --durations=10 ${{ matrix.service == 'retriever' && '-n auto --dist loadfile' || '' }}
+        # The retriever has the most tests (1,800+). It runs as two jobs: pytest-split gives each job half of
+        # them (the same count each, every test in exactly one job), and each job uses every CPU of its
+        # runner with pytest-xdist. "loadfile" keeps one file on one worker. Each worker has its own
+        # databases and its own records service.
+        run: |
+          if [ "${{ matrix.service }}" = "retriever" ]; then
+            python -m pytest --durations=10 -n auto --dist loadfile --splits 2 --group ${{ matrix.shard }}
+          else
+            python -m pytest --durations=10
+          fi

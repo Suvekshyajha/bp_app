@@ -4,3 +4,4 @@ pytest-asyncio
 cryptography
 grpcio-tools
 pytest-xdist
+pytest-split
