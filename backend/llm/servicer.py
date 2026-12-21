@@ -77,5 +77,48 @@ class LlmServicer(llm_pb2_grpc.LlmServiceServicer):
         return reply
 
     async def Stream(self, request, context):
-        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "Not available yet.")
-        yield  # pragma: no cover  (makes this a generator)
+        await _checked(request, context)
+        key = KEY_NAMES[request.key]
+        label = request.step or key
+
+        try:
+            stream = await clients.for_key(key).chat.completions.create(**_arguments(request), stream=True)
+        except Exception as error:
+            code, details = errors.describe(error)
+            logger.warning("model stream failed to start: key=%s step=%s %s %s", key, label, code.name, details)
+            await context.abort(code, details)
+
+        try:
+            async for piece in stream:
+                model = getattr(piece, "model", None) or request.model
+                spent = getattr(getattr(piece, "x_groq", None), "usage", None)
+                text = piece.choices[0].delta.content if piece.choices else ""
+                counted = _usage(spent)
+
+                if counted is not None:
+                    usage.record(label, model, spent)
+
+                if not text and counted is None:
+                    continue
+
+                chunk = llm_pb2.Chunk(text=text or "", model=model)
+
+                if counted is not None:
+                    chunk.usage.CopyFrom(counted)
+
+                yield chunk
+        except grpc.aio.AbortError:
+            raise
+        except Exception as error:
+            code, details = errors.describe(error)
+            logger.warning("model stream failed: key=%s step=%s %s %s", key, label, code.name, details)
+            await context.abort(code, details)
+        finally:
+            # Ended, failed, or the caller went away: the call's slot must come back
+            close = getattr(stream, "close", None)
+
+            if close is not None:
+                try:
+                    await close()
+                except Exception:
+                    pass

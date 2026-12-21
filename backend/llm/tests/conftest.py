@@ -57,6 +57,42 @@ class FakeModel:
         return self.reply
 
 
+class FakeStream:
+    """What `create(stream=True)` returns: pieces, then maybe a failure, or a wait that never ends."""
+
+    def __init__(self, *pieces, fail=None, hang=False):
+        self.pieces, self.fail, self.hang, self.closed = list(pieces), fail, hang, False
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if self.pieces:
+            return self.pieces.pop(0)
+
+        if self.hang:
+            import asyncio
+
+            await asyncio.Event().wait()
+
+        if self.fail:
+            raise self.fail
+
+        raise StopAsyncIteration
+
+    async def close(self):
+        self.closed = True
+
+
+def piece(text="", model="m-used", prompt=None, completion=None, choices=True):
+    from types import SimpleNamespace
+
+    spent = SimpleNamespace(prompt_tokens=prompt, completion_tokens=completion) if prompt is not None else None
+    delta = [SimpleNamespace(delta=SimpleNamespace(content=text))] if choices else []
+
+    return SimpleNamespace(model=model, choices=delta, x_groq=SimpleNamespace(usage=spent))
+
+
 def answer(text="hi", model="m-used", prompt=3, completion=4, usage=True):
     from types import SimpleNamespace
 
