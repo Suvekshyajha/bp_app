@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package llm.v1;
+
+// The only door to the language model. The service holds the model keys, the backup key and models,
+// the retry, limit and circuit-breaker code, and counts calls and tokens. It stores nothing, never
+// logs text, and knows no user: it is given a prompt and answers it.
+//
+// The caller builds the prompt and chooses the model NAME; the service chooses the key by `key`.
+//
+// Errors (gRPC status, with the original HTTP status in the details as "http=<n>" when there is one):
+//  - RESOURCE_EXHAUSTED: a limit ("http=429"), a prompt that is too large ("http=413") or too many calls
+//    at once ("busy")
+//  - UNAVAILABLE: the model cannot be reached, or the circuit breaker is open
+//  - DEADLINE_EXCEEDED: the model was too slow
+//  - INVALID_ARGUMENT: the model refused the request (any other 4xx), or the request is not valid
+//  - UNAUTHENTICATED: no or wrong service token
+service LlmService {
+    // One reply, whole
+    rpc Complete (CompleteRequest) returns (CompleteReply);
+    // The same, in pieces as the model writes them; the last piece may carry the token usage
+    rpc Stream (CompleteRequest) returns (stream Chunk);
+}
+
+// Which key the call uses. The model names stay with the caller.
+enum Key {
+    KEY_MAIN = 0;      // the main key (with the backup key and models, when configured)
+    KEY_CARE = 1;      // the optional second key used only to read how a person is doing
+    KEY_READER = 2;    // the backup key first, then the main one: reads what each message is for
+}
+
+message Message {
+    string role = 1;      // "system", "user" or "assistant"
+    string content = 2;
+}
+
+message CompleteRequest {
+    Key key = 1;
+    string model = 2;
+    repeated Message messages = 3;
+    optional double temperature = 4;   // absent = the model's default
+    string reasoning_effort = 5;       // "" = not sent
+    double timeout_seconds = 6;        // 0 = the service's default
+    string step = 7;                   // a label for the metrics only ("answer", "rewrite"): never text
+}
+
+message Usage {
+    int64 prompt_tokens = 1;
+    int64 completion_tokens = 2;
+}
+
+message CompleteReply {
+    string text = 1;
+    string model = 2;      // the model that answered (a backup model may have)
+    Usage usage = 3;       // absent when the model sent none
+}
+
+message Chunk {
+    string text = 1;       // may be empty (a piece with only usage)
+    string model = 2;
+    Usage usage = 3;       // usually only on the last piece
+}
