@@ -15,6 +15,7 @@ from google.protobuf.timestamp_pb2 import Timestamp
 from common import workout_detail
 
 import journal_repo
+import list_kinds
 import records_pb2
 import records_pb2_grpc
 import tracker_budget
@@ -339,6 +340,15 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
         if not record_id or value is None or not category or unit is None or when is None:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The record is not valid.")
 
+        kind = target["kind"] if target else "spending"
+        problem = list_kinds.shape_error(kind, str(value), unit, category)
+
+        if problem or (kind in list_kinds.EXTRA and given):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, problem or "The record is not valid.")
+
+        if kind == "habit" and await self._habit_done(user, request.list_id, category, when, record_id):
+            await context.abort(grpc.StatusCode.ALREADY_EXISTS, "That habit is already logged for that day.")
+
         saved = await asyncio.to_thread(
             tracker_repo.save_record, user, record_id, value, unit, category, when,
             request.message_id[:validation.MAX_ID_CHARS], request.conversation_id[:validation.MAX_ID_CHARS],
@@ -357,6 +367,15 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
             await context.abort(grpc.StatusCode.NOT_FOUND, "Record not found.")
 
         return records_pb2.SaveRecordResponse(saved=saved)
+
+    async def _habit_done(self, user: str, list_id: str, category: str, day, record_id: str) -> bool:
+        """Whether another record of this habit exists for the day in the list (the record being saved does not count)."""
+
+        held = await asyncio.to_thread(
+            tracker_repo.list_records, user, day, day, None, tracker_repo.MAX_RECORDS_PER_USER, list_id=list_id or None,
+        )
+
+        return any(item["category"] == category and item["id"] != record_id for item in held["items"])
 
     async def UpdateRecord(self, request, context):
         user = await self._user(request, context)
@@ -395,6 +414,19 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
             detail = workout_detail.clean(given)
             invalid = invalid or not is_workout or len(detail) < len(given)
             fields["detail"] = detail
+
+        kind = target["kind"] if target else "spending"
+
+        if not invalid and kind in list_kinds.EXTRA:
+            final = {
+                "amount": str(fields.get("amount", current["amount"])), "unit": fields.get("unit", current["unit"]),
+                "category": fields.get("category", current["category"]),
+            }
+            invalid = bool(list_kinds.shape_error(kind, final["amount"], final["unit"], final["category"]))
+
+            if not invalid and kind == "habit" and ("category" in fields or "day" in fields):
+                when = fields.get("day") or current["date"]
+                invalid = await self._habit_done(user, current["list_id"], final["category"], when, request.id)
 
         if invalid:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The record is not valid.")
@@ -501,6 +533,9 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
                 grpc.StatusCode.INVALID_ARGUMENT,
                 f"A list needs a name of 1 to {tracker_lists.MAX_NAME_CHARS} characters and a kind.",
             )
+
+        if request.kind in list_kinds.EXTRA and not list_kinds.enabled():
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "These list types are switched off.")
 
         made = await asyncio.to_thread(tracker_lists.create_list, user, name, request.kind, request.checklist)
 

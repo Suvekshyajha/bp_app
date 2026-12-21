@@ -12,7 +12,9 @@ from datetime import datetime, timezone
 from database import SessionLocal
 from models import TrackerList, TrackerRecord
 
-KINDS = ("spending", "workout")
+from list_kinds import EXTRA
+
+KINDS = ("spending", "workout") + EXTRA
 DEFAULT_NAME = "Expenses"
 MAX_LISTS_PER_USER = 30
 MAX_NAME_CHARS = 40
