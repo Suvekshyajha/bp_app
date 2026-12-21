@@ -64,6 +64,8 @@ export function LoginPage({
         userId: data.user_id,
         displayName: data.username,
         email: enteredEmail,
+        isAdmin: data.is_admin === true,
+        mustChangePassword: data.must_change_password === true,
       };
 
       if (!identity.userId) {

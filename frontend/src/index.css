@@ -1504,3 +1504,23 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .account-link:hover strong { color: var(--primary); }
 .account-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .login-forgot { margin: 4px 0 0; }
+
+/* The administrator's Usage page */
+.account-forced { margin: 10px 0 0; padding: 10px 13px; border: 1px solid var(--warning-line); border-radius: 9px; background: var(--warning-soft); color: var(--warning-ink); font-size: 14px; line-height: 1.5; }
+.usage-tools { display: grid; max-width: 420px; gap: 6px; }
+.usage-search-label { font-size: 13px; font-weight: 650; }
+.usage-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.usage-table th { padding: 8px 10px; border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: 12.5px; font-weight: 650; text-align: left; }
+.usage-table td { padding: 10px; border-bottom: 1px solid var(--border-soft); vertical-align: top; }
+.usage-table tr.is-blocked td { background: var(--error-soft); }
+.usage-email { display: block; color: var(--text-muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.usage-badge { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 999px; background: var(--lavender); color: var(--primary); font-size: 11.5px; font-weight: 650; }
+.usage-bar { display: block; width: 110px; height: 5px; margin-top: 6px; border-radius: 3px; background: var(--border-soft); overflow: hidden; }
+.usage-bar > span { display: block; height: 100%; background: var(--primary); }
+.usage-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.usage-confirm, .usage-temp { display: grid; max-width: 560px; gap: 10px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.usage-confirm p, .usage-temp p { margin: 0; font-size: 14px; line-height: 1.5; }
+.usage-confirm-buttons { display: flex; gap: 8px; }
+.usage-confirm-buttons .primary-button { height: 38px; }
+.usage-temp-code { width: fit-content; padding: 8px 12px; border-radius: 8px; background: var(--lavender-soft); font-size: 18px; letter-spacing: 0.04em; user-select: all; }
+@media (max-width: 720px) { .usage-table thead { display: none; } .usage-table tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--border); } .usage-table td { display: block; padding: 4px 10px; border: 0; } }

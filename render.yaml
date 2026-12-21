@@ -36,6 +36,12 @@ services:
       - key: RECORDS_DATABASE_URL
         sync: false
 
+      # Optional: e-mail addresses (comma separated) of the administrators.
+      # They get the Usage page: block an account or reset a password.
+      # Leave empty and nobody is an administrator.
+      - key: ADMIN_EMAILS
+        sync: false
+
       # Optional: keep original uploads (encrypted) in an S3-compatible
       # bucket, for example Neon Object Storage. Leave empty to turn it off.
       - key: STORAGE_BUCKET

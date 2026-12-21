@@ -117,6 +117,14 @@ export function WalletIcon() {
   );
 }
 
+export const UsersIcon = () => (
+  <Icon>
+    <circle cx="9" cy="8" r="3.2" />
+    <path d="M3 19c0-3.2 2.7-5.2 6-5.2s6 2 6 5.2" />
+    <path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.2c1.9.6 3 2.2 3 4.8" />
+  </Icon>
+);
+
 export function SearchIcon() {
   return (
     <Icon>

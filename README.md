@@ -514,6 +514,7 @@ All limits are sliding windows kept in the orchestrator's memory. Over a limit t
 | Fact changes, forget / remember, per user | 30 per 60 s | `AI_WRITE_LIMIT` |
 | Tracker requests, per user | 120 per 60 s | `RECORDS_RATE_LIMIT` |
 | Chat messages, per user per day | 300 per 24 h | `CHAT_DAILY_LIMIT` |
+| Password changes (wrong current password), per user | 5 per 15 min | `PASSWORD_CHANGE_LIMIT` |
 | Request body (not uploads) | 64 KB | `MAX_BODY_BYTES` |
 | Open chat connections, per user | 10 | `MAX_SOCKETS_PER_USER` |
 | Heartbeats, per user | 120 per 60 s | `PING_RATE_LIMIT` |
@@ -525,6 +526,15 @@ All limits are sliding windows kept in the orchestrator's memory. Over a limit t
 - **Failed logins** are counted before the password is checked, so parallel guesses cannot all get through. Five from one address block only that address for that email, so a stranger's wrong guesses do not lock the owner out; 50 from all addresses together block the email. Unknown emails count the same way (so the answer never shows which accounts exist), and a correct password clears the counts. Someone using many addresses can still reach the higher limit.
 
 - `/api/health` and browser preflight (`OPTIONS`) requests are never limited, and the WebSocket has only the chat limit.
+
+### Accounts and administrators
+
+- **Change your password** (`/account`, `POST /api/change-password`): asks for the current password, refuses a common, short or unchanged one, signs out every other device, and keeps this browser signed in.
+- **Administrators** are the e-mail addresses in `ADMIN_EMAILS` (comma separated, capitals ignored). Empty means nobody. They get a **Usage** page (`/usage`): each account's messages today against the limit, open sessions and status, with **Block / Unblock** and **Reset password**. Numbers only: no message, document or journal entry is ever shown, and the answer for anyone else is a 404.
+- **Blocking** is a table of its own (`blocked_users`): a blocked account has no session (the website, the chat connection and its heartbeats all refuse it) and cannot log in. You cannot block yourself or another administrator.
+- **Reset password** gives a temporary password, shown once in the reply and never logged. The account is signed out, and until its user has chosen a new password only `/api/me` and `/api/change-password` work (the website shows only the password page).
+- Every administrator action is one log line with ids only.
+- **Forgot your password?** There is no e-mail reset. The login page tells the user to ask the administrator, who resets it from the Usage page.
 
 ## Encryption at rest
 

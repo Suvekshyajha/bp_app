@@ -187,6 +187,27 @@ export interface Identity {
   userId: string;
   displayName: string;
   email: string;
+  // Both come from the server. They only decide what is shown: the server checks every request again.
+  isAdmin?: boolean;
+  mustChangePassword?: boolean; // an administrator reset the password: nothing else works until it is changed
+}
+
+// One account on the administrator's Usage page: numbers only
+export interface AdminUser {
+  id: string;
+  username: string;
+  email: string;
+  isAdmin: boolean;
+  isBlocked: boolean;
+  mustChangePassword: boolean;
+  messagesToday: number;
+  openSessions: number;
+}
+
+export interface AdminUsers {
+  total: number;
+  dailyLimit: number;
+  users: AdminUser[];
 }
 
 // ---- Documents (backend/ingestion, through /api/documents) ----

@@ -1,5 +1,6 @@
 import { API_BASE_URL } from "./config";
 import type {
+  AdminUsers,
   BudgetCardData,
   BudgetTickResult,
   DocumentInfo,
@@ -27,6 +28,8 @@ export interface MeResponse {
   user_id: string;
   username: string;
   email: string;
+  is_admin?: boolean;
+  must_change_password?: boolean;
 }
 
 // Thrown when the server says we are not logged in (HTTP 401)
@@ -131,6 +134,54 @@ export async function changePassword(
 
   const body = (await response.json()) as { signed_out_other_devices?: number };
   return { signedOutDevices: body.signed_out_other_devices ?? 0 };
+}
+
+// ---------- Administrator (accounts listed in ADMIN_EMAILS; anyone else gets a 404) ----------
+
+interface ServerAdminUser {
+  id: string;
+  username: string;
+  email: string;
+  is_admin: boolean;
+  is_blocked: boolean;
+  must_change_password: boolean;
+  messages_today: number;
+  open_sessions: number;
+}
+
+export async function getAdminUsers(): Promise<AdminUsers> {
+  const body = await getJson<{ total: number; daily_limit: number; users: ServerAdminUser[] }>("/api/admin/users");
+
+  return {
+    total: body.total,
+    dailyLimit: body.daily_limit,
+    users: body.users.map((user) => ({
+      id: user.id,
+      username: user.username,
+      email: user.email,
+      isAdmin: user.is_admin,
+      isBlocked: user.is_blocked,
+      mustChangePassword: user.must_change_password,
+      messagesToday: user.messages_today,
+      openSessions: user.open_sessions,
+    })),
+  };
+}
+
+const adminPath = (id: string, action: string) => "/api/admin/users/" + encodeURIComponent(id) + "/" + action;
+
+export async function blockUser(id: string): Promise<void> {
+  await sendJson("POST", adminPath(id, "block"));
+}
+
+export async function unblockUser(id: string): Promise<void> {
+  await sendJson("POST", adminPath(id, "unblock"));
+}
+
+// The temporary password is in this reply only: the server keeps no copy of it in readable form
+export async function resetUserPassword(id: string): Promise<string> {
+  const body = await sendJson<{ temporary_password: string }>("POST", adminPath(id, "reset-password"));
+  return body?.temporary_password ?? "";
 }
 
 // Ends the session on the server and clears the cookie

@@ -216,3 +216,41 @@ describe("the account page is an address, so Back and Forward work", () => {
     expect(screen.getByRole("link", { name: "Account settings" }).getAttribute("aria-current")).toBe("page");
   });
 });
+
+describe("the account page after an administrator's reset", () => {
+  it("says why it is the only page, and tells the app once the password is changed", async () => {
+    vi.mocked(api.changePassword).mockResolvedValue({ signedOutDevices: 0 });
+    const onChanged = vi.fn();
+    render(
+      <MemoryRouter initialEntries={["/account"]}>
+        <AccountPage displayName="Asha" onLogout={vi.fn()} forced onChanged={onChanged} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(/An administrator reset your password/).textContent).toMatch(/temporary password/);
+
+    fillAll("temp-pass-1234", NEW, NEW);
+    fireEvent.click(submit());
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(api.changePassword).toHaveBeenCalledWith("temp-pass-1234", NEW);
+  });
+
+  it("does not call it when the change failed, and shows no banner normally", async () => {
+    vi.mocked(api.changePassword).mockRejectedValue(new Error("Your current password is not right."));
+    const onChanged = vi.fn();
+    render(
+      <MemoryRouter initialEntries={["/account"]}>
+        <AccountPage displayName="Asha" onLogout={vi.fn()} onChanged={onChanged} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText(/An administrator reset your password/)).toBeNull();
+
+    fillAll();
+    fireEvent.click(submit());
+    await screen.findByRole("alert");
+
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+});

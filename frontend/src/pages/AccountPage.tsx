@@ -6,7 +6,17 @@ import { changedMessage, checkNewPassword } from "../services/passwordCheck";
 
 // Where the user changes their password. It is a page with its own address (/account), so the
 // browser's Back and Forward buttons work here like on every other page.
-export function AccountPage({ onLogout, displayName = "" }: { onLogout: () => void; displayName?: string }) {
+export function AccountPage({
+  onLogout,
+  displayName = "",
+  forced = false,
+  onChanged,
+}: {
+  onLogout: () => void;
+  displayName?: string;
+  forced?: boolean; // an administrator reset the password: this is the only page that works until it is changed
+  onChanged?: () => void;
+}) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -41,6 +51,7 @@ export function AccountPage({ onLogout, displayName = "" }: { onLogout: () => vo
       setConfirm("");
       setShown(false);
       setNotice(changedMessage(signedOutDevices));
+      onChanged?.();
     } catch (failure) {
       if (failure instanceof UnauthorizedError) {
         onLogout();
@@ -68,6 +79,12 @@ export function AccountPage({ onLogout, displayName = "" }: { onLogout: () => vo
               <p>
                 Choosing a new password signs you out on every other device. This browser stays signed in.
               </p>
+              {forced && (
+                <p className="account-forced" role="status">
+                  An administrator reset your password. Choose a new one to continue. Use the temporary password
+                  you were given as the current password.
+                </p>
+              )}
             </div>
           </header>
 

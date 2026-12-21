@@ -1,12 +1,14 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Sidebar } from "./Sidebar";
 
 afterEach(cleanup);
 
+// Returns queries limited to the sidebar that was rendered here, so a test can only find what this
+// sidebar shows, never something left over from another test or another part of the page.
 function show(answering: boolean) {
-  render(
+  const { container } = render(
     <MemoryRouter>
       <Sidebar
         conversations={[]}
@@ -26,20 +28,22 @@ function show(answering: boolean) {
       />
     </MemoryRouter>,
   );
+
+  return within(container);
 }
 
 describe("the Library link", () => {
   it("opens the Library", () => {
-    show(false);
+    const sidebar = show(false);
 
-    expect(screen.getByRole("link", { name: "Library" }).getAttribute("href")).toBe("/library");
+    expect(sidebar.getByRole("link", { name: "Library" }).getAttribute("href")).toBe("/library");
   });
 
   it("cannot be used while an answer is being written", () => {
-    show(true);
+    const sidebar = show(true);
 
-    expect(screen.queryByRole("link", { name: "Library" })).toBeNull();
-    const button = screen.getByRole("button", { name: "Library" }) as HTMLButtonElement;
+    expect(sidebar.queryByRole("link", { name: "Library" })).toBeNull();
+    const button = sidebar.getByRole("button", { name: "Library" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(button.title).toBe("Wait for the answer to finish");
   });
@@ -47,15 +51,15 @@ describe("the Library link", () => {
 
 describe("the account link", () => {
   it("opens the account page", () => {
-    show(false);
+    const sidebar = show(false);
 
-    expect(screen.getByRole("link", { name: "Account settings" }).getAttribute("href")).toBe("/account");
+    expect(sidebar.getByRole("link", { name: "Account settings" }).getAttribute("href")).toBe("/account");
   });
 
   it("is plain text while an answer is being written, so leaving cannot cut it off", () => {
-    show(true);
+    const sidebar = show(true);
 
-    expect(screen.queryByRole("link", { name: "Account settings" })).toBeNull();
-    expect(screen.getByText("Account settings")).toBeTruthy();
+    expect(sidebar.queryByRole("link", { name: "Account settings" })).toBeNull();
+    expect(sidebar.getByText("Account settings")).toBeTruthy();
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import type { Identity } from "./types";
 import {
@@ -14,6 +14,7 @@ import { ChatPage } from "./pages/ChatPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { JournalPage } from "./pages/JournalPage";
 import { ExpensePage } from "./pages/ExpensePage";
+import { UsagePage } from "./pages/UsagePage";
 import { AccountPage } from "./pages/AccountPage";
 
 export default function App() {
@@ -35,6 +36,8 @@ export default function App() {
           userId: me.user_id,
           displayName: me.username,
           email: me.email,
+          isAdmin: me.is_admin === true,
+          mustChangePassword: me.must_change_password === true,
         };
 
         saveIdentity(confirmed);
@@ -80,16 +83,45 @@ export default function App() {
     );
   }
 
+  // Not signed in: the login page. Signed in after an administrator's reset: only the password page
+  // (the server refuses everything else too). Otherwise the page asked for.
+  const gate = (page: (me: Identity) => ReactElement) =>
+    !identity ? <Navigate to="/login" replace /> : identity.mustChangePassword ? <Navigate to="/account" replace /> : page(identity);
+
+  const passwordChanged = () => {
+    if (!identity) return;
+
+    const updated: Identity = { ...identity, mustChangePassword: false };
+    saveIdentity(updated);
+    setIdentity(updated);
+  };
+
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/login" element={identity ? <Navigate to="/chat" replace /> : <LoginPage onAuthenticated={setIdentity} />} />
-        <Route path="/chat" element={identity ? <ChatPage identity={identity} onLogout={logOut} /> : <Navigate to="/login" replace />} />
-        <Route path="/library" element={identity ? <LibraryPage displayName={identity.displayName} onLogout={logOut} /> : <Navigate to="/login" replace />} />
-        <Route path="/journal" element={identity ? <JournalPage displayName={identity.displayName} onLogout={logOut} /> : <Navigate to="/login" replace />} />
-        <Route path="/expenses" element={identity ? <ExpensePage displayName={identity.displayName} onLogout={logOut} /> : <Navigate to="/login" replace />} />
-        <Route path="/account" element={identity ? <AccountPage displayName={identity.displayName} onLogout={logOut} /> : <Navigate to="/login" replace />} />
-        <Route path="*" element={<Navigate to={identity ? "/chat" : "/login"} replace />} />
+        <Route path="/login" element={identity ? <Navigate to={identity.mustChangePassword ? "/account" : "/chat"} replace /> : <LoginPage onAuthenticated={setIdentity} />} />
+        <Route path="/chat" element={gate((me) => <ChatPage identity={me} onLogout={logOut} />)} />
+        <Route path="/library" element={gate((me) => <LibraryPage displayName={me.displayName} onLogout={logOut} />)} />
+        <Route path="/journal" element={gate((me) => <JournalPage displayName={me.displayName} onLogout={logOut} />)} />
+        <Route path="/expenses" element={gate((me) => <ExpensePage displayName={me.displayName} onLogout={logOut} />)} />
+        <Route
+          path="/account"
+          element={
+            identity ? (
+              <AccountPage
+                displayName={identity.displayName}
+                onLogout={logOut}
+                forced={identity.mustChangePassword === true}
+                onChanged={passwordChanged}
+              />
+            ) : (
+              <Navigate to="/login" replace />
+            )
+          }
+        />
+        {/* Only an administrator has this page; the server answers 404 to anyone else as well */}
+        <Route path="/usage" element={gate((me) => (me.isAdmin ? <UsagePage displayName={me.displayName} onLogout={logOut} /> : <Navigate to="/chat" replace />))} />
+        <Route path="*" element={<Navigate to={identity ? (identity.mustChangePassword ? "/account" : "/chat") : "/login"} replace />} />
       </Routes>
     </BrowserRouter>
   );
