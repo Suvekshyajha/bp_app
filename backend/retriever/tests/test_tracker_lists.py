@@ -5,11 +5,10 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import text
 
 import tracker_lists as lists
 import tracker_repo as records
-from database import Base, SessionLocal, engine, migrate_schema
+from database import Base, engine, migrate_schema
 
 USER, OTHER = "u1", "u2"
 DAY = date(2026, 11, 20)
@@ -106,17 +105,6 @@ def test_a_record_belongs_to_a_list_and_old_records_to_the_default():
     assert len(records.list_records(USER, None, None, None, 10)["items"]) == 2
 
 
-def test_records_saved_before_lists_existed_are_moved_into_the_default_list():
-    record_id = add("450", "lunch")
-    with SessionLocal() as db:
-        db.execute(text("UPDATE tracker_records SET list_id = NULL"))
-        db.commit()
-
-    default = lists.default_list(USER)
-
-    assert records.list_records(USER, None, None, None, 10, list_id=default["id"])["items"][0]["id"] == record_id
-
-
 def test_a_record_cannot_be_put_in_another_users_list():
     theirs = lists.create_list(OTHER, "Groceries", "spending")
 
@@ -196,8 +184,3 @@ def test_another_user_cannot_delete_my_list():
 
     assert lists.delete_list(OTHER, mine["id"]) is False
     assert records.list_records(USER, None, None, None, 10)["total"] == 1
-
-
-def test_the_new_record_columns_exist_after_the_schema_is_migrated():
-    with SessionLocal() as db:
-        db.execute(text("SELECT list_id, done, detail FROM tracker_records"))

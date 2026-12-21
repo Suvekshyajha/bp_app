@@ -161,6 +161,9 @@ def test_no_chat_code_uses_the_old_journal_and_tracker_tables():
     ]
 
     assert users == []
+    import models
+
+    assert not any(hasattr(models, name) for name in OLD_MODELS)
 
 
 @pytest.mark.parametrize("name", [

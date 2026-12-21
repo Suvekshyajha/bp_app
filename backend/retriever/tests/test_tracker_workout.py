@@ -6,7 +6,6 @@ from decimal import Decimal
 
 import grpc
 import pytest
-from sqlalchemy import text
 
 import chat_pb2
 import llm
@@ -14,7 +13,6 @@ import tracker_lists
 import tracker_parse
 import tracker_repo
 import tracker_workout as workout
-from database import SessionLocal
 from test_fact_approval import CHAT, USER, ask, proposed, threads  # noqa: F401
 from test_tracker_followup import said, want  # noqa: F401
 from test_tracker_lists_service import code, named  # noqa: F401
@@ -299,8 +297,7 @@ def test_approving_saves_the_workout_with_its_details_in_the_workout_list(hints,
 
 def test_looking_for_workout_lists_creates_nothing():
     assert tracker_lists.workout_names(USER) == []
-    with SessionLocal() as db:
-        assert db.execute(text("SELECT COUNT(*) FROM tracker_lists")).scalar() == 0
+    assert tracker_lists.existing(USER) == []  # asked of the records service: nothing was made
 
     gym()
 
@@ -322,5 +319,4 @@ def test_a_plain_message_costs_no_model_call_and_makes_no_list(hints, tracker):
     ask("hello there")
 
     assert tracker[0] == []
-    with SessionLocal() as db:
-        assert db.execute(text("SELECT COUNT(*) FROM tracker_lists")).scalar() == 0
+    assert tracker_lists.existing(USER) == []  # asked of the records service: nothing was made

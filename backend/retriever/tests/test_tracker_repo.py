@@ -10,7 +10,6 @@ from sqlalchemy import text
 import tracker_lists as lists
 import tracker_repo as records
 from database import Base, SessionLocal, engine, migrate_schema
-from models import TrackerRecord
 
 USER, OTHER, CHAT = "u1", "u2", "c1"
 DAY = date(2026, 11, 20)

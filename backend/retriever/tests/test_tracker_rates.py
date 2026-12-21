@@ -9,8 +9,6 @@ import pytest
 import tracker_lists
 import tracker_rates
 import tracker_repo
-from database import SessionLocal
-from models import UnitRate
 
 USER, OTHER = "u1", "u2"
 D = Decimal
@@ -22,8 +20,7 @@ def database(session_factory):
 
 
 def rows(user=USER):
-    with SessionLocal() as db:
-        return db.query(UnitRate).filter(UnitRate.user_id == user).count()
+    return len(tracker_rates.table(user))  # asked of the records service
 
 
 def test_a_rate_works_in_both_directions():

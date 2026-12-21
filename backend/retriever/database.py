@@ -47,18 +47,6 @@ NEW_COLUMNS = [
     ("conversations", "continued_to", "VARCHAR"),
     ("conversations", "carried_summary", "TEXT"),
     ("conversations", "carried_version", "INTEGER"),
-    ("journal_entries", "message_id", "VARCHAR"),
-    ("tracker_lists", "checklist", "BOOLEAN"),
-    ("tracker_lists", "budget", "TEXT"),
-    ("tracker_lists", "budget_unit", "TEXT"),
-    ("tracker_records", "list_id", "VARCHAR"),
-    ("tracker_records", "done", "BOOLEAN"),
-    ("tracker_records", "detail", "TEXT"),
-    ("journal_entries", "conversation_id", "VARCHAR"),
-    ("journal_entries", "user_edited", "BOOLEAN"),
-    ("journal_entries", "vector", "TEXT"),
-    ("journal_entries", "mood", "TEXT"),
-    ("journal_entries", "tags", "TEXT"),
 ]
 
 
