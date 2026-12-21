@@ -72,7 +72,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install pytest cryptography python-dotenv sqlalchemy
+          pip install pytest cryptography python-dotenv sqlalchemy grpcio
           pip install -e .
 
       - name: Test
@@ -157,4 +157,7 @@ jobs:
         env:
           GROQ_API_KEY: dummy-key-for-tests
           INGEST_SERVICE_TOKEN: dummy-token-for-tests
-        run: python -m pytest --durations=10
+        # The retriever has the most tests (1,800+): run them on every CPU of the runner. Each worker has its own
+        # databases and its own records service; "loadfile" keeps one file on one worker, so tests that share
+        # state inside a file stay together. The other services are too quick to gain from it.
+        run: python -m pytest --durations=10 ${{ matrix.service == 'retriever' && '-n auto --dist loadfile' || '' }}
