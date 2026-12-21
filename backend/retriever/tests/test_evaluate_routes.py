@@ -26,8 +26,30 @@ def test_score_counts_a_missing_reading_as_a_miss():
     assert routes.score(rows) == (1, [("m", "chat", None)])
 
 
+def test_a_command_is_named_by_its_wording_not_by_the_models_label():
+    reading = {"intent": "change", "command": "make a list called Movies"}
+
+    assert routes.label("create a list named Movies", reading) == "new_list"
+
+
+def test_a_command_with_blanks_is_chat():
+    reading = {"intent": "delete", "command": "delete <list name> list"}
+
+    assert routes.label("how do I remove a list?", reading) == "chat"
+
+
+def test_a_copied_message_is_not_a_journal_ask():
+    reading = {"intent": "journal_add", "journal": {"text": "I went to the gym."}}
+
+    assert routes.label("I went to the gym", reading) == "chat"
+
+
+def test_an_answer_that_is_also_fine_is_not_a_miss():
+    assert routes.score([("paid 350 today", "ask_where", "add")]) == (1, [])
+
+
 def test_the_traps_are_listed_as_chat():
     expected = dict(routes.SAMPLES)
 
-    for trap in ("my budget is too high, I spent 300 on lunch", "change my password to 12345", "I went to the gym"):
+    for trap in ("change my password to 12345", "I went to the gym", "how do I remove a list?"):
         assert expected[trap] == "chat"

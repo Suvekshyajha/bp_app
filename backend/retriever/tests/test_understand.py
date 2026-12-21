@@ -144,6 +144,32 @@ def test_a_journal_entry_is_offered_and_saved_on_approval(ai):
     assert len(journal_repo.list_entries(USER, "", None, None, 5)["items"]) == 1
 
 
+def test_a_remark_the_model_copies_as_an_entry_stays_chat(ai):
+    ai("journal_add", journal={"title": "", "text": "I went to the gym.", "when": ""})
+
+    events = ask("I went to the gym")
+
+    assert card_of(events) is None
+    assert journal_repo.list_entries(USER, "", None, None, 5)["items"] == []
+
+
+def test_an_amount_in_a_copied_remark_is_offered_as_an_expense_only(ai):
+    keep("100", "lunch", TODAY, unit="inr", chat="old")
+    ai("journal_add", records=[record("lunch", "600")], journal={"title": "", "text": "Spent 600 on lunch today", "when": ""})
+
+    events = ask("spent 600 on lunch today")
+
+    assert kinds(events) == [("record", "lunch")]
+
+
+def test_a_how_to_question_is_not_turned_into_a_command_with_blanks(ai):
+    ai("delete", command="delete <list name> list")
+
+    events = ask("how do I remove a list?")
+
+    assert card_of(events) is None and done_of(events).answer == "ok"
+
+
 def test_a_loosely_worded_journal_question_goes_to_the_journal(ai):
     ai("journal_question", topic="", **{"from": "2026-12-01", "to": "2026-12-10"})
 

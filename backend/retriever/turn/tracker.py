@@ -378,6 +378,11 @@ async def _read_by_model(state: TurnState, history: list[dict]) -> dict | None:
     journal = data.get("journal") or data.get("journal_add")
     entries = facts.parse_journal(json.dumps({"journal": [journal]}), True, today) if journal else []
 
+    # The model copied the whole message as the entry: nothing in it asked to keep it
+    if intent == "journal_add" and understand.echoes(message, (journal or {}).get("text") if isinstance(journal, dict) else ""):
+        entries = []
+        intent = "add" if data.get("records") else "chat"
+
     if intent == "add" or (intent == "journal_add" and data.get("records")):
         lists = await asyncio.to_thread(tracker_lists.all_lists, user_id)
         skipped = bool(earlier) and tracker_parse.says_no_unit(message)

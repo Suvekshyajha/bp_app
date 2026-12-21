@@ -58,6 +58,9 @@ intent:
    note, write, log it). Only telling you about their day or feelings is "chat". Give
    "journal": {"title","text","when"}; text is their own account, first person,
    nothing added; when is their day words in English ("yesterday") or "".
+   Telling about their day or what they did is not an ask, even in the first person.
+   If they tell about their day and say an amount they spent, use "add" with
+   "records" only and no "journal".
    If one message asks for BOTH a Tracker entry and a journal entry, use
    intent "add" and give both "records" and "journal".
  "journal_change": change an existing journal entry.
@@ -108,6 +111,16 @@ def follow_up(history: list[dict]) -> list[dict]:
         index -= 2
 
     return found[::-1]
+
+
+def echoes(message: str, text) -> bool:
+    """True when the model's "journal text" is just the user's whole message.
+    Nothing in such a message asked to keep it: they only told us something."""
+
+    def plain(value) -> str:
+        return " ".join(re.sub(r"[^\w\s]", " ", str(value or "")).casefold().split())
+
+    return bool(plain(text)) and plain(text) == plain(message)
 
 
 async def read(message: str, earlier: list[dict], lists: list[dict], records: list[dict], today: date) -> dict | None:
@@ -178,9 +191,10 @@ def _said(text: str) -> set[Decimal]:
 
 
 def command_is_grounded(command: str, text: str) -> bool:
-    """A rewritten command may not carry a number the user did not say."""
+    """A rewritten command may not carry a number the user did not say, nor a
+    blank left to fill in ("delete <list name> list" answers "how do I ...?")."""
 
-    return tracker_parse.numbers_in(command) <= _said(text)
+    return not re.search(r"[<>]", command) and tracker_parse.numbers_in(command) <= _said(text)
 
 
 def _usual_unit(item: str, list_id: str, history: list[dict]) -> str:
