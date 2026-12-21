@@ -37,6 +37,7 @@ import llm
 import records_client
 import repository
 import tracker_browse
+import tracker_kinds
 import tracker_lists
 import tracker_budget
 import tracker_budget_chat
@@ -526,6 +527,11 @@ async def _rules_for(state: TurnState) -> dict:
         if found:
             return found
 
+    kinds = await _kinds_first(state, message)
+
+    if kinds:
+        return kinds
+
     followed = await _followed(state, message)
 
     # "milk and eggs" after "what would you like to add?": no price, so no model call
@@ -562,6 +568,13 @@ async def _rules_for(state: TurnState) -> dict:
 
     if not shaped and followed is None and not changing and not asks and not visit and tracker_parse.could_be_short_log(message):
         shaped = _names(message, [name.casefold() for name in await asyncio.to_thread(tracker_lists.workout_names, state["user_id"])])
+
+    # "drank 500 ml in Water": a number said for a measure list is a record, whatever the unit word is
+    if (
+        not shaped and followed is None and not changing and not asks and tracker_parse.could_be_short_log(message)
+        and any(char.isdigit() for char in message)
+    ):
+        shaped = _names(message, [name.casefold() for name in await asyncio.to_thread(tracker_lists.measure_names, state["user_id"])])
 
     if followed is None and not asks and not changing and not shaped:
         return {"tracker": None}
@@ -626,6 +639,10 @@ async def _rules_for(state: TurnState) -> dict:
         if destination is None:
             return {"tracker": {"kind": "say", "text": "To log exercises, create a workout list on the Tracker page first."}}
 
+    # A number said for a habit or reading list is not a record of the kind it holds: say how to log there
+    if destination["kind"] in tracker_kinds.KINDS:
+        return {"tracker": {"kind": "say", "text": _how_to_log(destination)}}
+
     workout = destination["kind"] == "workout"
 
     if workout:
@@ -656,10 +673,15 @@ async def _rules_for(state: TurnState) -> dict:
 
     # "add 60 to groceries": the list's own name is not what the 60 was for
     for entry in items:
-        if destination["name"].casefold() == " ".join(str(entry.get("category") or "").casefold().split()):
-            entry["category"] = ""
+        if destination["kind"] not in ("total", "average") and destination["name"].casefold() == " ".join(
+            str(entry.get("category") or "").casefold().split()
+        ):
+            entry["category"] = ""  # a measure list keeps it: "water" in the Water list is what was logged
 
     unit_skipped = bool(followed and followed["unit_skipped"])
+
+    if destination["kind"] in ("total", "average"):
+        unit_skipped = False  # these lists keep a unit with every amount: "no unit" is not an answer
 
     # The user's answer to "what was it for?" counts even if the model left it out or reworded it
     if followed and followed["category"] and len(items) == 1:
@@ -700,6 +722,53 @@ async def _rules_for(state: TurnState) -> dict:
         return await _with_exercises(state, found, exercises)
 
     return {"tracker": found}
+
+
+def _how_to_log(target: dict) -> str:
+    name = target["name"]
+
+    if target["kind"] == "habit":
+        return f'{name} is a habit list. Tell me what you did, for example "meditated in {name}".'
+
+    return f'{name} is a reading list. Tell me the book, for example "finished Dune in {name}".'
+
+
+async def _kinds_first(state: TurnState, message: str) -> dict | None:
+    """"meditated in Habits", "finished Dune in Books": a card to save one habit day or one finished book, read by code.
+    None leaves the message to the ordinary reading."""
+
+    if not tracker_parse.could_be_short_log(message):
+        return None
+
+    try:
+        rows = await asyncio.to_thread(tracker_lists.existing, state["user_id"])  # only reads: never makes the default list
+    except records_client.RecordsUnavailable:
+        return None
+
+    if not any(row["kind"] in tracker_kinds.KINDS for row in rows):
+        return None
+
+    found = tracker_kinds.read(message, rows, journal_dates.local_today(state.get("time_zone") or ""))
+
+    if found is None:
+        return None
+
+    target, day = found["list"], found["day"]
+
+    if target["kind"] == "habit":
+        held = await asyncio.to_thread(
+            lambda: tracker_repo.list_records(state["user_id"], day, day, None, tracker_repo.MAX_RECORDS_PER_USER, list_id=target["id"])["items"]
+        )
+
+        if any(item["category"] == found["category"] for item in held):
+            when = "today" if day == journal_dates.local_today(state.get("time_zone") or "") else day.isoformat()
+
+            return {"tracker": {"kind": "say", "text": f'{found["category"]} is already logged for {when} in {target["name"]}.'}}
+
+    return {"tracker": {"kind": "log", "missing": [], "records": [{
+        "amount": "1", "unit": "book" if target["kind"] == "reading" else "", "category": found["category"],
+        "date": day.isoformat(), "date_assumed": found["assumed"], "list_id": target["id"], "list_name": target["name"],
+    }]}}
 
 
 async def _better_list(user_id: str, record: dict, items: list[dict], options: list[dict]) -> dict | None:

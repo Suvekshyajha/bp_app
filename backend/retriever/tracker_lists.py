@@ -136,6 +136,12 @@ def clear_list(user_id: str, list_id: str) -> bool:
     return bool(reply and reply.deleted)
 
 
+def measure_names(user_id: str) -> list[str]:
+    """The names of the user's lists that add up or average a measure (water, sleep). Only reads."""
+
+    return [item["name"] for item in existing(user_id) if item["kind"] in ("total", "average")]
+
+
 def workout_names(user_id: str) -> list[str]:
     """The names of the user's workout lists. Only reads: it never makes the
     default list, so it is safe to ask for every chat message."""
