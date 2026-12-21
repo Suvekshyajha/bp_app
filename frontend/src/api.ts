@@ -101,6 +101,38 @@ export function getMessages(
   );
 }
 
+// Changes the password of the signed-in user. The server ends every other session and gives this
+// browser a new one. A wrong current password is a plain error with the server's own words (it is
+// not a 401: the user is signed in), so the caller can show it.
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<{ signedOutDevices: number }> {
+  const response = await fetch(API_BASE_URL + "/api/change-password", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  });
+
+  if (response.status === 401) throw new UnauthorizedError();
+
+  if (!response.ok) {
+    let detail = "";
+    try {
+      const body = (await response.json()) as { detail?: unknown };
+      // a 422 from the server's own checks holds a list; only a plain sentence is shown
+      detail = typeof body.detail === "string" ? body.detail : "";
+    } catch {
+      // not JSON
+    }
+    throw new Error(detail || "The password could not be changed (HTTP " + response.status + ").");
+  }
+
+  const body = (await response.json()) as { signed_out_other_devices?: number };
+  return { signedOutDevices: body.signed_out_other_devices ?? 0 };
+}
+
 // Ends the session on the server and clears the cookie
 export async function logoutRequest(): Promise<void> {
   await fetch(API_BASE_URL + "/api/logout", {

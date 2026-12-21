@@ -20,7 +20,7 @@ export function WorkspaceShell({
   canLeave = () => true,
   children,
 }: {
-  current: "library" | "journal" | "expenses";
+  current: "library" | "journal" | "expenses" | "account";
   title: string;
   displayName: string;
   onLogout: () => void;
@@ -72,7 +72,15 @@ export function WorkspaceShell({
           <div className="sidebar-bottom">
             <div className="account-row">
               <div className="account-avatar" aria-hidden="true">{displayName.slice(0, 1).toUpperCase()}</div>
-              <div className="account-copy"><strong>{displayName}</strong><span>Signed in</span></div>
+              <Link
+                to="/account"
+                className="account-copy account-link"
+                aria-label="Account settings"
+                aria-current={current === "account" ? "page" : undefined}
+                onClick={(event) => guard(event, "account")}
+              >
+                <strong>{displayName}</strong><span>Account settings</span>
+              </Link>
               <button
                 type="button"
                 className="logout-button"

@@ -44,3 +44,18 @@ describe("the Library link", () => {
     expect(button.title).toBe("Wait for the answer to finish");
   });
 });
+
+describe("the account link", () => {
+  it("opens the account page", () => {
+    show(false);
+
+    expect(screen.getByRole("link", { name: "Account settings" }).getAttribute("href")).toBe("/account");
+  });
+
+  it("is plain text while an answer is being written, so leaving cannot cut it off", () => {
+    show(true);
+
+    expect(screen.queryByRole("link", { name: "Account settings" })).toBeNull();
+    expect(screen.getByText("Account settings")).toBeTruthy();
+  });
+});

@@ -255,6 +255,12 @@ export function LoginPage({
             </button>
           </form>
 
+          {!isSignup && (
+            <p className="field-hint login-forgot">
+              Forgot your password? Reset by e-mail is not available yet. Ask the person who runs this app to set a new one.
+            </p>
+          )}
+
           <p className="privacy-footnote">
             {isSignup ? "Already have an account? " : "Don't have an account? "}
             <button

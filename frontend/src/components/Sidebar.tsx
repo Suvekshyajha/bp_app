@@ -102,7 +102,14 @@ export function Sidebar({
         <div className="demo-note"><InfoIcon /><p>Your chats are saved on the server and load as you scroll.</p></div>
         <div className="account-row">
           <div className="account-avatar" aria-hidden="true">{displayName.slice(0, 1).toUpperCase()}</div>
-          <div className="account-copy"><strong>{displayName}</strong><span>Local demo account</span></div>
+          {locked || answering ? (
+            // Leaving now would cut the answer off
+            <div className="account-copy"><strong>{displayName}</strong><span>Account settings</span></div>
+          ) : (
+            <Link to="/account" className="account-copy account-link" aria-label="Account settings">
+              <strong>{displayName}</strong><span>Account settings</span>
+            </Link>
+          )}
           <button type="button" className="logout-button" onClick={onLogout} disabled={locked} aria-label="Log out" title="Log out"><LogoutIcon /></button>
         </div>
       </div>

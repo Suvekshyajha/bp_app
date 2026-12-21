@@ -1492,3 +1492,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 :root[data-theme="dark"] .assistant-avatar, :root[data-theme="dark"] .empty-mark { background: linear-gradient(135deg, #9887ef, #5146c8); box-shadow: 0 0 0 1px rgba(179, 170, 255, 0.35), 0 0 14px rgba(152, 135, 239, 0.45); }
 
 .record-list select { width: auto; max-width: 220px; margin-left: 4px; padding: 3px 8px; }
+
+/* The account page: change password */
+.account-card { display: grid; max-width: 460px; gap: 16px; padding: 22px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-xs); }
+.account-form-title { margin: 0; font-size: 17px; }
+.account-show { display: inline-flex; width: fit-content; align-items: center; gap: 8px; padding: 6px 4px; border: 0; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 13.5px; }
+.account-show:hover { color: var(--primary); }
+.account-show .icon { width: 17px; height: 17px; }
+.account-success { display: flex; margin: 0; padding: 11px 13px; border: 1px solid var(--success); border-radius: 9px; background: var(--success-soft); color: var(--success-ink); font-size: 14px; font-weight: 500; line-height: 1.5; }
+.account-link { border-radius: 8px; color: inherit; text-decoration: none; }
+.account-link:hover strong { color: var(--primary); }
+.account-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.login-forgot { margin: 4px 0 0; }
