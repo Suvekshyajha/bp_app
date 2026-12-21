@@ -40,8 +40,8 @@ async def test_a_wrong_token_is_refused_on_the_stream_too(stub):
 async def test_the_right_token_reaches_the_servicer(stub):
     client, token = stub
 
-    # Not built yet: UNIMPLEMENTED proves the call got past the token check
-    assert await status_of(client.Complete(llm_pb2.CompleteRequest(model="m"), metadata=meta(token))) == grpc.StatusCode.UNIMPLEMENTED
+    # An empty request is refused by the servicer itself, which proves the call got past the token check
+    assert await status_of(client.Complete(llm_pb2.CompleteRequest(model="m"), metadata=meta(token))) == grpc.StatusCode.INVALID_ARGUMENT
 
 
 def test_it_will_not_start_without_a_token_on_a_public_address():

@@ -36,3 +36,46 @@ def fresh_resilience():
     resilience.reset()
     yield
     resilience.reset()
+
+
+class FakeModel:
+    """Stands in for a guarded Groq client: records every call and answers from `reply` or raises it."""
+
+    def __init__(self, reply=None):
+        from types import SimpleNamespace
+
+        self.calls = []
+        self.reply = reply
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    async def _create(self, **arguments):
+        self.calls.append(arguments)
+
+        if isinstance(self.reply, BaseException):
+            raise self.reply
+
+        return self.reply
+
+
+def answer(text="hi", model="m-used", prompt=3, completion=4, usage=True):
+    from types import SimpleNamespace
+
+    spent = SimpleNamespace(prompt_tokens=prompt, completion_tokens=completion) if usage else None
+
+    return SimpleNamespace(
+        model=model, usage=spent, choices=[SimpleNamespace(message=SimpleNamespace(content=text))],
+    )
+
+
+@pytest.fixture
+def models(monkeypatch):
+    """The three clients, faked: models.main / .care / .reader."""
+
+    from types import SimpleNamespace
+
+    import clients
+
+    fake = SimpleNamespace(main=FakeModel(answer()), care=FakeModel(answer("care")), reader=FakeModel(answer("read")))
+    monkeypatch.setattr(clients, "_built", fake)
+
+    return fake
