@@ -71,6 +71,13 @@ const fromScaled = (value: bigint, places: number): string => {
   return rest ? `${rounded / unit}.${rest}` : String(rounded / unit);
 };
 
+// Exact sum and mean of amounts written as text (up to 4 decimals), as text: the sum keeps its decimals, the mean has at
+// most 2 (rounded half up).
+export const totalOf = (values: string[]): string => fromScaled(values.reduce((sum, value) => sum + toScaled(value), 0n), SCALE);
+
+export const meanOf = (values: string[]): string =>
+  values.length === 0 ? "0" : fromScaled(values.reduce((sum, value) => sum + toScaled(value), 0n) / BigInt(values.length), 2);
+
 export interface MeasureRow {
   unit: string;
   perDay: { day: string; value: string }[]; // the last 14 days that have a record, oldest first

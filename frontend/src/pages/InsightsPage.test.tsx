@@ -23,11 +23,11 @@ afterEach(() => {
 });
 
 describe("the Insights page", () => {
-  it("shows the page title and four cards", () => {
+  it("shows the page title and five cards", () => {
     open(new Date(2026, 11, 21, 12));
 
     expect(screen.getByRole("heading", { level: 1, name: "Insights" })).toBeTruthy();
-    for (const name of ["Spending", "Budgets", "Training and journaling", "Mood and habits"]) {
+    for (const name of ["Spending", "Budgets", "Training and journaling", "Mood and habits", "Habits, measures and reading"]) {
       expect(screen.getByRole("heading", { level: 2, name })).toBeTruthy();
     }
   });

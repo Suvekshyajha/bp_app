@@ -1650,3 +1650,7 @@ a.primary-button { text-decoration: none; }
 .kind-books li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
 .kind-title { text-transform: capitalize; font-weight: 600; }
 .kind-books time { color: var(--text-muted); font-size: 13px; }
+.insights-kinds { display: grid; gap: 14px; }
+.insights-kind h3 { margin: 0 0 4px; font-size: 14px; }
+.insights-kind ul { display: grid; gap: 3px; margin: 0; padding-left: 18px; font-size: 13.5px; }
+.insights-card:last-child:nth-child(odd) { grid-column: 1 / -1; }

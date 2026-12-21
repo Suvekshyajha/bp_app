@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowRightIcon } from "../components/Icons";
 import { ActivityCard } from "../components/insights/ActivityCard";
 import { BudgetsCard } from "../components/insights/BudgetsCard";
+import { KindsCard } from "../components/insights/KindsCard";
 import { MoodCard } from "../components/insights/MoodCard";
 import { SpendingCard } from "../components/insights/SpendingCard";
 import { WorkspaceShell } from "../components/WorkspaceShell";
@@ -17,6 +18,7 @@ const CARDS = [
   { id: "budgets", title: "Budgets" },
   { id: "activity", title: "Training and journaling" },
   { id: "mood", title: "Mood and habits" },
+  { id: "kinds", title: "Habits, measures and reading" },
 ] as const;
 
 // Worked out from what is already saved, never by the AI and never stored: one place to see spending,
@@ -62,8 +64,10 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
                   <BudgetsCard budgets={data.budgets} />
                 ) : card.id === "activity" ? (
                   <ActivityCard lists={data.lists} records={data.records} days={data.days} month={month} />
-                ) : (
+                ) : card.id === "mood" ? (
                   <MoodCard lists={data.lists} records={data.records} days={data.days} month={month} />
+                ) : (
+                  <KindsCard lists={data.lists} records={data.records} month={month} />
                 )}
               </section>
             ))}
