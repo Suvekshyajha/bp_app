@@ -38,7 +38,7 @@ class Record(BaseModel):
 
 class NewList(BaseModel):
     name: str = Field(min_length=1, max_length=40)
-    kind: Literal["spending", "workout"]
+    kind: Literal["spending", "workout", "habit", "total", "average", "reading"]
     checklist: bool = False  # spending lists only: items are ticked off as bought
 
     @model_validator(mode="after")
@@ -85,6 +85,8 @@ def _list_error(error: ChatServiceError) -> HTTPException:
         return HTTPException(status_code=409, detail=error.message or "You have the most lists allowed.")
     if error.code == grpc.StatusCode.INVALID_ARGUMENT:
         return HTTPException(status_code=400, detail=error.message or "The list is not valid.")
+    if error.code == grpc.StatusCode.FAILED_PRECONDITION:
+        return HTTPException(status_code=409, detail="These list types are switched off.")
     return HTTPException(status_code=503, detail="Lists are unavailable. Please try again.")
 
 

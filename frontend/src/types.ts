@@ -331,7 +331,7 @@ export interface ExpenseRecord {
 export interface TrackerList {
   id: string;
   name: string;
-  kind: "spending" | "workout";
+  kind: "spending" | "workout" | "habit" | "total" | "average" | "reading";
   isDefault: boolean;
   count: number;
   checklist: boolean; // a spending list whose items are ticked off; its prices may wait

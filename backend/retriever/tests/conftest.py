@@ -17,6 +17,7 @@ os.environ["CHAT_DB_PATH"] = os.path.join(tempfile.mkdtemp(), "test_chat.db")
 os.environ.setdefault("QDRANT_URL", "http://localhost:6333")
 os.environ.setdefault("GROQ_API_KEY", "test-key")
 # Fact extraction calls the embedding API: off unless a test turns it on
+os.environ["RECORDS_EXTRA_KINDS_ENABLED"] = "true"  # the records child inherits it; a test turns it off with a fake
 os.environ["FACTS_ENABLED"] = "false"
 os.environ["CHAT_TITLES_ENABLED"] = "false"  # another model call: off unless a test turns it on
 # The cross-encoder downloads a model: off unless a test turns it on

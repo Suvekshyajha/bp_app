@@ -148,3 +148,42 @@ def test_a_list_id_that_is_not_an_id_is_not_found():
         return code(error)
 
     assert call(work) == grpc.StatusCode.NOT_FOUND
+
+
+@pytest.mark.parametrize("kind", ["habit", "total", "average", "reading"])
+def test_each_extra_kind_goes_through_the_chat_service_to_the_records_service(kind):
+    async def work(stub):
+        made = await stub.CreateTrackerList(named("My list", kind))
+        listed = await stub.ListTrackerLists(chat_pb2.ListTrackerListsRequest(user_id=USER))
+        return made, listed
+
+    made, listed = call(work)
+
+    assert (made.kind, made.checklist) == (kind, False)
+    assert kind in [x.kind for x in listed.lists]
+
+
+def checklist_for(kind):
+    return ""
+
+
+def test_a_switched_off_service_is_reported_as_failed_precondition_not_as_a_used_name(monkeypatch):
+    import records_client
+
+    real = records_client.call
+
+    def refuse(method, request):
+        if method == "CreateTrackerList":
+            raise records_client.RecordsError(grpc.StatusCode.FAILED_PRECONDITION, "These list types are switched off.")
+
+        return real(method, request)
+
+    monkeypatch.setattr(records_client, "call", refuse)
+
+    async def work(stub):
+        with pytest.raises(grpc.aio.AioRpcError) as error:
+            await stub.CreateTrackerList(named("Water", "total"))
+
+        return error.value.code(), error.value.details()
+
+    assert call(work) == (grpc.StatusCode.FAILED_PRECONDITION, "These list types are switched off.")

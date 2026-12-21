@@ -163,3 +163,26 @@ def test_clearing_a_list_needs_a_login():
     from main import app
 
     assert TestClient(app).delete(f"/api/records/lists/{LIST_ID}/records").status_code in (401, 403)
+
+
+@pytest.mark.parametrize("kind", ["habit", "total", "average", "reading"])
+def test_each_extra_list_kind_is_accepted_and_passed_on(logged_in, calls, kind):
+    reply = logged_in.post("/api/records/lists", json={"name": "Mine", "kind": kind})
+
+    assert reply.status_code == 201 and reply.json()["kind"] == kind
+
+
+@pytest.mark.parametrize("kind", ["habit", "total", "average", "reading"])
+def test_an_extra_kind_cannot_be_a_checklist(logged_in, calls, kind):
+    assert logged_in.post("/api/records/lists", json={"name": "Mine", "kind": kind, "checklist": True}).status_code == 422
+
+
+def test_a_switched_off_service_gives_a_plain_message(logged_in, calls, monkeypatch):
+    async def refuse(user_id, name, kind, **more):
+        raise ChatServiceError(grpc.StatusCode.FAILED_PRECONDITION, "x")
+
+    monkeypatch.setattr(chat_client, "create_tracker_list", refuse)
+
+    reply = logged_in.post("/api/records/lists", json={"name": "Water", "kind": "total"})
+
+    assert reply.status_code == 409 and reply.json()["detail"] == "These list types are switched off."

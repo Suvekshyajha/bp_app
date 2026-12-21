@@ -16,7 +16,7 @@ import records_client
 import records_convert as convert
 import records_pb2
 
-KINDS = ("spending", "workout")
+KINDS = ("spending", "workout", "habit", "total", "average", "reading")
 DEFAULT_NAME = "Expenses"
 MAX_LISTS_PER_USER = 30
 MAX_NAME_CHARS = 40
@@ -43,6 +43,10 @@ def _one(reply) -> dict | None:
 
 
 _NO = (grpc.StatusCode.INVALID_ARGUMENT, grpc.StatusCode.ALREADY_EXISTS, grpc.StatusCode.RESOURCE_EXHAUSTED, grpc.StatusCode.NOT_FOUND)
+
+
+class KindsOff(Exception):
+    """The records service has the extra list kinds switched off: nothing was made."""
 
 
 def _answered(method: str, request):
@@ -81,9 +85,15 @@ def create_list(user_id: str, name: str, kind: str, checklist: bool = False) -> 
     """A new list (a checklist only if it is a spending list), or None when the name or kind is not valid, the name is
     already used (ignoring case), or the user is at the cap."""
 
-    reply = _answered("CreateTrackerList", records_pb2.CreateTrackerListRequest(
-        user_id=user_id, name=name or "", kind=kind or "", checklist=bool(checklist),
-    ))
+    try:
+        reply = _answered("CreateTrackerList", records_pb2.CreateTrackerListRequest(
+            user_id=user_id, name=name or "", kind=kind or "", checklist=bool(checklist),
+        ))
+    except records_client.RecordsError as error:
+        if error.code == grpc.StatusCode.FAILED_PRECONDITION:
+            raise KindsOff from None
+
+        raise
 
     return _one(reply) if reply else None
 

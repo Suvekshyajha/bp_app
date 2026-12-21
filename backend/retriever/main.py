@@ -1041,9 +1041,12 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
                 f"A list needs a name of 1 to {tracker_lists.MAX_NAME_CHARS} characters and a kind.",
             )
 
-        made = await asyncio.to_thread(
-            tracker_lists.create_list, request.user_id, name, request.kind, request.checklist,
-        )
+        try:
+            made = await asyncio.to_thread(
+                tracker_lists.create_list, request.user_id, name, request.kind, request.checklist,
+            )
+        except tracker_lists.KindsOff:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "These list types are switched off.")
 
         if made is None:
             held = await asyncio.to_thread(tracker_lists.all_lists, request.user_id)
