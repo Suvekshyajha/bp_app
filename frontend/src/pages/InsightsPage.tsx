@@ -3,6 +3,7 @@ import { ArrowRightIcon } from "../components/Icons";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { monthOf, shiftMonth, type Month } from "../services/journalStats";
 import { localDate } from "../services/journalText";
+import { useInsightsData } from "./useInsightsData";
 
 const sameMonth = (a: Month, b: Month) => a.year === b.year && a.month === b.month;
 
@@ -16,12 +17,16 @@ const CARDS = [
   { id: "mood", title: "Mood and habits" },
 ] as const;
 
+// The source each card waits for, until the cards that draw them exist
+const CARD_SOURCE = { spending: "records", budgets: "budgets", activity: "records", mood: "days" } as const;
+
 // Worked out from what is already saved, never by the AI and never stored: one place to see spending,
 // budgets, training, writing and mood side by side.
 export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => void; displayName?: string }) {
   const thisMonth = monthOf(localDate(new Date()));
   const [month, setMonth] = useState<Month>(thisMonth);
   const atNow = sameMonth(month, thisMonth);
+  const data = useInsightsData(month, onLogout);
 
   return (
     <WorkspaceShell current="insights" title="Insights" displayName={displayName} onLogout={onLogout}>
@@ -52,7 +57,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
             {CARDS.map((card) => (
               <section key={card.id} className="journal-card insights-card" aria-labelledby={`insights-${card.id}`}>
                 <div className="journal-card-head"><h2 id={`insights-${card.id}`}>{card.title}</h2></div>
-                <div data-card={card.id} />
+                <div data-card={card.id} data-state={data[CARD_SOURCE[card.id]].status} />
               </section>
             ))}
           </div>

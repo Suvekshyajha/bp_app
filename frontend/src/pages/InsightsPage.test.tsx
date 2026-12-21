@@ -3,6 +3,13 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { InsightsPage } from "./InsightsPage";
 
+// The loading itself is tested with the hook; here the page only needs something to ask
+vi.mock("./useInsightsData", () => ({
+  useInsightsData: () => ({
+    lists: { status: "loading" }, records: { status: "loading" }, days: { status: "loading" }, budgets: { status: "loading" },
+  }),
+}));
+
 const open = (now: Date) => {
   vi.useFakeTimers({ now, toFake: ["Date"] });
   return render(<MemoryRouter><InsightsPage displayName="Asha" onLogout={vi.fn()} /></MemoryRouter>);
