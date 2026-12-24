@@ -1,22 +1,19 @@
-import { createContext, useContext, useEffect, useRef, useState, type ComponentPropsWithoutRef } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import type { BudgetCardData, BudgetTickResult, ChatMessage, RetrievedMessage } from "../types";
-import { Citation } from "./Citation";
+import type { BudgetCardData, BudgetTickResult, ChatMessage } from "../types";
 import { ContextPanel } from "./ContextPanel";
 import { BudgetCard } from "./BudgetCard";
 import { FactApproval } from "./FactApproval";
 import { LogoIcon, FileIcon } from "./Icons";
 import { ImageAttachment } from "./ImageAttachment";
 import { pictureType } from "./pictureType";
+import { SafeMarkdown } from "./SafeMarkdown";
 import { WebSources } from "./WebSourceList";
 import { webSources } from "./webSources";
 import {
   documentSources,
   hasOldStyleCitations,
   readableCitations,
-  remarkCitations,
 } from "./citations";
 
 // "report.final.PDF" -> "PDF"; a name without an extension -> "Document"
@@ -108,42 +105,6 @@ function CopyButton({ text }: { text: string }) {
     </button>
   );
 }
-
-// The excerpts the shown answer may cite. A context, so the Markdown
-// components below never change and an open popover survives a re-render.
-const SourcesContext = createContext<RetrievedMessage[]>([]);
-
-// <cite> elements are only made by remarkCitations: raw HTML in an answer is
-// never rendered
-function CitationElement(props: ComponentPropsWithoutRef<"cite">) {
-  const data = props as { "data-cite"?: string; "data-shown"?: string; "data-claim"?: string };
-  const sources = useContext(SourcesContext);
-  const number = Number(data["data-cite"]);
-  const source = sources[number - 1]?.payload;
-
-  if (!source) return null;
-
-  return <Citation number={Number(data["data-shown"])} claim={data["data-claim"] ?? ""} source={source} />;
-}
-
-// Model output is untrusted. The browser loads an image on its own, with no
-// click, so an image address can carry private text out. Images are never
-// rendered, and a link is shown as plain text plus its real address, so the
-// user sees where it goes and nothing is loaded or clickable.
-const SAFE_MARKDOWN_COMPONENTS: Components = {
-  cite: CitationElement,
-  img: ({ alt }) => <span>{alt ? `[image: ${alt}]` : "[image removed]"}</span>,
-  a: ({ href, children }) => {
-    // A bare URL (autolinked by remark-gfm) already shows its own address
-    const showsAddress = typeof children === "string" && children === href;
-    return (
-      <span>
-        {children}
-        {href && !showsAddress ? ` (${href})` : ""}
-      </span>
-    );
-  },
-};
 
 export function MessageBubble({
   message,
@@ -274,16 +235,7 @@ export function MessageBubble({
             {isUser ? (
               <p className="plain-message">{message.content}</p>
             ) : (
-              <div className="markdown-content">
-                <SourcesContext.Provider value={sources}>
-                  <ReactMarkdown
-                    remarkPlugins={[remarkGfm, [remarkCitations, sources.length]]}
-                    components={SAFE_MARKDOWN_COMPONENTS}
-                  >
-                    {message.content}
-                  </ReactMarkdown>
-                </SourcesContext.Provider>
-              </div>
+              <SafeMarkdown text={message.content} sources={sources} />
             )}
             {message.forgotten && (
               <p className="forgotten-note">Forgotten: the AI no longer uses this.</p>

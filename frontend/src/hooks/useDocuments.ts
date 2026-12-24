@@ -136,14 +136,15 @@ export function useDocuments(onAuthError?: () => void) {
     setRemoved((current) => new Set([...current].filter((x) => x !== id)));
   }, []);
 
+  // Gives the new document's id, or null when the file was not sent
   const upload = useCallback(
-    async (file: File) => {
+    async (file: File): Promise<string | null> => {
       const used = documents.reduce((sum, d) => sum + (d.sizeBytes ?? 0), 0);
       const problem = checkFile(file, used);
 
       if (problem) {
         setError(problem);
-        return;
+        return null;
       }
 
       setError(null);
@@ -160,6 +161,7 @@ export function useDocuments(onAuthError?: () => void) {
         setDocuments((current) =>
           newestFirst([{ sizeBytes: file.size, ...created }, ...current.filter((d) => d.id !== created.id)]),
         );
+        return created.id;
       } catch (failure) {
         if (!handleFailure(failure)) {
           setError(
@@ -168,6 +170,7 @@ export function useDocuments(onAuthError?: () => void) {
               : "The upload failed. Please try again.",
           );
         }
+        return null;
       } finally {
         setUploading(false);
         setUploadProgress(null);

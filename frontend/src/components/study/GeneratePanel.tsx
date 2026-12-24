@@ -44,7 +44,7 @@ export function GeneratePanel({ onGenerated }: { onGenerated: () => void }) {
     setResult(null);
 
     try {
-      const made = await generateCards(document, clampCount(count), localToday());
+      const made = await generateCards([document], clampCount(count), localToday());
       setResult(made);
       onGenerated();
     } catch (e) {
@@ -95,7 +95,7 @@ export function GeneratePanel({ onGenerated }: { onGenerated: () => void }) {
         <p className="study-note" role="status">
           {result.saved === 0
             ? "No new questions: the ones that fit were already made."
-            : result.saved + " new questions from " + result.documentName}
+            : result.saved + " new questions from " + result.documentNames.join(", ")}
           {result.skipped > 0 ? " · " + result.skipped + " skipped" : ""}
         </p>
       )}

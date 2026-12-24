@@ -2,12 +2,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   NotFoundError,
   UnauthorizedError,
+  askNotes,
+  createCard,
   deleteCard,
   generateCards,
-  getDocumentCards,
+  getCards,
   getDueCards,
   getStudyCounts,
   reviewCard,
+  updateCard,
 } from "./api";
 import { API_BASE_URL } from "./config";
 import { localToday } from "./services/localDay";
@@ -27,6 +30,7 @@ afterEach(() => vi.unstubAllGlobals());
 const SERVER_CARD = {
   id: "c1", document_id: "d1", source_name: "Notes.pdf", chunk_index: 2, page: 4,
   passage: "The passage.", question: "Q?", answer: "A.", due_on: "2026-12-24", interval_days: 0, reps: 0, lapses: 0,
+  topic: "Cells", origin: "notes",
 };
 
 describe("localToday", () => {
@@ -47,6 +51,7 @@ describe("Study api", () => {
     expect(found.cards[0]).toEqual({
       id: "c1", documentId: "d1", sourceName: "Notes.pdf", chunkIndex: 2, page: 4,
       passage: "The passage.", question: "Q?", answer: "A.", dueOn: "2026-12-24", reps: 0,
+      topic: "Cells", origin: "notes",
     });
     expect(found.counts).toEqual({ total: 3, due: 2, new: 1, reviewedToday: 1 });
   });
@@ -76,8 +81,11 @@ describe("Study api", () => {
 
   it("lists a document's cards and deletes one", async () => {
     const fetchMock = mockFetch(200, { cards: [SERVER_CARD] });
-    expect((await getDocumentCards("d1"))[0].question).toBe("Q?");
-    expect(fetchMock.mock.calls[0][0]).toBe(API_BASE_URL + "/api/study/documents/d1/cards");
+    expect((await getCards("d1"))[0].question).toBe("Q?");
+    await getCards();
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      API_BASE_URL + "/api/study/cards?document_id=d1", API_BASE_URL + "/api/study/cards",
+    ]);
 
     const del = mockFetch(204);
     await deleteCard("c1");
@@ -85,12 +93,13 @@ describe("Study api", () => {
   });
 
   it("generates cards and reports what was saved", async () => {
-    const fetchMock = mockFetch(200, { saved: 4, skipped: 1, document_name: "Notes.pdf" });
+    const fetchMock = mockFetch(200, { saved: 4, skipped: 1, document_names: ["Notes.pdf"] });
 
-    const result = await generateCards("d1", 8, "2026-12-24");
+    const result = await generateCards(["d1", "d2"], 8, "2026-12-24");
 
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ count: 8, today: "2026-12-24" });
-    expect(result).toEqual({ saved: 4, skipped: 1, documentName: "Notes.pdf" });
+    expect(fetchMock.mock.calls[0][0]).toBe(API_BASE_URL + "/api/study/generate");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ document_ids: ["d1", "d2"], count: 8, today: "2026-12-24" });
+    expect(result).toEqual({ saved: 4, skipped: 1, documentNames: ["Notes.pdf"] });
   });
 
   it.each([
@@ -101,7 +110,45 @@ describe("Study api", () => {
   ])("gives the server's plain text for a %i when generating", async (status, body, text) => {
     mockFetch(status, body);
 
-    await expect(generateCards("d1", 5, "2026-12-24")).rejects.toThrow(text);
+    await expect(generateCards(["d1"], 5, "2026-12-24")).rejects.toThrow(text);
+    await expect(askNotes({ question: "Q?", documentIds: ["d1"] })).rejects.toThrow(text);
+  });
+
+  it("asks about the notes alone unless told otherwise, and maps the answer", async () => {
+    const source = { id: "p1", payload: { document_id: "d1", filename: "Notes.pdf" } };
+    const fetchMock = mockFetch(200, {
+      covered: true, answer: "A [C1].", sources: [source], extra: "More.", extra_kind: "ai", extra_sources: [],
+    });
+
+    const found = await askNotes({ question: "Q?", documentIds: ["d1"] });
+    await askNotes({ question: "Q?", documentIds: ["d1"], extra: "web", onlyExtra: true, earlier: [{ question: "P?", answer: "B" }] });
+
+    expect(fetchMock.mock.calls.map((c) => JSON.parse(c[1].body))).toEqual([
+      { question: "Q?", document_ids: ["d1"], extra: "", only_extra: false, earlier: [] },
+      { question: "Q?", document_ids: ["d1"], extra: "web", only_extra: true, earlier: [{ question: "P?", answer: "B" }] },
+    ]);
+    expect(found).toEqual({ covered: true, answer: "A [C1].", sources: [source], extra: "More.", extraKind: "ai", extraSources: [] });
+  });
+
+  it("saves a new card and says when it was already there", async () => {
+    const card = { question: "Q?", answer: "A.", topic: "", origin: "own" as const };
+    const fetchMock = mockFetch(200, { saved: 1 });
+    expect(await createCard(card, "2026-12-24")).toBe(true);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ ...card, today: "2026-12-24" });
+
+    mockFetch(200, { saved: 0 });
+    expect(await createCard(card, "2026-12-24")).toBe(false);
+  });
+
+  it("edits a card with only its texts", async () => {
+    const fetchMock = mockFetch(200, SERVER_CARD);
+
+    const after = await updateCard("c1", { question: "Q?", answer: "A.", topic: "Cells" });
+
+    expect(fetchMock.mock.calls[0][0]).toBe(API_BASE_URL + "/api/study/cards/c1");
+    expect(fetchMock.mock.calls[0][1].method).toBe("PUT");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ question: "Q?", answer: "A.", topic: "Cells" });
+    expect(after.topic).toBe("Cells");
   });
 
   it("turns 401 into UnauthorizedError and a missing card into NotFoundError", async () => {

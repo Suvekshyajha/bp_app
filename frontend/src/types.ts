@@ -349,16 +349,21 @@ export interface ExpenseTotal {
 
 export type StudyGrade = "again" | "good" | "easy";
 
-// One question made from a passage of one of the user's documents
+// Where a card came from: the user's documents, the user, or an answer from outside the notes
+export type StudyOrigin = "notes" | "own" | "web" | "ai";
+
+// A question with its answer, reviewed on a schedule
 export interface StudyCard {
   id: string;
   documentId: string;
   sourceName: string;
   chunkIndex: number;
   page: number | null; // null when the document has no pages (text, markdown)
-  passage: string; // the text the question came from
+  passage: string; // the text the question came from, "" for a card that is not from the notes
   question: string;
-  answer: string;
+  answer: string; // Markdown
+  topic: string; // "" when it has none
+  origin: StudyOrigin;
   dueOn: string; // YYYY-MM-DD
   reps: number;
 }
@@ -373,5 +378,23 @@ export interface StudyCounts {
 export interface GenerateResult {
   saved: number;
   skipped: number;
-  documentName: string;
+  documentNames: string[]; // the documents that gave cards
+}
+
+// What may be added to an answer from the notes, when the user asks for it
+export type StudyExtra = "" | "web" | "ai";
+
+export interface StudyAnswer {
+  covered: boolean; // the notes answer the question
+  answer: string; // Markdown whose [C1] labels count `sources`; "" when not covered
+  sources: RetrievedMessage[];
+  extra: string; // Markdown from outside the notes, its labels count `extraSources`; "" when there is none
+  extraKind: StudyExtra;
+  extraSources: RetrievedMessage[];
+}
+
+export interface StudyCardText {
+  question: string;
+  answer: string;
+  topic: string;
 }

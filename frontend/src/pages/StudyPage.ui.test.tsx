@@ -28,7 +28,7 @@ const COUNTS = { total: 2, due: 2, new: 2, reviewedToday: 0 };
 function card(id: string, extra: Partial<StudyCard> = {}): StudyCard {
   return {
     id, documentId: "d1", sourceName: "Biology.pdf", chunkIndex: 0, page: 3,
-    passage: "Photosynthesis makes sugar.", question: "What does photosynthesis make? (" + id + ")", answer: "Sugar.",
+    passage: "Photosynthesis makes sugar.", question: "What does photosynthesis make? (" + id + ")", answer: "Sugar.", topic: "", origin: "notes",
     dueOn: "2026-12-24", reps: 0, ...extra,
   };
 }
@@ -156,7 +156,7 @@ describe("making questions", () => {
   });
 
   it("sends the document, the count and the day, disables the button while it runs, then shows saved and skipped", async () => {
-    let finish: (r: { saved: number; skipped: number; documentName: string }) => void = () => undefined;
+    let finish: (r: { saved: number; skipped: number; documentNames: string[] }) => void = () => undefined;
     vi.mocked(api.generateCards).mockReturnValue(new Promise((resolve) => (finish = resolve)));
     open([]);
     await screen.findByText(/Nothing due/i);
@@ -164,11 +164,11 @@ describe("making questions", () => {
     setCount("6");
     click(screen.getByRole("button", { name: /Make questions/i }));
 
-    expect(api.generateCards).toHaveBeenCalledWith("notes", 6, "2026-12-24");
+    expect(api.generateCards).toHaveBeenCalledWith(["notes"], 6, "2026-12-24");
     expect((screen.getByRole("button", { name: /Making/i }) as HTMLButtonElement).disabled).toBe(true);
 
     vi.mocked(api.getDueCards).mockResolvedValue({ cards: [card("n")], counts: COUNTS });
-    finish({ saved: 4, skipped: 2, documentName: "notes.pdf" });
+    finish({ saved: 4, skipped: 2, documentNames: ["notes.pdf"] });
 
     expect(await screen.findByText(/4 new questions/i)).toBeTruthy();
     expect(screen.getByText(/2 skipped/i)).toBeTruthy();
@@ -185,14 +185,14 @@ describe("making questions", () => {
   });
 
   it("keeps the count between 1 and 20", async () => {
-    vi.mocked(api.generateCards).mockResolvedValue({ saved: 1, skipped: 0, documentName: "notes.pdf" });
+    vi.mocked(api.generateCards).mockResolvedValue({ saved: 1, skipped: 0, documentNames: ["notes.pdf"] });
     open([]);
     await screen.findByText(/Nothing due/i);
 
     setCount("500");
     click(screen.getByRole("button", { name: /Make questions/i }));
 
-    expect(api.generateCards).toHaveBeenCalledWith("notes", 20, "2026-12-24");
+    expect(api.generateCards).toHaveBeenCalledWith(["notes"], 20, "2026-12-24");
   });
 
   it("explains when there is no ready document", async () => {

@@ -19,9 +19,14 @@ import type {
   JournalList,
   JournalSummaryResult,
   GenerateResult,
+  RetrievedMessage,
+  StudyAnswer,
   StudyCard,
+  StudyCardText,
   StudyCounts,
+  StudyExtra,
   StudyGrade,
+  StudyOrigin,
 } from "./types";
 
 export interface HealthResponse {
@@ -709,6 +714,8 @@ interface ServerStudyCard {
   passage: string;
   question: string;
   answer: string;
+  topic: string;
+  origin: StudyOrigin;
   due_on: string;
   reps: number;
 }
@@ -729,6 +736,8 @@ const toStudyCard = (c: ServerStudyCard): StudyCard => ({
   passage: c.passage,
   question: c.question,
   answer: c.answer,
+  topic: c.topic,
+  origin: c.origin,
   dueOn: c.due_on,
   reps: c.reps,
 });
@@ -757,8 +766,10 @@ export async function reviewCard(id: string, grade: StudyGrade, today: string): 
   return toStudyCard(body as ServerStudyCard);
 }
 
-export async function getDocumentCards(documentId: string): Promise<StudyCard[]> {
-  const body = await getJson<{ cards: ServerStudyCard[] }>("/api/study/documents/" + encodeURIComponent(documentId) + "/cards");
+// One document's cards in reading order, or with no document the newest cards from everywhere
+export async function getCards(documentId = ""): Promise<StudyCard[]> {
+  const query = documentId ? "?" + new URLSearchParams({ document_id: documentId }).toString() : "";
+  const body = await getJson<{ cards: ServerStudyCard[] }>("/api/study/cards" + query);
   return body.cards.map(toStudyCard);
 }
 
@@ -766,14 +777,14 @@ export async function deleteCard(id: string): Promise<void> {
   await sendJson<null>("DELETE", "/api/study/cards/" + encodeURIComponent(id));
 }
 
-// Makes questions from a document. Unlike the other calls, a 404, 422, 429 or 503 here each carry a plain
-// sentence the person should read ("it has too little text", "try again in 60 seconds"), so it is passed on.
-export async function generateCards(documentId: string, count: number, today: string): Promise<GenerateResult> {
-  const response = await fetch(API_BASE_URL + "/api/study/documents/" + encodeURIComponent(documentId) + "/generate", {
-    method: "POST",
+// Unlike the other calls, a 404, 409, 422, 429 or 503 here each carry a plain sentence the person should read
+// ("too little text", "wait 60 seconds"), so it is passed on.
+async function sendStudy<T>(method: string, path: string, body: unknown, failed: string): Promise<T> {
+  const response = await fetch(API_BASE_URL + "/api/study" + path, {
+    method,
     credentials: "include",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ count, today }),
+    body: JSON.stringify(body),
   });
 
   if (response.status === 401) throw new UnauthorizedError();
@@ -781,14 +792,68 @@ export async function generateCards(documentId: string, count: number, today: st
   if (!response.ok) {
     let detail = "";
     try {
-      const body = (await response.json()) as { detail?: unknown };
-      detail = typeof body.detail === "string" ? body.detail : "";
+      const found = (await response.json()) as { detail?: unknown };
+      detail = typeof found.detail === "string" ? found.detail : "";
     } catch {
       // not JSON
     }
-    throw new Error(detail || "Questions could not be made (HTTP " + response.status + ").");
+    throw new Error(detail || failed + " (HTTP " + response.status + ")");
   }
 
-  const body = (await response.json()) as { saved: number; skipped: number; document_name: string };
-  return { saved: body.saved, skipped: body.skipped, documentName: body.document_name };
+  return (await response.json()) as T;
+}
+
+// Makes flashcards from up to 5 documents
+export async function generateCards(documentIds: string[], count: number, today: string): Promise<GenerateResult> {
+  const body = await sendStudy<{ saved: number; skipped: number; document_names: string[] }>(
+    "POST", "/generate", { document_ids: documentIds, count, today }, "Flashcards could not be made.",
+  );
+  return { saved: body.saved, skipped: body.skipped, documentNames: body.document_names };
+}
+
+// Asks a question about the chosen documents. `extra` also asks for a part from the web or from the AI's own
+// knowledge; `onlyExtra` leaves the notes answer out. `earlier` is the talk before it, oldest first.
+export async function askNotes(input: {
+  question: string;
+  documentIds: string[];
+  extra?: StudyExtra;
+  onlyExtra?: boolean;
+  earlier?: { question: string; answer: string }[];
+}): Promise<StudyAnswer> {
+  const body = await sendStudy<{
+    covered: boolean; answer: string; sources: RetrievedMessage[];
+    extra: string; extra_kind: StudyExtra; extra_sources: RetrievedMessage[];
+  }>(
+    "POST", "/ask",
+    {
+      question: input.question, document_ids: input.documentIds, extra: input.extra ?? "",
+      only_extra: input.onlyExtra ?? false, earlier: input.earlier ?? [],
+    },
+    "Your question could not be answered.",
+  );
+
+  return {
+    covered: body.covered, answer: body.answer, sources: body.sources,
+    extra: body.extra, extraKind: body.extra_kind, extraSources: body.extra_sources,
+  };
+}
+
+// Saves a card the user wrote or kept from an answer. False when the same card was already saved.
+export async function createCard(
+  input: StudyCardText & { origin: "own" | "web" | "ai" }, today: string,
+): Promise<boolean> {
+  const { question, answer, topic, origin } = input;
+  const body = await sendStudy<{ saved: number }>(
+    "POST", "/cards", { question, answer, topic, origin, today }, "The card could not be saved.",
+  );
+  return body.saved > 0;
+}
+
+export async function updateCard(id: string, input: StudyCardText): Promise<StudyCard> {
+  const { question, answer, topic } = input;
+  return toStudyCard(
+    await sendStudy<ServerStudyCard>(
+      "PUT", "/cards/" + encodeURIComponent(id), { question, answer, topic }, "The card could not be saved.",
+    ),
+  );
 }

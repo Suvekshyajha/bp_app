@@ -79,6 +79,16 @@ export function readableCitations(content: string, count: number): string {
     .join("");
 }
 
+// The answer without its labels, for text that leaves its sources behind (a flashcard). Code is left alone.
+export function withoutCitations(content: string): string {
+  const marker = new RegExp("[ \\t]*" + MARKER_SOURCE, "g");
+
+  return content
+    .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/)
+    .map((part, index) => (index % 2 === 1 ? part : part.replace(marker, "")))
+    .join("");
+}
+
 function citeNode(number: number, shown: number, claim: string): MarkdownNode {
   return {
     type: "citation",
