@@ -187,3 +187,38 @@ jobs:
           else
             python -m pytest --durations=10
           fi
+
+  # Known flaws in the packages we install. It only reports: some findings have no fixed version yet,
+  # and a new one must not block an unrelated change. Read the job's log when it is marked failed.
+  audit:
+    name: Dependency audit (report only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Website packages
+        working-directory: frontend
+        run: npm audit --omit=dev
+
+      - name: Backend packages
+        if: always()
+        run: |
+          pip install pip-audit
+          failed=0
+          for service in orchestrator retriever ingestion records llm; do
+            echo "== $service"
+            pip-audit -r backend/$service/requirements.txt || failed=1
+          done
+          exit $failed

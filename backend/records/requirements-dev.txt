@@ -1,4 +1,4 @@
 -r requirements.txt
 pytest
 pytest-asyncio
-grpcio-tools
+grpcio-tools==1.85.3

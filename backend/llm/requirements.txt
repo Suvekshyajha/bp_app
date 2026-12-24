@@ -1,5 +1,5 @@
 # The language-model service: the only process with model keys. Install shared_common too (pip install -e ../shared_common).
-grpcio
-protobuf
-groq
-python-dotenv
+grpcio==1.85.3
+protobuf==7.36.2
+groq==1.7.0
+python-dotenv==1.2.4
