@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./index.css";
+import "./study.css";
 import { applyTheme, initialTheme } from "./services/theme";
 
 // Before the first paint, so a dark page does not flash light

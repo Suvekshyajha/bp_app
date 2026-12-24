@@ -45,6 +45,7 @@ function open(cards: StudyCard[], documents: DocumentInfo[] = [doc("notes")]) {
       <StudyPage displayName="Asha" onLogout={vi.fn()} />
     </MemoryRouter>,
   );
+  fireEvent.click(screen.getByRole("tab", { name: /Review/ }));
 }
 
 describe("the Study page", () => {

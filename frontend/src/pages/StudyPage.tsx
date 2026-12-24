@@ -1,27 +1,38 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
-import { useStudySession } from "../hooks/useStudySession";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AskPanel } from "../components/study/AskPanel";
 import { GeneratePanel } from "../components/study/GeneratePanel";
+import { SourcesPanel } from "../components/study/SourcesPanel";
 import { StudyCardView } from "../components/study/StudyCardView";
 import { WorkspaceShell } from "../components/WorkspaceShell";
+import { useStudyAsk } from "../hooks/useStudyAsk";
+import { useStudySession } from "../hooks/useStudySession";
+import { useStudySources } from "../hooks/useStudySources";
 
 const GRADE_KEYS = { "1": "again", "2": "good", "3": "easy" } as const;
 
-// Quiz yourself on your own documents. The questions are made once from the text (and checked against it);
-// when each one comes back is worked out by the server from how you grade it.
+type Tab = "ask" | "review";
+
+// Study from your own documents: choose them, ask about them, and learn with flashcards. Answers and cards come
+// from the notes; anything else is made only when asked for and is always labelled (see AskPanel).
 export function StudyPage({ displayName, onLogout }: { displayName: string; onLogout: () => void }) {
+  const sources = useStudySources(onLogout);
+  const talk = useStudyAsk(onLogout);
   const session = useStudySession();
+  const [tab, setTab] = useState<Tab>("ask");
   const { current, revealed, reveal, grade, reload } = session;
+  const reviewing = tab === "review";
 
   // The key listener is added once and reads the newest state when a key is pressed. (A listener that is
   // re-added after every render has a short gap in which the page already shows the new card but the old
   // listener, which still believes no card is open, is the one attached: a quick key press was ignored.)
   // The layout effect runs inside the same commit that updates the screen, so the two never disagree.
-  const latest = useRef({ current, reveal, grade });
+  const latest = useRef({ current, reveal, grade, reviewing });
   useLayoutEffect(() => {
-    latest.current = { current, reveal, grade };
+    latest.current = { current, reveal, grade, reviewing };
   });
 
-  // Space shows the answer; 1, 2, 3 grade. Not while typing, and not on a button that space would also press.
+  // Space or Enter turns the card; 1, 2, 3 grade. Only on the Review tab, not while typing, and not on a
+  // button that the key would also press.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -29,10 +40,10 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
       if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
 
       const now = latest.current;
-      if (!now.current) return;
+      if (!now.current || !now.reviewing) return;
 
-      if (event.key === " ") {
-        if (target?.tagName === "BUTTON") return;
+      if (event.key === " " || event.key === "Enter") {
+        if (target && ["BUTTON", "A", "SUMMARY"].includes(target.tagName)) return;
         event.preventDefault();
         now.reveal();
       } else if (event.key in GRADE_KEYS) {
@@ -44,47 +55,64 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "ask", label: "Ask" },
+    { id: "review", label: "Review" + (session.counts.due > 0 ? ` (${session.counts.due})` : "") },
+  ];
+
   return (
     <WorkspaceShell current="study" title="Study" displayName={displayName} onLogout={onLogout}>
-      <main className="library-page journal-page study-page">
-        <div className="journal-inner">
-          <header className="journal-head">
-            <div>
-              <span className="journal-kicker">FROM YOUR OWN NOTES</span>
-              <h1>Study</h1>
-              <p>
-                Questions made from your documents, each kept with the passage it came from. A card comes back sooner
-                when you grade it Again and later when you grade it Easy.
-              </p>
-            </div>
-            <dl className="study-counts" aria-label="Your cards">
-              <div><dt>Due</dt><dd>{session.counts.due}</dd></div>
-              <div><dt>New</dt><dd>{session.counts.new}</dd></div>
-              <div><dt>Done today</dt><dd>{session.counts.reviewedToday}</dd></div>
-            </dl>
+      <main className="library-page study-page">
+        <div className="study-inner">
+          <header className="study-head">
+            <h1>Study</h1>
+            <p>Choose your notes, ask questions about them, and remember them with flashcards.</p>
           </header>
 
-          {session.error && !session.loading && (
-            <p className="study-error" role="alert">
-              {session.error}
-            </p>
-          )}
+          <div className="study-grid">
+            <SourcesPanel sources={sources} />
 
-          {session.loading ? (
-            <p className="study-note">Loading your cards…</p>
-          ) : current ? (
-            <StudyCardView card={current} revealed={revealed} busy={false} onReveal={reveal} onGrade={(g) => void grade(g)} />
-          ) : (
-            !session.error && (
-              <p className="study-note study-empty">
-                {session.counts.total === 0
-                  ? "No questions yet. Make some from a document below."
-                  : "Nothing due right now. Come back later, or make more questions below."}
-              </p>
-            )
-          )}
+            <section className="study-main" aria-label="Study">
+              <div className="study-tabs" role="tablist" aria-label="Ways to study">
+                {tabs.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    id={"study-tab-" + item.id}
+                    aria-selected={tab === item.id}
+                    aria-controls="study-tabpanel"
+                    onClick={() => setTab(item.id)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
 
-          <GeneratePanel onGenerated={() => void reload()} />
+              <div id="study-tabpanel" role="tabpanel" aria-labelledby={"study-tab-" + tab}>
+                {tab === "ask" && <AskPanel talk={talk} chosen={sources.chosen} onCardSaved={() => void reload()} />}
+
+                {tab === "review" && (
+                  <>
+                    {session.error && !session.loading && (
+                      <p className="study-error" role="alert">
+                        {session.error}
+                      </p>
+                    )}
+                    {session.loading ? (
+                      <p className="study-muted">Loading your cards…</p>
+                    ) : current ? (
+                      <StudyCardView card={current} revealed={revealed} busy={false} onReveal={reveal} onGrade={(g) => void grade(g)} />
+                    ) : (
+                      !session.error && <p className="study-muted">Nothing due right now.</p>
+                    )}
+                  </>
+                )}
+              </div>
+            </section>
+
+            <GeneratePanel onGenerated={() => void reload()} />
+          </div>
         </div>
       </main>
     </WorkspaceShell>
