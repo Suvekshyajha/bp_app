@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package relay.v1;
+
+// The records relay: how the retriever reaches the records service without holding a path to it.
+//
+// The ORCHESTRATOR opens one long stream to the retriever (Serve) and the retriever sends each
+// records call down it. The orchestrator checks the ticket, replaces the user id with the ticket's
+// own user, calls the records service and sends the reply back up the same stream.
+//
+// Rules:
+//  - The retriever never names a user to the orchestrator: whatever user id is inside `request`
+//    is overwritten. The ticket decides.
+//  - A ticket is issued by the orchestrator for one incoming session request and works only while
+//    that request is open, plus a short grace for work that finishes after it.
+//  - Nothing in a call or reply is ever logged: request and reply are opaque bytes.
+service RecordsRelay {
+    // Opened by the orchestrator. The first message it sends is an empty hello (call_id 0);
+    // after that the retriever sends calls on the reply side and the orchestrator answers with code and bytes.
+    rpc Serve (stream RelayReply) returns (stream RelayCall);
+}
+
+message RelayCall {
+    // Unique among the calls waiting on this stream
+    uint64 call_id = 1;
+    // The ticket the orchestrator put on the incoming request
+    string ticket = 2;
+    // A RecordsService method name, e.g. "SaveRecord"
+    string method = 3;
+    // The serialised records request message
+    bytes request = 4;
+}
+
+message RelayReply {
+    // The call_id this answers; 0 in the first hello
+    uint64 call_id = 1;
+    // The serialised records reply message (empty when code is not OK)
+    bytes reply = 2;
+    // A gRPC status code number (0 = OK), as the records service or the relay itself gave it
+    int32 code = 3;
+    // Short reason, never text a user wrote
+    string details = 4;
+}

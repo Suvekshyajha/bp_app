@@ -43,7 +43,7 @@ COPY backend/render/start.sh ./start.sh
 COPY backend/proto /tmp/proto
 # The gRPC code is not stored in Git, so it is generated here.
 # The sed removes Windows line endings, which would stop the script.
-RUN for pair in orchestrator:chat retriever:chat orchestrator:ingest ingestion:ingest retriever:records records:records llm:llm retriever:llm; do \
+RUN for pair in orchestrator:chat retriever:chat orchestrator:ingest ingestion:ingest retriever:records records:records llm:llm retriever:llm orchestrator:relay retriever:relay; do \
         service=${pair%:*}; \
         python -m grpc_tools.protoc -I /tmp/proto \
             --python_out=$service --grpc_python_out=$service /tmp/proto/${pair#*:}.proto || exit 1; \

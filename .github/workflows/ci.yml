@@ -134,14 +134,15 @@ jobs:
       # Git. chat.proto: orchestrator and retriever. ingest.proto:
       # orchestrator and ingestion. records.proto: the records service and the
       # retriever (whose tests start a real records service). llm.proto: the LLM
-      # service and the retriever (which calls it).
+      # service and the retriever (which calls it). relay.proto: the records relay,
+      # served by the retriever and opened by the orchestrator.
       # This step runs from the repository root, not from the service folder.
       - name: Generate gRPC code
         working-directory: ${{ github.workspace }}
         run: |
           case "${{ matrix.service }}" in
-            orchestrator) protos="chat ingest" ;;
-            retriever)    protos="chat records llm" ;;
+            orchestrator) protos="chat ingest relay" ;;
+            retriever)    protos="chat records llm relay" ;;
             ingestion)    protos="ingest" ;;
             records)      protos="records" ;;
             llm)          protos="llm" ;;
