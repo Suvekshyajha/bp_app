@@ -159,7 +159,7 @@ def _shown(text: str) -> str:
 MIN_SUPPORT = 0.6
 
 
-def _supported(text: str, passage: str) -> bool:
+def _supported(text: str, passage: str, least: float = MIN_SUPPORT) -> bool:
     """Whether most of the longer words of a point stand in the passage (by their first letters, so "reflected"
     finds "reflects"). It is a check on words, not on meaning: it stops facts the model adds from its own
     knowledge, which must not be on a card that says it is from the notes."""
@@ -167,7 +167,7 @@ def _supported(text: str, passage: str) -> bool:
     words = [word for word in (_letters(part)[0] for part in text.split()) if len(word) >= 4]
     known = _letters(passage)[0]
 
-    return not words or sum(word[:5] in known for word in words) >= MIN_SUPPORT * len(words)
+    return not words or sum(word[:5] in known for word in words) >= least * len(words)
 
 
 def _answer_of(given: dict, passage: str) -> str | None:
@@ -423,11 +423,12 @@ async def ask_all(asked: list[tuple[list[dict], str]], system: str, step: str) -
     return [None if isinstance(result, Exception) else result for result in results]
 
 
-async def collect(documents: list[dict], count: int, system: str, noun: str, step: str, parse) -> list[tuple[int, dict]]:
+async def collect(documents: list[dict], count: int, system: str, noun: str, step: str, parse, spare: float = 0) -> list[tuple[int, dict]]:
     """Up to `count` checked items as (place of its document, item), shared evenly over the documents, no
-    question twice in one document. `parse(reply, group)` keeps the valid ones. Raises NoCards for none."""
+    question twice in one document. `parse(reply, group)` keeps the valid ones. `spare` 0.4 asks for 40% more
+    than wanted, to make up for those that are not valid. Raises NoCards for none."""
 
-    share = math.ceil(count / len(documents))
+    share = math.ceil(count * (1 + spare) / len(documents))
     asked = [
         (place, group, math.ceil(share / len(groups)))
         for place, groups in enumerate(_share_groups(documents)) for group in groups

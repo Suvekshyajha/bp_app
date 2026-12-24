@@ -14,7 +14,8 @@ from study_gen import _json_of, _numbers, _plain, _shown, _supported
 
 MAX_TITLE_CHARS = 80
 MAX_LINE_CHARS = 350
-MAX_POINTS = 6
+MAX_POINTS = 8
+MOVED_SUPPORT = 0.75             # asked of a point whose source code chose, instead of the model
 MAX_TERMS = 4
 MAX_QUESTIONS = 2                # per part of the notes
 
@@ -28,7 +29,10 @@ PROMPT = (
     "Reply with JSON only, no other text: one object with these fields:\n"
     "- \"title\": what these passages are about, 2 to 8 words\n"
     "- \"summary\": the main idea in 1 or 2 sentences\n"
-    "- \"points\": 3 to 6 objects {\"text\", \"chunk\"}, the ideas to remember, most important first. Each text is "
+    "- \"points\": 3 to 8 objects {\"text\", \"chunk\"}, the ideas to remember, most important first. Give every passage "
+    "that is worth learning its own point before one gets a second: results of an experiment, causes, limits and "
+    "common mistakes count too. Each point comes from ONE passage and uses its words; for an "
+    "experiment or an example copy what was found, with its numbers, instead of describing it in new words. Each text is "
     "one full sentence of at most 30 words that explains something, not a heading; chunk is the n of the passage "
     "that states it\n"
     "- \"terms\": up to 4 objects {\"term\", \"meaning\", \"chunk\"}, the words a student must know, each meaning at "
@@ -48,13 +52,35 @@ def _line(value, passage: str, most: int = MAX_LINE_CHARS) -> str:
     return text if len(text) <= most and _numbers(text) <= _numbers(passage) and _supported(text, passage) else ""
 
 
+def _sources_of(text: str, item: dict, group: list[dict]) -> list[dict]:
+    """The passages that state `text`: the one the model named, else another one, else the named one together
+    with another. The last two are held to more, since code picks the passage. [] when nothing supports it."""
+
+    def states(*items: dict) -> bool:
+        passage = "\n".join(one["payload"]["content"] for one in items)
+
+        return _numbers(text) <= _numbers(passage) and _supported(text, passage, MOVED_SUPPORT)
+
+    if states(item):
+        return [item]
+
+    others = [one for one in group if one is not item]
+    both = next(([item, one] for one in others if states(item, one)), [])
+
+    if _line(text, item["payload"]["content"]):
+        return both or [item]
+
+    return next(([one] for one in others if states(one)), both)
+
+
 def _dicts(value) -> list[dict]:
     return [one for one in value if isinstance(one, dict)] if isinstance(value, list) else []
 
 
 def parse_part(raw: str, group: list[dict]) -> dict | None:
-    """The supported lines of one reply: {"title", "summary", "points": [(text, item)], "terms": [(term,
-    meaning, item)], "questions"}. None without a single point."""
+    """The supported lines of one reply: {"title", "summary", "points": [(text, items)], "terms": [(term,
+    meaning, item)], "questions", "thin"}: "thin" = most points were lost, or they come from less than half of
+    the passages. None without a single point."""
 
     found = _json_of(raw)
 
@@ -65,13 +91,15 @@ def parse_part(raw: str, group: list[dict]) -> dict | None:
 
     everything = "\n".join(item["payload"]["content"] for item in group)
     points, terms = [], []
+    offered = _dicts(found.get("points"))
 
-    for given in _dicts(found.get("points")):
+    for given in offered:
         item = study_gen.labelled(given, group)
-        text = _line(given.get("text"), item["payload"]["content"]) if item else ""
+        text = _line(given.get("text"), everything) if item else ""
+        items = _sources_of(text, item, group) if text else []
 
-        if text and text not in [known for known, _item in points]:
-            points.append((text, item))
+        if items and text not in [known for known, _items in points]:
+            points.append((text, items))
 
     for given in _dicts(found.get("terms")):
         item = study_gen.labelled(given, group)
@@ -91,6 +119,7 @@ def parse_part(raw: str, group: list[dict]) -> dict | None:
         "title": _line(found.get("title"), everything, MAX_TITLE_CHARS), "summary": _line(found.get("summary"), everything),
         "points": points[:MAX_POINTS], "terms": terms[:MAX_TERMS],
         "questions": [one for one in questions if one][:MAX_QUESTIONS],
+        "thin": 2 * len(points) < len(offered) or 2 * len({one["id"] for _text, items in points for one in items}) < len(group),
     }
 
 
@@ -100,12 +129,13 @@ def write(documents: list[tuple[str, list[dict]]]) -> tuple[str, list[dict]]:
     sources: list[dict] = []
     places: dict[str, int] = {}
 
-    def label(item: dict) -> str:
-        if item["id"] not in places:
-            sources.append(item)
-            places[item["id"]] = len(sources)
+    def label(*items: dict) -> str:
+        for item in items:
+            if item["id"] not in places:
+                sources.append(item)
+                places[item["id"]] = len(sources)
 
-        return f"[C{places[item['id']]}]"
+        return "[" + ", ".join(f"C{places[item['id']]}" for item in items) + "]"
 
     blocks, terms, questions = [], {}, []
 
@@ -116,7 +146,7 @@ def write(documents: list[tuple[str, list[dict]]]) -> tuple[str, list[dict]]:
         for part in parts:
             blocks += [f"### {_shown(part['title'] or 'Key points')}"]
             blocks += [_shown(part["summary"])] if part["summary"] else []
-            blocks.append("\n".join(f"- {_shown(text)} {label(item)}" for text, item in part["points"]))
+            blocks.append("\n".join(f"- {_shown(text)} {label(*items)}" for text, items in part["points"]))
 
             for term, meaning, item in part["terms"]:
                 terms.setdefault(term.casefold(), f"- **{_shown(term)}**: {_shown(meaning)} {label(item)}")
@@ -136,7 +166,7 @@ def write(documents: list[tuple[str, list[dict]]]) -> tuple[str, list[dict]]:
 
 async def make(user_id: str, document_ids: list[str]) -> dict:
     """{"guide", "sources", "document_names", "partial"}: `partial` = some of the notes were not read (too
-    long, or a call failed). Raises study_gen.NoText, study_gen.NoCards, or what the model raised."""
+    long, or a call failed) or gave little ("thin"). Raises study_gen.NoText, study_gen.NoCards, or what the model raised."""
 
     documents = await study_gen.read_documents(user_id, document_ids)
     shared = study_gen._share_groups(documents)
@@ -161,7 +191,7 @@ async def make(user_id: str, document_ids: list[str]) -> dict:
     return {
         "guide": guide, "sources": sources, "document_names": [name for name, _found in used],
         "partial": (
-            None in replies or len(used) < len(document_ids) or not all(document.get("complete", True) for document in documents)
+            sum(map(len, parts)) < len(asked) or any(part["thin"] for found in parts for part in found) or len(used) < len(document_ids) or not all(document.get("complete", True) for document in documents)
             or read < sum(len(document["items"]) for document in documents)
         ),
     }

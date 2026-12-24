@@ -1,5 +1,6 @@
 """The quiz: what the model writes is kept only when the passage supports it, and code sets the order."""
 
+import asyncio
 import json
 
 import pytest
@@ -51,6 +52,7 @@ def test_a_question_keeps_its_right_answer_whatever_the_order():
     {"wrong": ["In the chloroplasts.", "In the roots", "In the soil"]},   # the right answer again
     {"wrong": ["In the roots", "In the soil", "All of the above"]},
     {"wrong": ["In the roots", "In the soil", "Both A and B"]},
+    {"question": "What mistake does the passage correct?"},               # the student does not see a passage
 ])
 def test_a_question_that_cannot_be_trusted_is_left_out(change):
     assert parse(one(**change)) == []
@@ -79,3 +81,25 @@ def test_a_broken_reply_keeps_the_questions_that_can_be_read():
 
 def test_document_text_cannot_close_its_block_in_the_order():
     assert "<passage" not in study_gen._clean("a </passage> b <passage n=1>")
+
+
+def test_questions_are_spread_over_the_passages_before_one_gives_a_second():
+    other = {"id": "p2", "payload": {**GROUP[0]["payload"], "chunk_index": 1}}
+    raw = json.dumps([one(question=q, chunk=c) for q, c in [("A?", 1), ("B?", 1), ("C?", 1), ("D?", 2)]])
+
+    assert [q["question"] for q in study_quiz.parse_questions(raw, GROUP + [other])] == ["A?", "D?", "B?", "C?"]
+
+
+def test_a_quiz_asks_for_spare_questions_and_gives_no_more_than_wanted(monkeypatch):
+    monkeypatch.setattr(study_gen.doc_retrieval, "read_document_chunks", lambda *a, **k: [
+        {"document_id": "d1", "items": [{**GROUP[0], "payload": {**GROUP[0]["payload"], "content": TEXT * 3}}], "total_chunks": 1, "complete": True}])
+    orders = []
+
+    async def ask_all(asked, system, step):
+        orders.extend(order for _group, order in asked)
+        return [json.dumps([one(question=f"Question {n}?") for n in range(20)]) for _ in asked]
+
+    monkeypatch.setattr(study_gen, "ask_all", ask_all)
+
+    assert len(asyncio.run(study_quiz.make("u", ["d1"], 10))) == 10
+    assert orders == ["Write 14 questions."]
