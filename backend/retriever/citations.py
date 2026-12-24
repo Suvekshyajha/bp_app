@@ -15,6 +15,12 @@ _LABEL = re.compile(
 _CODE = re.compile(r"(```.*?(?:```|$)|`[^`\n]*`)", re.DOTALL)
 
 
+def has_label(answer: str) -> bool:
+    """True when the answer names a source somewhere outside code."""
+
+    return any(_LABEL.search(part) for part in _CODE.split(answer)[::2])
+
+
 def remove_unreal(answer: str, excerpts: int) -> tuple[str, int]:
     """The answer without labels outside 1..`excerpts`, and how many went."""
 

@@ -392,3 +392,27 @@ def test_a_page_of_nested_tags_is_handled_quickly():
 def test_look_alike_site_names_are_shown_in_plain_letters():
     found = combine.merge([[hit("https://аpple.com/x")]], "q")  # Cyrillic first letter
     assert found[0]["payload"]["filename"].startswith("xn--")
+
+
+# ---------- one search for another part of the app (study_ask.py) ----------
+
+def test_search_for_shares_the_limits_of_the_chat(monkeypatch):
+    asked = []
+
+    async def fake(query):
+        asked.append(query)
+        return [[hit("https://example.com/a")]]
+
+    monkeypatch.setattr(online.providers, "search", fake)
+    monkeypatch.setattr(online, "SEARCHES_PER_HOUR", 1)
+    online._used.clear()
+    online._all.clear()
+
+    first = asyncio.run(online.search_for(ALICE, "peru"))
+    second = asyncio.run(online.search_for(ALICE, "peru"))
+
+    assert [r["payload"]["url"] for r in first] == ["https://example.com/a"] and second == []
+    assert asked == ["peru"]
+
+    monkeypatch.setenv("WEB_SEARCH_ENABLED", "false")
+    assert asyncio.run(online.search_for("bob", "peru")) == [] and asked == ["peru"]

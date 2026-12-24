@@ -128,24 +128,18 @@ async def _choose_query(state: TurnState) -> str | None:
     return query
 
 
-@_logged("search_web")
-async def node_search_web(state: TurnState) -> dict:
-    """Never logs the query or a page."""
+def _enabled() -> bool:
+    return os.getenv("WEB_SEARCH_ENABLED", "true").strip().lower() not in ("false", "0", "no")
 
-    if os.getenv("WEB_SEARCH_ENABLED", "true").strip().lower() in ("false", "0", "no"):
-        return {"web_results": []}
 
-    # Checked first: past the limit not even the deciding model is asked
-    if not _has_room(state["user_id"]):
-        return {"web_results": []}
+async def search_for(user_id: str, query: str) -> list[dict]:
+    """Search for one query that may leave the app (see decide.safe_query), inside the user's and the app's
+    limits. Empty when it is off, over a limit, or failed. Never logs the query or a page."""
 
-    query = await _choose_query(state)
+    if not _enabled() or not _has_room(user_id):
+        return []
 
-    # Checked again: other questions may have searched while the model decided
-    if not query or not _has_room(state["user_id"]):
-        return {"web_results": []}
-
-    _count(state["user_id"])
+    _count(user_id)
 
     try:
         lists = await asyncio.wait_for(providers.search(query), SEARCH_TIMEOUT_SECONDS)
@@ -156,4 +150,18 @@ async def node_search_web(state: TurnState) -> dict:
 
     logger.info("Web search: %d source(s)", len(results))
 
-    return {"web_results": results}
+    return results
+
+
+@_logged("search_web")
+async def node_search_web(state: TurnState) -> dict:
+    """Never logs the query or a page."""
+
+    # Checked first: past the limit not even the deciding model is asked
+    if not _enabled() or not _has_room(state["user_id"]):
+        return {"web_results": []}
+
+    query = await _choose_query(state)
+
+    # search_for checks the limits again: other questions may have searched while the model decided
+    return {"web_results": await search_for(state["user_id"], query) if query else []}

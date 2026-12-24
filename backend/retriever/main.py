@@ -16,6 +16,7 @@ import records_client
 import records_pb2
 import relay_hub
 import relay_pb2_grpc
+import study_ask
 import study_gen
 
 import facts
@@ -663,6 +664,39 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         return chat_pb2.GenerateStudyCardsResponse(
             saved=result["saved"], skipped=result["skipped"],
             document_name=result["document_names"][0], document_names=result["document_names"],
+        )
+
+    async def StudyAsk(self, request, context):
+        ids = list(dict.fromkeys(i for i in request.document_ids if i))
+        question = request.question.strip()
+
+        if (
+            not request.user_id
+            or not 1 <= len(question) <= study_ask.MAX_QUESTION_CHARS
+            or not 1 <= len(ids) <= MAX_DOCUMENT_IDS
+            or request.extra not in study_ask.EXTRAS
+            or (request.only_extra and not request.extra)
+        ):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "That question is not valid.")
+
+        try:
+            found = await study_ask.ask(
+                request.user_id, question, ids, request.extra, request.only_extra,
+                [(turn.question, turn.answer) for turn in request.earlier],
+            )
+        except study_ask.NotFound:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Document not found.")
+        except study_ask.NotReady:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "A document is still being prepared.")
+        except Exception as error:  # the search or the model: a stopped or limited service must not look like a bug
+            logger.warning("A study question could not be answered (%s)", type(error).__name__)
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "The question could not be answered just now.")
+
+        return chat_pb2.StudyAskResponse(
+            covered=found["covered"], answer=found["answer"],
+            sources=[to_retrieved_message(item) for item in found["sources"]],
+            extra=found["extra"], extra_kind=found["extra_kind"],
+            extra_sources=[to_retrieved_message(item) for item in found["extra_sources"]],
         )
 
     async def SetMessageForgotten(self, request, context):

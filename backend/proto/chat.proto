@@ -23,10 +23,14 @@ service HistoryService {
 
     // Removes a deleted document's excerpts and file name from the user's chats
     rpc EraseDocument (EraseDocumentRequest) returns (EraseDocumentResponse);
-    // Makes study questions from one of the user's ready documents and saves them (see study_gen.py).
+    // Makes flashcards from up to 5 of the user's ready documents and saves them (see study_gen.py).
     // NOT_FOUND: no such document or too little text. FAILED_PRECONDITION: the model gave nothing usable.
     // UNAVAILABLE: the model or the records service could not be used. INVALID_ARGUMENT: a bad day.
     rpc GenerateStudyCards (GenerateStudyCardsRequest) returns (GenerateStudyCardsResponse);
+    // Answers a question from chosen documents; on request adds a separate part from the web or the model
+    // (see study_ask.py). Saves nothing. NOT_FOUND: a document is not the user's. FAILED_PRECONDITION: one is
+    // still being prepared. UNAVAILABLE: the search or the model could not be used.
+    rpc StudyAsk (StudyAskRequest) returns (StudyAskResponse);
     // Long-term facts about the user: list, add, edit, delete
     rpc ListFacts (ListFactsRequest) returns (ListFactsResponse);
     rpc CreateFact (CreateFactRequest) returns (FactResponse);
@@ -596,6 +600,29 @@ message GenerateStudyCardsRequest {
     int32 count = 3;      // kept between 1 and 20
     string today = 4;     // the browser's calendar day, YYYY-MM-DD
     repeated string document_ids = 5;   // at most 5
+}
+
+message StudyTurn {
+    string question = 1;
+    string answer = 2;
+}
+
+message StudyAskRequest {
+    string user_id = 1;
+    string question = 2;
+    repeated string document_ids = 3;   // 1 to 5
+    string extra = 4;                   // "" | "web" | "ai"
+    bool only_extra = 5;                // the notes part was already answered
+    repeated StudyTurn earlier = 6;     // oldest first; the last 3 are used
+}
+
+message StudyAskResponse {
+    bool covered = 1;                   // the notes answer the question
+    string answer = 2;                  // Markdown with [C1] labels, "" when not covered
+    repeated RetrievedMessage sources = 3;
+    string extra = 4;                   // Markdown, "" when there is none
+    string extra_kind = 5;              // "web" | "ai"
+    repeated RetrievedMessage extra_sources = 6;
 }
 
 message GenerateStudyCardsResponse {
