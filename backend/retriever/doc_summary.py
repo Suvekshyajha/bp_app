@@ -103,6 +103,8 @@ SUMMARY_PROMPT = (
 
 _PART_TAG = re.compile(r"<\s*/?\s*document_part\b[^>]*>?", re.IGNORECASE)
 
+IN_PROGRESS = "Summary in progress"  # the title of a part that is not written yet
+
 _cache: "OrderedDict[tuple, str]" = OrderedDict()
 _running: dict[tuple, asyncio.Task] = {}  # group summaries being made
 _calls = asyncio.Semaphore(DOC_SUMMARY_CONCURRENCY)
@@ -305,7 +307,7 @@ def _as_items(document: dict) -> list[dict]:
             "[Note from the app: the summary of this document is still being "
             "prepared. Tell the user to ask again in about a minute.]"
         )
-        return [_result(document, 0, groups[0][0]["payload"], notes, "Summary in progress")]
+        return [_result(document, 0, groups[0][0]["payload"], notes, IN_PROGRESS)]
 
     if len(ready) < len(groups):
         notes += (
@@ -324,14 +326,22 @@ def _as_items(document: dict) -> list[dict]:
     ]
 
 
-async def whole_document_context(user_id: str, document_ids: list[str]) -> list[dict] | None:
+async def whole_document_context(user_id: str, document_ids: list[str], pick=None) -> list[dict] | None:
     """The chosen documents whole, or summarized to fit the prompt. None when
-    there is nothing to read or something failed (the caller then searches)."""
+    there is nothing to read or something failed (the caller then searches).
+
+    `pick(items)` keeps some of a document's chunks (the pages a student
+    named); then all of the document is read, however long it is."""
 
     try:
         documents = await asyncio.to_thread(
-            doc_retrieval.read_document_chunks, user_id, document_ids, MAX_CHARS_PER_DOCUMENT
+            doc_retrieval.read_document_chunks, user_id, document_ids,
+            10**9 if pick else MAX_CHARS_PER_DOCUMENT,
         )
+
+        if pick:
+            documents = [{**document, "items": pick(document["items"])} for document in documents]
+
         documents = [document for document in documents if document["items"]]
 
         if not documents:
