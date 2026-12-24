@@ -1,7 +1,8 @@
 """Study cards: saving, finding what is due, reviewing, deleting.
 
 Every query filters by user_id, so another user's card is never found or changed. A card's id is made
-from the user, the document, the chunk and the question, so saving the same card twice adds nothing.
+from the user, the document, the chunk and the question (and the answer, for a card that is not from a
+document), so saving the same card twice adds nothing.
 The number of cards per user is capped. Nothing here logs a question, an answer or a passage.
 """
 
@@ -25,8 +26,13 @@ MAX_NAME_CHARS = 200
 OWN_DOCUMENT = "own"  # the document_id of a card that did not come from a document
 
 
-def card_id(user_id: str, document_id: str, chunk_index: int, question: str) -> str:
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{user_id}:{document_id}:{chunk_index}:{question.casefold()}"))
+def card_id(user_id: str, document_id: str, chunk_index: int, question: str, answer: str) -> str:
+    text = question.casefold()
+
+    if document_id == OWN_DOCUMENT:  # the notes' answer and the AI's answer to one question are two cards
+        text += "\n" + answer.casefold()
+
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{user_id}:{document_id}:{chunk_index}:{text}"))
 
 
 def _card(row: StudyCard) -> dict:
@@ -60,7 +66,7 @@ def _checked(user_id: str, document_id: str, source_name: str, given: dict) -> d
     page = given.get("page")
 
     return {
-        "id": card_id(user_id, document_id, chunk, question), "chunk_index": chunk,
+        "id": card_id(user_id, document_id, chunk, question, answer), "chunk_index": chunk,
         "page": page if isinstance(page, int) and page >= 1 else None,
         "question": question, "answer": answer, "passage": passage or "",
         "topic": validation.study_text(given.get("topic", ""), MAX_TOPIC_CHARS) or "", "origin": origin,

@@ -192,3 +192,13 @@ def test_all_cards_are_listed_newest_first_and_only_the_users():
 
     assert [c["question"] for c in study_repo.all_cards("u1", 10)] == ["Mine?", "Question 0?"]
     assert len(study_repo.all_cards("u1", 1)) == 1
+
+
+def test_two_answers_to_one_question_that_are_not_from_a_document_are_two_cards():
+    def keep(answer, origin):
+        card = {"chunk_index": 0, "question": "What is osmosis?", "answer": answer, "passage": "", "origin": origin}
+        return study_repo.save_cards("two-answers", study_repo.OWN_DOCUMENT, "", [card], date(2026, 12, 24))
+
+    assert keep("From the notes.", "own") == (1, 0)
+    assert keep("From the AI.", "ai") == (1, 0)
+    assert keep("From the notes.", "own") == (0, 1)
