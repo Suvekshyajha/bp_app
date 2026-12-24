@@ -31,6 +31,12 @@ current_ticket: contextvars.ContextVar[str | None] = contextvars.ContextVar("rel
 TICKET_HEADER = "x-relay-ticket"
 
 
+def _ticket() -> str | None:
+    """The ticket of the request being served. A seam for tests that run with no orchestrator."""
+
+    return current_ticket.get()
+
+
 class RelayUnavailable(Exception):
     """No orchestrator is connected, the stream broke, or the loop is gone. Nothing was done."""
 
@@ -166,7 +172,7 @@ class RelayHub(relay_pb2_grpc.RecordsRelayServicer):
                   timeout: float = DEFAULT_TIMEOUT_SECONDS) -> Reply:
         """For code that runs in a thread. Blocks until the answer, the stream breaking or the timeout."""
 
-        conn, call, future = self._send(method, request_bytes, ticket if ticket is not None else current_ticket.get())
+        conn, call, future = self._send(method, request_bytes, ticket if ticket is not None else _ticket())
 
         try:
             return future.result(timeout)
@@ -176,7 +182,7 @@ class RelayHub(relay_pb2_grpc.RecordsRelayServicer):
 
     async def call_async(self, method: str, request_bytes: bytes, ticket: str | None = None,
                          timeout: float = DEFAULT_TIMEOUT_SECONDS) -> Reply:
-        conn, call, future = self._send(method, request_bytes, ticket if ticket is not None else current_ticket.get())
+        conn, call, future = self._send(method, request_bytes, ticket if ticket is not None else _ticket())
 
         try:
             return await asyncio.wait_for(asyncio.wrap_future(future), timeout)

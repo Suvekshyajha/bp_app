@@ -21,15 +21,14 @@ DAY = date(2026, 12, 5)
 
 
 @pytest.fixture
-def records_down():
+def records_down(relay_rig):
     """The records service cannot be reached; the real one comes back afterwards."""
 
-    real = records_client.ADDRESS
-    records_client.configure("127.0.0.1:1")
+    relay_rig.point_at("127.0.0.1:1")
 
     yield
 
-    records_client.configure(real)
+    relay_rig.point_at()
 
 
 def messages_in_chat():
@@ -54,27 +53,25 @@ def test_a_message_about_records_gets_fixed_text_and_nothing_is_saved(tracker, r
     assert card_of(events) is None and threads() == []
 
 
-def test_nothing_was_saved_once_records_is_back(tracker):
-    real = records_client.ADDRESS
-    records_client.configure("127.0.0.1:1")
+def test_nothing_was_saved_once_records_is_back(tracker, relay_rig):
+    relay_rig.point_at("127.0.0.1:1")
     try:
         ask("Spent 450 inr on lunch")
     finally:
-        records_client.configure(real)
+        relay_rig.point_at()
 
     assert stored() == []
 
 
-def test_an_approval_while_records_is_away_fails_without_losing_the_card(tracker):
+def test_an_approval_while_records_is_away_fails_without_losing_the_card(tracker, relay_rig):
     card = logged(tracker[1])
-    real = records_client.ADDRESS
-    records_client.configure("127.0.0.1:1")
+    relay_rig.point_at("127.0.0.1:1")
 
     try:
         with pytest.raises(records_client.RecordsUnavailable):
             decide(card.thread_id, [{"index": 0, "approve": True}])
     finally:
-        records_client.configure(real)
+        relay_rig.point_at()
 
     assert stored() == [] and threads() == [card.thread_id]   # still waiting for the answer
 
@@ -155,16 +152,15 @@ def test_deleting_the_chat_removes_the_entries_made_in_it(chat_with_entries):
     assert entry_ids() == ["j2"]
 
 
-def test_a_delete_while_records_is_away_changes_nothing_so_it_can_be_sent_again(chat_with_entries):
+def test_a_delete_while_records_is_away_changes_nothing_so_it_can_be_sent_again(chat_with_entries, relay_rig):
     before = messages_in_chat()
-    real = records_client.ADDRESS
-    records_client.configure("127.0.0.1:1")
+    relay_rig.point_at("127.0.0.1:1")
 
     try:
         with pytest.raises(records_client.RecordsUnavailable):
             repository.delete_messages(CHAT, [chat_with_entries[0]])
     finally:
-        records_client.configure(real)
+        relay_rig.point_at()
 
     assert messages_in_chat() == before and entry_ids() == ["j1", "j2"]
 

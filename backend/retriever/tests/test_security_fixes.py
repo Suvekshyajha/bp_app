@@ -39,7 +39,7 @@ async def test_a_message_deleted_while_indexing_does_not_stay_in_the_index(sessi
 
     task = asyncio.create_task(memory._index("u1", "conv-fix-0001", "user", "secret", message))
     await asyncio.to_thread(started.wait, 5)
-    repository.delete_messages("conv-fix-0001", [message])
+    await asyncio.to_thread(repository.delete_messages, "conv-fix-0001", [message])
     gate.set()
     await task
 

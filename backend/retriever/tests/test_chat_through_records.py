@@ -115,17 +115,16 @@ def test_declining_the_card_makes_no_save_call(tracker, calls, records_service):
     assert "SaveRecord" not in calls and raw_rows(records_service, "tracker_records") == []
 
 
-def test_the_answer_is_not_available_when_the_records_service_is_away(tracker, records_service):
+def test_the_answer_is_not_available_when_the_records_service_is_away(tracker, records_service, relay_rig):
     card = logged(tracker[1])
     decide(card.thread_id, [{"index": 0, "approve": True}])
 
-    real = records_client.ADDRESS
-    records_client.configure("127.0.0.1:1")
+    relay_rig.point_at("127.0.0.1:1")
 
     try:
         events = ask("How much did I spend on lunch this week?")
     finally:
-        records_client.configure(real)
+        relay_rig.point_at()
 
     # nothing is invented from memory: the fixed "records away" text, never a number
     assert turn.tracker.RECORDS_DOWN_TEXT in done_of(events).answer

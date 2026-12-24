@@ -12,6 +12,8 @@ from google.protobuf.timestamp_pb2 import Timestamp
 
 import chat_pb2
 import chat_pb2_grpc
+import relay_hub
+import relay_pb2_grpc
 
 import facts
 import facts_repo
@@ -1360,11 +1362,14 @@ async def serve():
     await asyncio.to_thread(warm_up)
     await asyncio.to_thread(rerank.warm_up)
 
-    server = grpc.aio.server(interceptors=server_interceptors(token))
+    # The ticket interceptor hands each request's relay ticket to the records calls it makes
+    server = grpc.aio.server(interceptors=[*server_interceptors(token), relay_hub.TicketInterceptor()])
 
 
     chat_pb2_grpc.add_ChatServiceServicer_to_server(ChatServicer(), server)
     chat_pb2_grpc.add_HistoryServiceServicer_to_server(HistoryServicer(), server)
+    # The orchestrator opens this stream; records calls go down it
+    relay_pb2_grpc.add_RecordsRelayServicer_to_server(relay_hub.hub, server)
 
     add_port(server)
     await server.start()

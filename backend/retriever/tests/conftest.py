@@ -53,6 +53,9 @@ def _free_port() -> int:
         return probe.getsockname()[1]
 
 
+_RIG: list = []
+
+
 @pytest.fixture(scope="session")
 def records_service():
     """A running records service. Yields the path of its database file."""
@@ -89,12 +92,16 @@ def records_service():
                     raise RuntimeError("The records service did not start for the tests.")
                 time.sleep(0.1)
 
-        import records_client
+        # This service has no path to records: calls go down a relay, here played by a forwarder
+        from relay_rig import RelayRig
 
-        records_client.configure(f"127.0.0.1:{port}", RECORDS_TOKEN)
+        rig = RelayRig(f"127.0.0.1:{port}", RECORDS_TOKEN).start()
+        _RIG.append(rig)
 
         yield database
     finally:
+        for rig in _RIG:
+            rig.stop()
         service.terminate()
         try:
             service.wait(timeout=10)
@@ -106,9 +113,13 @@ def records_service():
 def records(records_service):
     """Every test starts with nothing in the records service."""
 
-    import records_client
+    import relay_hub
 
-    records_client.configure()  # a test that pointed it elsewhere gets the real one back
+    _RIG[0].point_at()  # a test that pointed it elsewhere gets the real one back
+
+    # Every test runs as if a signed-in user's request were open (the orchestrator would have issued this)
+    original = relay_hub._ticket
+    relay_hub._ticket = lambda: "test-ticket"
 
     with sqlite3.connect(records_service, timeout=10) as connection:
         for table in RECORDS_TABLES:
@@ -118,6 +129,15 @@ def records(records_service):
                 pass  # the service makes its tables when it starts
 
     yield
+
+    relay_hub._ticket = original
+
+
+@pytest.fixture
+def relay_rig(records_service):
+    """The forwarder between the retriever and the records service, to point at another address."""
+
+    return _RIG[0]
 
 
 # ---------------------------------------------------------------------------

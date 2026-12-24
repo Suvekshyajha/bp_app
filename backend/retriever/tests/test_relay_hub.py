@@ -111,7 +111,9 @@ def test_no_orchestrator_connected_is_unavailable():
     run(go())
 
 
-def test_no_ticket_is_unavailable_and_nothing_is_sent():
+def test_no_ticket_is_unavailable_and_nothing_is_sent(monkeypatch):
+    monkeypatch.setattr(relay_hub, "_ticket", lambda: None)  # the suite otherwise pretends a request is open
+
     async def go():
         async with Rig() as rig:
             orch = Orchestrator(rig.channel, echo)

@@ -343,7 +343,7 @@ async def test_a_deleted_chat_is_not_re_indexed(stubs):
     chat, _, auth = stubs
     await ask(chat, auth, "u1", "conv-0001-aaaa", "hi")
     await settle()
-    repository.delete_conversation("u1", "conv-0001-aaaa")
+    await asyncio.to_thread(repository.delete_conversation, "u1", "conv-0001-aaaa")
     indexed.clear()
 
     await service.turn_module.memory._index("u1", "conv-0001-aaaa", "user", "late", "late-id")
