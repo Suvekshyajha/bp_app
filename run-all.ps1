@@ -133,7 +133,7 @@ if (-not (Test-Path (Join-Path $Retriever ".env"))) {
 }
 
 if (-not (Test-Path (Join-Path $Records ".env"))) {
-    Fail "Missing backend\records\.env (copy .env.example. It needs RECORDS_ENCRYPTION_KEYS and RECORDS_SERVICE_TOKEN, and the retriever's .env needs the same RECORDS_SERVICE_TOKEN)."
+    Fail "Missing backend\records\.env (copy .env.example. It needs RECORDS_ENCRYPTION_KEYS and RECORDS_SERVICE_TOKEN, and the orchestrator's .env needs the same RECORDS_SERVICE_TOKEN: only the orchestrator calls records)."
 }
 
 if (-not (Test-Path (Join-Path $Llm ".env"))) {

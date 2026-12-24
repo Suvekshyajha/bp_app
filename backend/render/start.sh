@@ -23,6 +23,9 @@ fi
 new_token() { python -c "import secrets; print(secrets.token_urlsafe(32))"; }
 export CHAT_SERVICE_TOKEN="${CHAT_SERVICE_TOKEN:-$(new_token)}"
 export INGEST_SERVICE_TOKEN="${INGEST_SERVICE_TOKEN:-$(new_token)}"
+# Only the orchestrator calls records (the retriever's calls come through its relay). One container shares one
+# environment, so the retriever process can see this token here; it has no code that uses it (tested), and a
+# separate deployment of each service would keep it from the retriever.
 export RECORDS_SERVICE_TOKEN="${RECORDS_SERVICE_TOKEN:-$(new_token)}"
 export LLM_SERVICE_TOKEN="${LLM_SERVICE_TOKEN:-$(new_token)}"
 
