@@ -135,7 +135,9 @@ jobs:
       # orchestrator and ingestion. records.proto: the records service and the
       # retriever (whose tests start a real records service). llm.proto: the LLM
       # service and the retriever (which calls it). relay.proto: the records relay,
-      # served by the retriever and opened by the orchestrator.
+      # served by the retriever and opened by the orchestrator (the retriever job also
+      # generates relay and records for the orchestrator folder: one of its tests runs
+      # the orchestrator's relay worker).
       # This step runs from the repository root, not from the service folder.
       - name: Generate gRPC code
         working-directory: ${{ github.workspace }}
@@ -158,6 +160,13 @@ jobs:
             python -m grpc_tools.protoc -I backend/proto \
               --python_out=backend/records --grpc_python_out=backend/records \
               backend/proto/records.proto
+            # tests/test_records_end_to_end.py also runs the orchestrator's own relay worker in a separate
+            # process, which needs the orchestrator's records and relay files
+            for name in records relay; do
+              python -m grpc_tools.protoc -I backend/proto \
+                --python_out=backend/orchestrator --grpc_python_out=backend/orchestrator \
+                backend/proto/$name.proto
+            done
           fi
 
       # Dummy values only; no real key is needed or used. The ingestion tests
