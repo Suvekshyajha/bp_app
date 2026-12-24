@@ -2,7 +2,7 @@
 qdrant-client==1.20.0
 fastembed==0.9.1
 cryptography==50.0.2
-SQLAlchemy==2.1.9
+SQLAlchemy==2.1.10
 psycopg[binary]==3.3.9
 grpcio==1.85.3
 grpcio-tools==1.85.3
