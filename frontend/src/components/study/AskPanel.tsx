@@ -134,13 +134,16 @@ function Turn({ turn, talk, onCardSaved }: { turn: StudyTurn; talk: StudyTalk; o
 // and always stands in its own box with its own title.
 export function AskPanel({ talk, chosen, onCardSaved }: { talk: StudyTalk; chosen: string[]; onCardSaved: () => void }) {
   const [mode, setMode] = useState<StudyExtra>("");
-  const end = useRef<HTMLDivElement>(null);
+  const talkBox = useRef<HTMLDivElement>(null);
   const { turns, draft, waiting, error } = talk;
   const asked = waiting && "question" in waiting ? waiting.question : null;
   const seen = turns.length + (asked ? 1 : 0);
 
+  // A new question, and then its answer, start at the top of the window, so the answer is read from its first line
   useEffect(() => {
-    if (seen > 0) end.current?.scrollIntoView?.({ block: "nearest" });
+    if (seen === 0) return;
+    const all = talkBox.current?.querySelectorAll(".study-turn");
+    all?.[all.length - 1]?.scrollIntoView?.({ block: "start" });
   }, [seen]);
 
   const none = chosen.length === 0;
@@ -150,7 +153,7 @@ export function AskPanel({ talk, chosen, onCardSaved }: { talk: StudyTalk; chose
   };
 
   return (
-    <div className="study-ask">
+    <div className="study-ask" ref={talkBox}>
       {turns.length === 0 && !asked && (
         <div className="study-hello">
           <h2>Ask anything about your notes</h2>
@@ -178,7 +181,6 @@ export function AskPanel({ talk, chosen, onCardSaved }: { talk: StudyTalk; chose
           </p>
         </article>
       )}
-      <div ref={end} />
 
       <form
         className="study-composer"
