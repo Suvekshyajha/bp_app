@@ -700,7 +700,7 @@ th { color: var(--ink2); font-weight: 500; font-size: 12px; }
   }
 
   // Every service has its own page on its own port. This one is left out of the list.
-  const SERVICES = [["retriever", 9101], ["ingestion worker", 9102], ["records", 9103], ["llm", 9104]];
+  const SERVICES = [["retriever", 9101], ["ingestion worker", 9102], ["records", 9103], ["llm", 9104], ["orchestrator", 9105]];
 
   function peers() {
     const others = SERVICES.filter(([, port]) => String(port) !== location.port);

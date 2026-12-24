@@ -26,6 +26,7 @@ from origin_check import cookie_is_cross_site, needs_check, origin_allowed
 from rate_limit import API_LIMIT_EXEMPT_PATHS, api_ip_limiter, client_ip
 from database import Base, engine
 import relay_worker
+from common import metrics
 from common.database import create_schema
 from common.log import set_request_id, setup_logging
 import logging
@@ -40,9 +41,14 @@ async def lifespan(app: FastAPI):
 
     # The retriever's records calls reach the records service through this worker, and only through it
     relay_worker.start()
+    # Counts and times only (port 9105, METRICS_PORT=0 turns it off): shows the calls it makes to the records service
+    metrics_server = metrics.start(9105, "orchestrator")
 
     yield
     await relay_worker.stop()
+
+    if metrics_server is not None:
+        metrics_server.shutdown()
     # Close the gRPC channel to the chat service
     await chat_client.close()
     # ...and the one to the ingestion service

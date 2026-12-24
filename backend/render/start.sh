@@ -35,7 +35,7 @@ export LLM_SERVICE_TOKEN="${LLM_SERVICE_TOKEN:-$(new_token)}"
 export GRPC_VERBOSITY=ERROR
 
 # Each service starts its own metrics page on its own default port (retriever 9101, ingestion
-# worker 9102, records 9103, llm 9104). Do not set one METRICS_PORT for the whole container: they would collide.
+# worker 9102, records 9103, llm 9104, orchestrator 9105). Do not set one METRICS_PORT for the whole container: they would collide.
 
 # The services talk over this machine only
 export CHAT_BIND_HOST=127.0.0.1

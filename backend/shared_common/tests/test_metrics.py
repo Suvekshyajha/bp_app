@@ -277,7 +277,7 @@ def test_a_port_in_use_turns_it_off_without_stopping_the_service(monkeypatch):
 def test_the_footer_lists_every_service_and_leaves_out_the_page_itself():
     page = metrics.DASHBOARD.read_text(encoding="utf-8")
 
-    for name, port in (("retriever", 9101), ("ingestion worker", 9102), ("records", 9103), ("llm", 9104)):
+    for name, port in (("retriever", 9101), ("ingestion worker", 9102), ("records", 9103), ("llm", 9104), ("orchestrator", 9105)):
         assert f'["{name}", {port}]' in page
 
     assert "String(port) !== location.port" in page   # the service you are looking at is not linked to itself

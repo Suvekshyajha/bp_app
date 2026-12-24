@@ -24,6 +24,7 @@ os.environ["DATABASE_URL"] = ""
 
 # The records relay would try to reach a retriever that is not there
 os.environ["RECORDS_RELAY_ENABLED"] = "false"
+os.environ["METRICS_PORT"] = "0"  # no metrics page in tests, unless a test turns it on
 
 # ---- Fake chat service client (installed before any import) ----
 

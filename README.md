@@ -595,6 +595,18 @@ It copies the `_v2` collections (or, if there are none, `chat_messages` and `doc
 
 - This protects data **at rest**. Someone who controls the running server and its `.env` can still read the chats.
 
+## How the retriever reaches the records service (the relay)
+
+Only the **orchestrator** may call the records service. The retriever has no address, token or certificate for it (a test fails if its source names one). Its journal and tracker calls travel like this:
+
+1. For every request a signed-in user makes, the orchestrator sends the retriever a random **ticket** (the `x-relay-ticket` header) that it has issued for that user. It closes the ticket when the request ends.
+2. The orchestrator also holds one long stream open to the retriever (`backend/proto/relay.proto`, `RecordsRelay.Serve`, on the retriever's port 50051, with the same `CHAT_SERVICE_TOKEN`). When the retriever needs records, it sends the call down that stream with the ticket.
+3. The orchestrator checks the ticket. An unknown, closed or expired one is refused (`PERMISSION_DENIED`) and records is never called. Otherwise the orchestrator **replaces `user_id` in the request with the ticket's user**, so a bug or a compromised retriever cannot read or write another user's records, then calls the records service with `RECORDS_SERVICE_TOKEN` and sends the answer back up the stream.
+
+A ticket works while its request is open (never longer than 10 minutes) and for 120 seconds after, for work that finishes after the answer (indexing a journal entry). If the stream is down, or there is no ticket, the retriever treats records as unavailable: nothing is saved or read, and chat goes on with fixed text for a message about records, as before. The orchestrator reconnects by itself, waiting a random, growing time (up to 8 seconds) between tries. Tickets are random, kept in the orchestrator's memory only and never logged, so run one orchestrator process.
+
+To lock the records service to the orchestrator, set `RECORDS_TLS_CERT`, `RECORDS_TLS_KEY` and `RECORDS_TLS_CLIENT_CA` in `backend/records/.env`, and `RECORDS_TLS_CA`, `RECORDS_TLS_CLIENT_CERT` and `RECORDS_TLS_CLIENT_KEY` in `backend/orchestrator/.env` (the orchestrator's own certificate). Then a caller with the token but no certificate from that authority is refused. `RECORDS_SERVICE_ADDRESS`, `RECORDS_SERVICE_TOKEN` and `RECORDS_TIMEOUT_SECONDS` go in the orchestrator's `.env` as well. On Render one container shares one environment, so the retriever process can see `RECORDS_SERVICE_TOKEN` there; it has no code that uses it.
+
 ## Securing the service links
 
 The retriever and the ingestion service both trust the user id they are given, so they must be sure the caller is the orchestrator.
@@ -605,6 +617,8 @@ The retriever and the ingestion service both trust the user id they are given, s
 |---|---|---|
 | `CHAT_SERVICE_TOKEN` | the retriever **and** the orchestrator | gRPC calls to the retriever |
 | `INGEST_SERVICE_TOKEN` | the ingestion service **and** the orchestrator | gRPC calls to the ingestion service |
+| `RECORDS_SERVICE_TOKEN` | the records service **and** the orchestrator (not the retriever) | gRPC calls to the records service |
+| `LLM_SERVICE_TOKEN` | the LLM service **and** the retriever | gRPC calls to the LLM service |
 
 Make each one with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. A service refuses to start without its token, and refuses an example value such as `change_me`. A token shorter than 16 characters only gives a warning. For local development only, `CHAT_ALLOW_NO_AUTH=true` or `INGEST_ALLOW_NO_AUTH=true` lets a service start without a token, and only while it listens on this machine (`CHAT_BIND_HOST` / `INGEST_BIND_HOST` left at `127.0.0.1`). The orchestrator also stops at start-up if `INGEST_SERVICE_TOKEN` is missing.
 
@@ -688,7 +702,7 @@ Limits of the free plans:
 
 ### Watching and protecting the outside calls
 
-Every call to Groq, Gemini, Cohere and the web search services is counted, timed, limited and cut off while the service keeps failing. The numbers are shown on a dashboard on each service: the retriever at `http://127.0.0.1:9101/`, the ingestion worker at `http://127.0.0.1:9102/`, the records service at `http://127.0.0.1:9103/` and the LLM service at `http://127.0.0.1:9104/` (each page links to the others). The retriever's page counts the calls it makes to the records service (`records`); the records page counts the calls it receives, by method and outcome (`records (served)`, with no limit or breaker). Both show only method names, outcomes and times. It updates every 2 seconds, has a light and a dark theme, a time window (1, 5 or 15 minutes) and a filter by provider, and a table behind every chart. Prometheus can read the same numbers at `/metrics` (text) and `/metrics.json`. They show, per service and operation, the calls by outcome, how long they took, the calls running now, the limit and whether the breaker is open. The model token totals and the cache hit rates are on the same page. The trend lines start when you open the page, so they fill in while it stays open. Each call also writes one log line with the outcome and the milliseconds. Nothing a user wrote is ever in either.
+Every call to Groq, Gemini, Cohere and the web search services is counted, timed, limited and cut off while the service keeps failing. The numbers are shown on a dashboard on each service: the retriever at `http://127.0.0.1:9101/`, the ingestion worker at `http://127.0.0.1:9102/`, the records service at `http://127.0.0.1:9103/`, the LLM service at `http://127.0.0.1:9104/` and the orchestrator at `http://127.0.0.1:9105/` (each page links to the others). The retriever's page counts the calls it sends down the relay (`records`) and the orchestrator's page counts the calls it makes to the records service (`records`); the records page counts the calls it receives, by method and outcome (`records (served)`, with no limit or breaker). Both show only method names, outcomes and times. It updates every 2 seconds, has a light and a dark theme, a time window (1, 5 or 15 minutes) and a filter by provider, and a table behind every chart. Prometheus can read the same numbers at `/metrics` (text) and `/metrics.json`. They show, per service and operation, the calls by outcome, how long they took, the calls running now, the limit and whether the breaker is open. The model token totals and the cache hit rates are on the same page. The trend lines start when you open the page, so they fill in while it stays open. Each call also writes one log line with the outcome and the milliseconds. Nothing a user wrote is ever in either.
 
 | Variable | What it does |
 |---|---|
@@ -1315,6 +1329,10 @@ python -m grpc_tools.protoc -I backend/proto --python_out=backend/retriever --gr
 python -m grpc_tools.protoc -I backend/proto --python_out=backend/orchestrator --grpc_python_out=backend/orchestrator backend/proto/chat.proto
 python -m grpc_tools.protoc -I backend/proto --python_out=backend/orchestrator --grpc_python_out=backend/orchestrator backend/proto/ingest.proto
 python -m grpc_tools.protoc -I backend/proto --python_out=backend/ingestion --grpc_python_out=backend/ingestion backend/proto/ingest.proto
+# the records relay: retriever and orchestrator; records.proto: records, retriever and orchestrator
+python -m grpc_tools.protoc -I backend/proto --python_out=backend/retriever --grpc_python_out=backend/retriever backend/proto/relay.proto
+python -m grpc_tools.protoc -I backend/proto --python_out=backend/orchestrator --grpc_python_out=backend/orchestrator backend/proto/relay.proto
+python -m grpc_tools.protoc -I backend/proto --python_out=backend/orchestrator --grpc_python_out=backend/orchestrator backend/proto/records.proto
 ```
 
 Then restart both services. The generated `*_pb2.py` and `*_pb2_grpc.py` files are not stored in git (`.gitignore` skips them), so a fresh checkout has to generate them with these commands, and CI does the same. A question is one server-streaming `Chat` call (events: `Context`, `Token`, `Done`); history is two simple calls, `ListConversations` and `ListMessages`.
