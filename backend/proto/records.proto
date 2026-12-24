@@ -87,6 +87,8 @@ service RecordsService {
     // grade is again, good or easy; NOT_FOUND when the card is not the user's
     rpc ReviewStudyCard (ReviewStudyCardRequest) returns (StudyCard);
     rpc StudyCounts (StudyCountsRequest) returns (StudyCountsResponse);
+    // Changes the texts only; the schedule stays
+    rpc UpdateStudyCard (UpdateStudyCardRequest) returns (StudyCard);
     rpc DeleteStudyCard (RecordIdRequest) returns (DeletedResponse);
     // The cards made from a document go with it
     rpc DeleteStudyCardsForDocument (DeleteStudyCardsForDocumentRequest) returns (DeletedCountResponse);
@@ -532,6 +534,8 @@ message StudyCard {
     int32 interval_days = 11;
     int32 reps = 12;
     int32 lapses = 13;
+    string topic = 14;
+    string origin = 15;          // notes | own | web | ai
 }
 
 message StudyCardInput {
@@ -540,7 +544,9 @@ message StudyCardInput {
     bool has_page = 3;
     string passage = 4;
     string question = 5;
-    string answer = 6;
+    string answer = 6;           // Markdown
+    string topic = 7;
+    string origin = 8;           // "" = notes, the only one that needs a passage
 }
 
 message SaveStudyCardsRequest {
@@ -564,12 +570,20 @@ message DueStudyCardsRequest {
 
 message ListStudyCardsRequest {
     string user_id = 1;
-    string document_id = 2;
+    string document_id = 2;      // "" = every card, newest first
     int32 limit = 3;
 }
 
 message StudyCardsResponse {
     repeated StudyCard cards = 1;
+}
+
+message UpdateStudyCardRequest {
+    string user_id = 1;
+    string id = 2;
+    string question = 3;
+    string answer = 4;
+    string topic = 5;
 }
 
 message ReviewStudyCardRequest {

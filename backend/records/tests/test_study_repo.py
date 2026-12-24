@@ -130,3 +130,65 @@ def test_text_is_encrypted_in_the_database():
         raw = db.connection().exec_driver_sql("SELECT question, answer, passage, source_name FROM study_cards").fetchone()
 
     assert all("secret" not in value and "photosynthesis" not in value and "Biology" not in value for value in raw)
+
+
+# ---------- topic, origin, own cards and editing ----------
+
+def own(question="What is osmosis?", **more):
+    return {"chunk_index": 0, "page": None, "passage": "", "question": question, "answer": "Water moves.", "origin": "own", **more}
+
+
+def test_a_card_keeps_its_topic_origin_and_line_breaks():
+    save([card(0, topic="Cells", answer="**Short**\n\n- one\n- two")])
+
+    found = study_repo.for_document("u1", DOC, 1)[0]
+
+    assert (found["topic"], found["origin"], found["answer"]) == ("Cells", "notes", "**Short**\n\n- one\n- two")
+
+
+def test_the_topic_is_encrypted_in_the_database():
+    save([card(0, topic="Secret topic")])
+
+    with SessionLocal() as db:
+        raw = db.connection().exec_driver_sql("SELECT topic FROM study_cards").scalar()
+
+    assert raw and "Secret" not in raw
+
+
+def test_only_a_card_from_the_notes_needs_a_source_text():
+    cards = [own("a?"), own("b?", origin="web"), own("c?", origin="ai"), own("d?", origin="notes"), own("e?", origin="made up")]
+
+    assert save(cards, document=study_repo.OWN_DOCUMENT) == (3, 2)
+    assert {c["origin"] for c in study_repo.for_document("u1", study_repo.OWN_DOCUMENT, 9)} == {"own", "web", "ai"}
+
+
+def test_an_answer_may_have_1500_characters_and_a_topic_80():
+    assert save([card(0, answer="a" * 1500, topic="t" * 80), card(1, answer="a" * 1501), card(2, topic="t" * 81)]) == (2, 1)
+    assert study_repo.for_document("u1", DOC, 9)[1]["topic"] == ""        # a topic that is too long is left out
+
+
+def test_editing_changes_the_texts_and_nothing_else():
+    save([card(0)])
+    before = study_repo.review("u1", study_repo.due("u1", TODAY, 1)[0]["id"], "good", TODAY)
+
+    after = study_repo.update_card("u1", before["id"], "New question?", "New answer", "New topic")
+
+    assert after == {**before, "question": "New question?", "answer": "New answer", "topic": "New topic"}
+    assert study_repo.for_document("u1", DOC, 1)[0] == after
+
+
+def test_editing_another_users_card_does_nothing():
+    save([card(0)])
+    mine = study_repo.for_document("u1", DOC, 1)[0]
+
+    assert study_repo.update_card("u2", mine["id"], "Q?", "A", "") is None
+    assert study_repo.for_document("u1", DOC, 1)[0] == mine
+
+
+def test_all_cards_are_listed_newest_first_and_only_the_users():
+    save([card(0)])
+    save([own("Mine?")], document=study_repo.OWN_DOCUMENT)
+    save([card(5)], user="u2")
+
+    assert [c["question"] for c in study_repo.all_cards("u1", 10)] == ["Mine?", "Question 0?"]
+    assert len(study_repo.all_cards("u1", 1)) == 1

@@ -19,7 +19,7 @@ EXPECTED_RPCS = {
     "SetRate", "ListRates", "UnitsInUse",
     # study cards
     "SaveStudyCards", "DueStudyCards", "ListStudyCards", "ReviewStudyCard", "StudyCounts", "DeleteStudyCard",
-    "DeleteStudyCardsForDocument",
+    "DeleteStudyCardsForDocument", "UpdateStudyCard",
     "Health",
 }
 

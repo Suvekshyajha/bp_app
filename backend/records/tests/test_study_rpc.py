@@ -129,3 +129,30 @@ async def test_list_and_delete_a_documents_cards(records):
     assert [c.chunk_index for c in listed.cards] == [0, 1]
     assert gone.deleted == 2
     assert (await records.StudyCounts(pb.StudyCountsRequest(user_id="u1", today=today()))).total == 0
+
+
+@pytest.mark.asyncio
+async def test_a_card_is_edited_over_the_wire_but_only_by_its_owner(records):
+    await save(records, count=1)
+    card = (await records.ListStudyCards(pb.ListStudyCardsRequest(user_id="u1", limit=10))).cards[0]
+
+    def edit(user="u1", question="New?", answer="New.", topic="Cells"):
+        return records.UpdateStudyCard(pb.UpdateStudyCardRequest(
+            user_id=user, id=card.id, question=question, answer=answer, topic=topic))
+
+    assert await refused(edit(user="u2")) == grpc.StatusCode.NOT_FOUND
+    assert await refused(edit(question=" ")) == grpc.StatusCode.INVALID_ARGUMENT
+    assert await refused(edit(answer="a" * 1501)) == grpc.StatusCode.INVALID_ARGUMENT
+    assert await refused(edit(topic="t" * 81)) == grpc.StatusCode.INVALID_ARGUMENT
+
+    after = await edit()
+
+    assert (after.question, after.answer, after.topic, after.origin) == ("New?", "New.", "Cells", "notes")
+    assert (after.id, after.due_on) == (card.id, card.due_on)
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_origin_is_refused(records):
+    card = pb.StudyCardInput(question="Q?", answer="A.", origin="made up")
+
+    assert await refused(save(records, cards=[card])) == grpc.StatusCode.INVALID_ARGUMENT

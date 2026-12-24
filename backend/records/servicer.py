@@ -66,6 +66,7 @@ def _study(item: dict) -> records_pb2.StudyCard:
         id=item["id"], document_id=item["document_id"], source_name=item["source_name"],
         chunk_index=item["chunk_index"], page=item["page"] or 0, has_page=item["page"] is not None,
         passage=item["passage"], question=item["question"], answer=item["answer"],
+        topic=item["topic"], origin=item["origin"],
         due_on=_iso(item["due_on"]), interval_days=item["interval_days"], reps=item["reps"], lapses=item["lapses"],
     )
 
@@ -683,10 +684,14 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
         if len(request.cards) > MAX_STUDY_CARDS_PER_SAVE:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Too many cards in one call.")
 
+        if any(validation.study_origin(item.origin) is None for item in request.cards):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid origin.")
+
         cards = [
             {
                 "chunk_index": item.chunk_index, "page": item.page if item.has_page else None,
                 "passage": item.passage, "question": item.question, "answer": item.answer,
+                "topic": item.topic, "origin": item.origin,
             }
             for item in request.cards
         ]
@@ -703,10 +708,13 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
 
     async def ListStudyCards(self, request, context):
         user = await self._user(request, context)
-        document = await self._study_id(request.document_id, context, "document")
-        found = await asyncio.to_thread(
-            study_repo.for_document, user, document, min(max(request.limit, 1), MAX_STUDY_LIST),
-        )
+        limit = min(max(request.limit, 1), MAX_STUDY_LIST)
+
+        if request.document_id:
+            document = await self._study_id(request.document_id, context, "document")
+            found = await asyncio.to_thread(study_repo.for_document, user, document, limit)
+        else:
+            found = await asyncio.to_thread(study_repo.all_cards, user, limit)
 
         return records_pb2.StudyCardsResponse(cards=[_study(item) for item in found])
 
@@ -720,6 +728,23 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
         card = await self._study_id(request.id, context, "card")
         day = await self._study_day(request, context)
         found = await asyncio.to_thread(study_repo.review, user, card, grade, day)
+
+        if found is None:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Card not found.")
+
+        return _study(found)
+
+    async def UpdateStudyCard(self, request, context):
+        user = await self._user(request, context)
+        card = await self._study_id(request.id, context, "card")
+        question = validation.study_text(request.question, study_repo.MAX_QUESTION_CHARS)
+        answer = validation.study_text(request.answer, study_repo.MAX_ANSWER_CHARS)
+        topic = validation.study_text(request.topic, study_repo.MAX_TOPIC_CHARS) or ""
+
+        if question is None or answer is None or (request.topic.strip() and not topic):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The question, answer or topic is empty or too long.")
+
+        found = await asyncio.to_thread(study_repo.update_card, user, card, question, answer, topic)
 
         if found is None:
             await context.abort(grpc.StatusCode.NOT_FOUND, "Card not found.")

@@ -18,9 +18,11 @@ from models import StudyCard
 
 MAX_CARDS_PER_USER = 2000
 MAX_QUESTION_CHARS = 300
-MAX_ANSWER_CHARS = 600
+MAX_ANSWER_CHARS = 1500
+MAX_TOPIC_CHARS = 80
 MAX_PASSAGE_CHARS = 3000
 MAX_NAME_CHARS = 200
+OWN_DOCUMENT = "own"  # the document_id of a card that did not come from a document
 
 
 def card_id(user_id: str, document_id: str, chunk_index: int, question: str) -> str:
@@ -31,7 +33,8 @@ def _card(row: StudyCard) -> dict:
     return {
         "id": row.id, "document_id": row.document_id, "source_name": row.source_name,
         "chunk_index": row.chunk_index, "page": row.page, "passage": row.passage,
-        "question": row.question, "answer": row.answer, "due_on": row.due_on,
+        "question": row.question, "answer": row.answer,
+        "topic": row.topic or "", "origin": row.origin or "notes", "due_on": row.due_on,
         "interval_days": row.interval_days, "ease": row.ease, "reps": row.reps, "lapses": row.lapses,
         "last_reviewed": row.last_reviewed,
     }
@@ -47,9 +50,11 @@ def _checked(user_id: str, document_id: str, source_name: str, given: dict) -> d
     question = validation.study_text(given.get("question", ""), MAX_QUESTION_CHARS)
     answer = validation.study_text(given.get("answer", ""), MAX_ANSWER_CHARS)
     passage = validation.study_text(given.get("passage", ""), MAX_PASSAGE_CHARS)
+    origin = validation.study_origin(given.get("origin", ""))
     chunk = given.get("chunk_index")
 
-    if not (question and answer and passage) or not isinstance(chunk, int) or chunk < 0:
+    # Only a card made from the notes must show the text it came from
+    if origin is None or not (question and answer and (passage or origin != "notes")) or not isinstance(chunk, int) or chunk < 0:
         return None
 
     page = given.get("page")
@@ -57,7 +62,8 @@ def _checked(user_id: str, document_id: str, source_name: str, given: dict) -> d
     return {
         "id": card_id(user_id, document_id, chunk, question), "chunk_index": chunk,
         "page": page if isinstance(page, int) and page >= 1 else None,
-        "question": question, "answer": answer, "passage": passage,
+        "question": question, "answer": answer, "passage": passage or "",
+        "topic": validation.study_text(given.get("topic", ""), MAX_TOPIC_CHARS) or "", "origin": origin,
     }
 
 
@@ -163,6 +169,31 @@ def for_document(user_id: str, document_id: str, limit: int) -> list[dict]:
         )
 
         return [_card(row) for row in rows]
+
+
+def all_cards(user_id: str, limit: int) -> list[dict]:
+    """The user's cards from everywhere, newest first."""
+
+    with SessionLocal() as db:
+        rows = _mine(db, user_id).order_by(StudyCard.created_at.desc(), StudyCard.id).limit(max(limit, 0)).all()
+
+        return [_card(row) for row in rows]
+
+
+def update_card(user_id: str, card_id_: str, question: str, answer: str, topic: str) -> dict | None:
+    """Change the texts of one of the user's cards; its id and schedule stay. None when it is not theirs.
+    The texts are already checked by the caller."""
+
+    with SessionLocal() as db:
+        row = _mine(db, user_id).filter(StudyCard.id == card_id_).first()
+
+        if row is None:
+            return None
+
+        row.question, row.answer, row.topic = question, answer, topic
+        db.commit()
+
+        return _card(row)
 
 
 def delete_card(user_id: str, card_id_: str) -> bool:

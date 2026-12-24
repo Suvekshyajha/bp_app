@@ -94,8 +94,10 @@ class StudyCard(Base):
     """A question the user can review, made from one passage of one of their documents (see study_repo.py).
 
     The passage is a copy of the chunk the question came from, so the source can be shown after the
-    document is gone from the search index; it is deleted with the document. Question, answer, passage
-    and the document's name are encrypted. The schedule fields are plain numbers and days.
+    document is gone from the search index; it is deleted with the document. A card that did not come
+    from a document (written by the user, or kept from a web or AI answer) has document_id "own" and
+    an empty passage. Question, answer, topic, passage and the document's name are encrypted. The
+    schedule fields are plain numbers and days.
     """
 
     __tablename__ = "study_cards"
@@ -108,7 +110,9 @@ class StudyCard(Base):
     source_name = Column(EncryptedText, nullable=False)
     passage = Column(EncryptedText, nullable=False)
     question = Column(EncryptedText, nullable=False)
-    answer = Column(EncryptedText, nullable=False)
+    answer = Column(EncryptedText, nullable=False)  # Markdown
+    topic = Column(EncryptedText, nullable=True)
+    origin = Column(String, nullable=True)  # notes | own | web | ai; empty (an older card) means notes
     due_on = Column(Date, nullable=False)  # a calendar day, never shifted
     interval_days = Column(Integer, nullable=False, default=0)
     ease = Column(Integer, nullable=False, default=250)

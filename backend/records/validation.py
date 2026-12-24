@@ -110,6 +110,14 @@ def study_grade(value: str) -> str | None:
     return value if value in ("again", "good", "easy") else None
 
 
+def study_origin(value: str) -> str | None:
+    """Where a card came from. Empty means "notes"; an unknown value gives None."""
+
+    value = value or "notes"
+
+    return value if value in ("notes", "own", "web", "ai") else None
+
+
 def study_text(raw: str, max_chars: int) -> str | None:
     """A question, answer or passage: no hidden characters, trimmed, not empty, within the limit. Else None."""
 
