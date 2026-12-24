@@ -13,6 +13,7 @@ from google.protobuf.timestamp_pb2 import Timestamp
 import chat_pb2
 import chat_pb2_grpc
 import records_client
+import records_pb2
 import relay_hub
 import relay_pb2_grpc
 import study_gen
@@ -622,6 +623,17 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             )
         except Exception:
             logger.exception("Could not erase the document from the chats")
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "Could not erase the document.")
+
+        # The study questions made from it go with it. With records away this fails, the document stays
+        # and the delete can be tried again (everything above and here is safe to repeat).
+        try:
+            await asyncio.to_thread(
+                records_client.call, "DeleteStudyCardsForDocument",
+                records_pb2.DeleteStudyCardsForDocumentRequest(user_id=request.user_id, document_id=request.document_id),
+            )
+        except (records_client.RecordsUnavailable, records_client.RecordsError):
+            logger.warning("Could not delete the study cards of a document")
             await context.abort(grpc.StatusCode.UNAVAILABLE, "Could not erase the document.")
 
         doc_summary.forget(request.user_id, request.document_id)
