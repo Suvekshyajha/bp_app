@@ -88,3 +88,31 @@ def identifier(value: str) -> str | None:
     short and made of plain characters, else None."""
 
     return value if value and len(value) <= MAX_ID_CHARS and re.fullmatch(r"[A-Za-z0-9_.:-]+", value) else None
+
+
+def study_today(value: str, now: date | None = None) -> date | None:
+    """The day a study review happens, as the browser sends it: a real day within one day of now
+    (UTC), so a caller cannot move the schedule years ahead or back. Else None."""
+
+    try:
+        found = date.fromisoformat(value)
+    except (ValueError, TypeError):
+        return None
+
+    base = now or datetime.now(timezone.utc).date()
+
+    return found if abs((found - base).days) <= 1 else None
+
+
+def study_grade(value: str) -> str | None:
+    """One of the three grades, exactly as written in lower case, else None."""
+
+    return value if value in ("again", "good", "easy") else None
+
+
+def study_text(raw: str, max_chars: int) -> str | None:
+    """A question, answer or passage: no hidden characters, trimmed, not empty, within the limit. Else None."""
+
+    clean = strip_hidden_characters(raw or "").strip()
+
+    return clean if clean and len(clean) <= max_chars else None
