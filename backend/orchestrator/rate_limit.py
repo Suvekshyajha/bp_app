@@ -324,6 +324,16 @@ journal_limiter = SlidingWindowRateLimiter(
     max_events=int(os.getenv("JOURNAL_RATE_LIMIT", "120")), window_seconds=60
 )
 
+# Study page reads and reviews, per user. Cards are decrypted on every read.
+study_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("STUDY_RATE_LIMIT", "120")), window_seconds=60
+)
+
+# Making study questions asks the model several times: a few runs an hour, per user.
+study_generate_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("STUDY_GENERATE_RATE_LIMIT", "10")), window_seconds=3600
+)
+
 # Tracker reads and writes, per user. A list or total decrypts the user's records.
 records_limiter = SlidingWindowRateLimiter(
     max_events=int(os.getenv("RECORDS_RATE_LIMIT", "120")), window_seconds=60

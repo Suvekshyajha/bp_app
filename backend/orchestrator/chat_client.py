@@ -49,6 +49,8 @@ HISTORY_TIMEOUT_SECONDS = int(os.getenv("HISTORY_TIMEOUT_SECONDS", "25"))
 SUMMARY_TIMEOUT_SECONDS = int(os.getenv("JOURNAL_SUMMARY_TIMEOUT_SECONDS", "60"))
 # Continuing a chat makes a summary with the model, which takes longer
 CONTINUE_TIMEOUT_SECONDS = 90
+# Study questions: up to five model calls at once, then a save
+STUDY_TIMEOUT_SECONDS = int(os.getenv("STUDY_REQUEST_TIMEOUT_SECONDS", "150"))
 
 
 class ChatServiceError(Exception):
@@ -660,6 +662,18 @@ async def erase_document(user_id: str, document_id: str) -> int:
         chat_pb2.EraseDocumentRequest(user_id=user_id, document_id=document_id),
     )
     return response.messages
+
+
+async def generate_study_cards(user_id: str, document_id: str, count: int, today: str) -> dict:
+    """Make study questions from one of the user's documents (the retriever asks the model and saves them)."""
+
+    response = await _history_call(
+        "GenerateStudyCards",
+        chat_pb2.GenerateStudyCardsRequest(user_id=user_id, document_id=document_id, count=count, today=today),
+        timeout=STUDY_TIMEOUT_SECONDS,
+    )
+
+    return {"saved": response.saved, "skipped": response.skipped, "document_name": response.document_name}
 
 
 async def close() -> None:

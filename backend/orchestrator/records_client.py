@@ -34,6 +34,21 @@ TIMEOUT_SECONDS = float(os.getenv("RECORDS_TIMEOUT_SECONDS", "10"))
 _SERVICE = records_pb2.DESCRIPTOR.services_by_name["RecordsService"]
 _PATH = "/" + _SERVICE.full_name + "/"
 _METHODS = {method.name: method.input_type._concrete_class for method in _SERVICE.methods}
+_REPLIES = {method.name: method.output_type._concrete_class for method in _SERVICE.methods}
+
+
+class RecordsRefused(Exception):
+    """The records service was reached and said no (not found, invalid, over a limit...). `code` is a
+    grpc.StatusCode; `details` is the service's own short, fixed text."""
+
+    def __init__(self, code, details=""):
+        super().__init__(details)
+        self.code = code
+        self.details = details
+
+
+class RecordsDown(Exception):
+    """The records service could not be used just now (unreachable, too slow, refused by the breaker)."""
 
 _channel: grpc.aio.Channel | None = None
 _calls: dict = {}
@@ -173,3 +188,22 @@ async def call(method: str, request_bytes: bytes, user_id: str) -> tuple[int, by
         return code.value[0], b"", details
 
     return 0, reply, ""
+
+
+async def ask(method: str, message, user_id: str):
+    """Call the records service for the orchestrator's own routes (the study page): `message` is a records
+    request, the user is set on it here, and the reply message comes back. Raises RecordsRefused when the
+    service says no and RecordsDown when it cannot be used."""
+
+    code, reply, details = await call(method, message.SerializeToString(), user_id)
+
+    if code == 0:
+        found = _REPLIES[method]()
+        found.ParseFromString(reply)
+
+        return found
+
+    if code in (grpc.StatusCode.UNAVAILABLE.value[0], grpc.StatusCode.DEADLINE_EXCEEDED.value[0]):
+        raise RecordsDown(details or "unavailable")
+
+    raise RecordsRefused(next(status for status in grpc.StatusCode if status.value[0] == code), details)

@@ -16,6 +16,7 @@ import documents
 import ingest_client
 import journal
 import budgets
+import study
 import records
 import routes
 import security_headers
@@ -200,6 +201,9 @@ app.include_router(records.router, prefix="/api")
 
 # List budgets: /api/budgets ...
 app.include_router(budgets.router, prefix="/api")
+
+# Study cards: /api/study ...
+app.include_router(study.router, prefix="/api")
 
 # The administrator's routes: only the accounts named in ADMIN_EMAILS reach them
 app.include_router(admin.router, prefix="/api")
