@@ -36,6 +36,10 @@ services:
       - key: RECORDS_DATABASE_URL
         sync: false
 
+      # Optional: an invite code. Set it and nobody can sign up without it.
+      - key: SIGNUP_CODE
+        sync: false
+
       # Optional: the "forgot password" e-mail, through any SMTP server (Gmail
       # app password, Brevo, Mailgun ...). Without SMTP_HOST no mail is sent.
       # APP_URL is the website's address; the link in the mail starts with it.

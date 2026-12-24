@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import type { Identity } from "../types";
 import { setIdentity } from "../services/identity";
@@ -25,6 +25,25 @@ export function LoginPage({
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [inviteCode, setInviteCode] = useState("");
+  // Whether signup needs an invite code. "optional": the server could not be asked
+  const [invite, setInvite] = useState<"hidden" | "optional" | "required">("hidden");
+
+  useEffect(() => {
+    let left = false;
+
+    fetch(`${API_BASE_URL}/api/signup-options`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        return (await response.json()) as { invite_required?: boolean };
+      })
+      .then(
+        (options) => { if (!left) setInvite(options.invite_required === true ? "required" : "hidden"); },
+        () => { if (!left) setInvite("optional"); },
+      );
+
+    return () => { left = true; };
+  }, []);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -49,7 +68,12 @@ export function LoginPage({
           },
           body: JSON.stringify(
             isSignup
-              ? { username: name, email: enteredEmail, password }
+              ? {
+                  username: name,
+                  email: enteredEmail,
+                  password,
+                  ...(inviteCode.trim() ? { invite_code: inviteCode.trim() } : {}),
+                }
               : { email: enteredEmail, password },
           ),
         },
@@ -216,6 +240,23 @@ export function LoginPage({
               )}
             </div>
 
+            {isSignup && invite !== "hidden" && (
+              <div className="form-field">
+                <label htmlFor="invite-code">
+                  {invite === "required" ? "Invite code" : "Invite code (if you have one)"}
+                </label>
+                <input
+                  id="invite-code"
+                  type="text"
+                  autoComplete="off"
+                  maxLength={200}
+                  value={inviteCode}
+                  onChange={(event) => setInviteCode(event.target.value)}
+                  required={invite === "required"}
+                />
+              </div>
+            )}
+
             {isSignup && (
               <div className="signup-privacy">
                 <strong>Before you sign up</strong>
@@ -242,7 +283,8 @@ export function LoginPage({
                 loading ||
                 !email.trim() ||
                 !password ||
-                (isSignup && !displayName.trim())
+                (isSignup && !displayName.trim()) ||
+                (isSignup && invite === "required" && !inviteCode.trim())
               }
             >
               {loading

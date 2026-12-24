@@ -137,6 +137,49 @@ def test_an_ordinary_password_is_accepted(full_client):
     assert reply.status_code == 200
 
 
+CODE = "maple-lantern-42"
+NO_CODE = "An invite code is needed to sign up."
+
+
+def sign_up(client, email="carol@example.com", **more):
+    return client.post("/api/signup", headers={"origin": "http://localhost:5173"},
+                       json={"username": "carol", "email": email, "password": "violet-harbour-42", **more})
+
+
+@pytest.mark.parametrize("sent", [{}, {"invite_code": ""}, {"invite_code": "wrong"}, {"invite_code": "caf\u00e9"}])
+def test_signup_without_the_invite_code_is_refused(full_client, monkeypatch, sent):
+    monkeypatch.setenv("SIGNUP_CODE", CODE)
+
+    reply = sign_up(full_client, **sent)
+
+    assert reply.status_code == 403
+    assert reply.json()["detail"] == NO_CODE
+
+
+def test_the_right_invite_code_lets_you_in(full_client, monkeypatch):
+    monkeypatch.setenv("SIGNUP_CODE", CODE)
+
+    assert sign_up(full_client, invite_code=f" {CODE} ").status_code == 200
+
+
+def test_without_the_code_nobody_learns_who_has_an_account(full_client, monkeypatch):
+    assert sign_up(full_client).status_code == 200  # open while no code is set
+    monkeypatch.setenv("SIGNUP_CODE", CODE)
+
+    taken, free = sign_up(full_client), sign_up(full_client, "nobody@example.com")
+
+    assert (taken.status_code, taken.json()) == (free.status_code, free.json())
+
+
+@pytest.mark.parametrize("code, required", [("", False), ("  ", False), (CODE, True)])
+def test_the_form_can_ask_whether_a_code_is_needed(full_client, monkeypatch, code, required):
+    monkeypatch.setenv("SIGNUP_CODE", code)
+
+    reply = full_client.get("/api/signup-options")
+
+    assert reply.json() == {"invite_required": required}
+
+
 def test_a_login_for_an_unknown_email_still_checks_a_password(client, app, monkeypatch):
     app.include_router(routes.router, prefix="/api")
     checked = []

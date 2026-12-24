@@ -528,6 +528,7 @@ All limits are sliding windows kept in the orchestrator's memory. Over a limit t
 | Study page requests, per user | 120 per 60 s | `STUDY_RATE_LIMIT` |
 | Making study questions, per user | 10 per hour | `STUDY_GENERATE_RATE_LIMIT` |
 | Chat messages, per user per day | 300 per 24 h | `CHAT_DAILY_LIMIT` |
+| Chat messages, everyone together per day | 2,000 per 24 h | `GLOBAL_CHAT_DAILY_LIMIT` |
 | Password changes (wrong current password), per user | 5 per 15 min | `PASSWORD_CHANGE_LIMIT` |
 | "Forgot password" mails, per address | 3 per hour | `FORGOT_EMAIL_LIMIT`, `FORGOT_EMAIL_WINDOW_SECONDS` |
 | "Forgot password" requests, per IP | 5 per hour | `FORGOT_IP_LIMIT`, `FORGOT_IP_WINDOW_SECONDS` |
@@ -548,6 +549,7 @@ All limits are sliding windows kept in the orchestrator's memory. Over a limit t
 ### Accounts and administrators
 
 - **Change your password** (`/account`, `POST /api/change-password`): asks for the current password, refuses a common, short or unchanged one, signs out every other device, and keeps this browser signed in.
+- **Invite code**: with `SIGNUP_CODE` set, nobody can sign up without that code, and a visitor without it cannot find out which addresses have accounts. `GET /api/signup-options` tells the form whether to ask for one. Empty (the default) means anyone can sign up.
 - **Administrators** are named on the server, never by an e-mail address in a setting: sign up, check the account is yours, then run `python make_admin.py you@example.com` in `backend/orchestrator` (`--remove` takes it back). For a hosted database, run it on your own machine with `DATABASE_URL` set to that database. `ADMIN_EMAILS` is no longer used. Administrators get a **Usage** page (`/usage`): each account's messages today against the limit, open sessions and status, with **Block / Unblock** and **Reset password**. Numbers only: no message, document or journal entry is ever shown, and the answer for anyone else is a 404.
 - **Blocking** is a table of its own (`blocked_users`): a blocked account has no session (the website, the chat connection and its heartbeats all refuse it) and cannot log in. You cannot block yourself or another administrator.
 - **Reset password** gives a temporary password, shown once in the reply and never logged. The account is signed out, and until its user has chosen a new password only `/api/me` and `/api/change-password` work (the website shows only the password page).

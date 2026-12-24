@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 import chat_client
 from chat_client import ChatServiceError
-from rate_limit import chat_daily_limiter, chat_limiter, ping_limiter, ws_frame_limiter
+from rate_limit import chat_daily_limiter, chat_limiter, global_chat_limiter, ping_limiter, ws_frame_limiter
 
 from database import SessionLocal
 from models import User
@@ -494,6 +494,19 @@ async def chat(websocket: WebSocket):
                     "error": "You have reached today's message limit. Please try again later.",
                     "conversation_id": conversation_id,
                     "retry_after": wait,
+                })
+                continue
+
+            # ...and one for everyone together, counted only for messages the user may still send
+            allowed, retry_after = global_chat_limiter.allow("all")
+
+            if not allowed:
+                logger.warning("Daily message limit of the whole app reached.")
+
+                await send({
+                    "error": "The app has reached today's message limit. Please try again tomorrow.",
+                    "conversation_id": conversation_id,
+                    "retry_after": max(1, math.ceil(retry_after)),
                 })
                 continue
 

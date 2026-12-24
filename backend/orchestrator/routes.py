@@ -1,3 +1,5 @@
+import hmac
+import os
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
@@ -50,6 +52,7 @@ class SignupRequest(BaseModel):
     username: str = Field(min_length=2, max_length=50)
     email: EmailStr
     password: str = Field(min_length=8, max_length=MAX_PASSWORD_CHARS)
+    invite_code: str = Field(default="", max_length=200)
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -180,6 +183,19 @@ def reset_password(
     return {"message": "Password changed. You can log in with it now."}
 
 
+def signup_code() -> str:
+    """The invite code (SIGNUP_CODE). Empty means anyone may sign up."""
+
+    return os.getenv("SIGNUP_CODE", "").strip()
+
+
+@router.get("/signup-options")
+def signup_options():
+    """Whether the signup form must ask for an invite code. Never the code itself."""
+
+    return {"invite_required": bool(signup_code())}
+
+
 @router.post("/signup")
 def signup(
     data: SignupRequest,
@@ -192,6 +208,12 @@ def signup(
 
     if not allowed:
         raise too_many(retry_after, "sign-ups from your network")
+
+    # Before anything about the address is looked up, so a visitor without the code learns nothing
+    code = signup_code()
+
+    if code and not hmac.compare_digest(data.invite_code.strip().encode(), code.encode()):
+        raise HTTPException(status_code=403, detail="An invite code is needed to sign up.")
 
     if is_common(data.password):
         raise HTTPException(

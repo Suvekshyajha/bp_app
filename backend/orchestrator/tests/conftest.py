@@ -22,6 +22,9 @@ from sqlalchemy.pool import NullPool
 # Never a real database, even when a .env file names one
 os.environ["DATABASE_URL"] = ""
 
+# Signup is open in tests, even when a .env file names an invite code
+os.environ["SIGNUP_CODE"] = ""
+
 # The records relay would try to reach a retriever that is not there
 os.environ["RECORDS_RELAY_ENABLED"] = "false"
 os.environ["METRICS_PORT"] = "0"  # no metrics page in tests, unless a test turns it on

@@ -311,6 +311,12 @@ chat_daily_limiter = SlidingWindowRateLimiter(
     max_events=int(os.getenv("CHAT_DAILY_LIMIT", "300")), window_seconds=86400
 )
 
+# Chat messages of everyone together per day (one key, "all"): many new accounts cannot use up the
+# AI quotas, whatever each of them is allowed
+global_chat_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("GLOBAL_CHAT_DAILY_LIMIT", "2000")), window_seconds=86400
+)
+
 
 # Every API request: per IP address. A wide limit that only stops floods;
 # the limits above are the tight ones for the sensitive routes.

@@ -6,7 +6,7 @@ from starlette.websockets import WebSocketDisconnect
 
 import auth
 import websocket
-from conftest import ChatServiceError, login
+from conftest import ChatServiceError, login, make_user
 from models import PasswordReset, UserSession
 from rate_limit import SlidingWindowRateLimiter
 
@@ -463,3 +463,39 @@ def test_invalid_messages_are_limited(logged_in, monkeypatch, send):
 
         send(ws)
         assert closed_code(ws) == websocket.WS_TOO_MANY
+
+
+# ---------- the daily limit of everyone together ----------
+
+def ask(ws):
+    ws.send_json({"query": "hello", "conversation_id": CHAT})
+    return receive_until_done(ws)[-1]
+
+
+def test_everyone_together_has_a_daily_limit(client, db, user, fake_service, monkeypatch):
+    monkeypatch.setattr(websocket, "global_chat_limiter", SlidingWindowRateLimiter(1, 86400))
+    other = make_user(db, "zoe")
+
+    login(client, db, user)
+    with client.websocket_connect("/ws/chat") as ws:
+        assert ask(ws)["type"] == "done"
+
+    login(client, db, other)
+    with client.websocket_connect("/ws/chat") as ws:
+        refused = ask(ws)
+
+    assert refused["error"] == "The app has reached today's message limit. Please try again tomorrow."
+    assert refused["conversation_id"] == CHAT and refused["retry_after"] > 0
+    assert len(fake_service.calls) == 1
+
+
+def test_a_message_over_your_own_limit_does_not_use_the_shared_one(logged_in, monkeypatch):
+    shared = SlidingWindowRateLimiter(10, 86400)
+    monkeypatch.setattr(websocket, "global_chat_limiter", shared)
+    monkeypatch.setattr(websocket, "chat_daily_limiter", SlidingWindowRateLimiter(1, 86400))
+
+    with logged_in.websocket_connect("/ws/chat") as ws:
+        assert ask(ws)["type"] == "done"
+        assert "error" in ask(ws)
+
+    assert shared.count("all") == 1
