@@ -52,6 +52,7 @@ def test_a_question_keeps_its_right_answer_whatever_the_order():
     {"wrong": ["In the chloroplasts.", "In the roots", "In the soil"]},   # the right answer again
     {"wrong": ["In the roots", "In the soil", "All of the above"]},
     {"wrong": ["In the roots", "In the soil", "Both A and B"]},
+    {"question": "What is on this line of page 3?"},
     {"question": "What mistake does the passage correct?"},               # the student does not see a passage
 ])
 def test_a_question_that_cannot_be_trusted_is_left_out(change):

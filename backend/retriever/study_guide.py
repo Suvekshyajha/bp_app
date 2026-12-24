@@ -26,6 +26,7 @@ PROMPT = (
     "subject: leave that out, even when it is true, and use no number that is not in the passages. Keep the "
     "passages' own terms. Write in the language of the passages. Leave out contents lists, headers and "
     "references.\n"
+    + study_gen.QUESTION_RULE +
     "Reply with JSON only, no other text: one object with these fields:\n"
     "- \"title\": what these passages are about, 2 to 8 words\n"
     "- \"summary\": the main idea in 1 or 2 sentences\n"
@@ -37,7 +38,7 @@ PROMPT = (
     "that states it\n"
     "- \"terms\": up to 4 objects {\"term\", \"meaning\", \"chunk\"}, the words a student must know, each meaning at "
     "most 20 words\n"
-    "- \"questions\": 2 exam-style questions that these passages answer\n"
+    "- \"questions\": 2 exam-style questions on the subject that these passages answer\n"
     "Write plain text in every field, without Markdown."
 )
 
@@ -118,7 +119,7 @@ def parse_part(raw: str, group: list[dict]) -> dict | None:
     return {
         "title": _line(found.get("title"), everything, MAX_TITLE_CHARS), "summary": _line(found.get("summary"), everything),
         "points": points[:MAX_POINTS], "terms": terms[:MAX_TERMS],
-        "questions": [one for one in questions if one][:MAX_QUESTIONS],
+        "questions": [one for one in questions if one and not study_gen.about_document(one)][:MAX_QUESTIONS],
         "thin": 2 * len(points) < len(offered) or 2 * len({one["id"] for _text, items in points for one in items}) < len(group),
     }
 

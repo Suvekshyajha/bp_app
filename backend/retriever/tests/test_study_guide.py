@@ -107,6 +107,12 @@ def test_a_guide_that_cites_few_of_its_passages_is_thin():
     assert study_guide.parse_part(reply(), GROUP)["thin"] is False
 
 
+def test_a_question_about_the_document_is_left_out():
+    part = study_guide.parse_part(reply(questions=["What does page 2 say about sugar?", "Why does respiration need oxygen?"]), GROUP)
+
+    assert part["questions"] == ["Why does respiration need oxygen?"]
+
+
 def test_a_reply_without_a_usable_point_gives_no_part():
     for raw in ("", "Sorry!", "[]", "{}", reply(points=[]), reply(points="none")):
         assert study_guide.parse_part(raw, GROUP) is None, raw

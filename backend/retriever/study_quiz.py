@@ -31,7 +31,7 @@ PROMPT = (
     "Skip passages that hold nothing worth learning, such as contents lists, headers and references.\n"
     "Each question is about ONE idea from ONE passage and has exactly one right answer. Prefer questions about "
     "why, how and what differs over questions about a single word. A question must make sense on its own, so "
-    "never write \"the passage\" or \"the notes\", in the reason neither.\n"
+    "never write \"the passage\" or \"the notes\", in the reason neither.\n" + study_gen.QUESTION_RULE +
     "The three wrong options must be clearly wrong according to the passage, but tempting: typical mistakes, or "
     "other terms of the same subject that a student could really mix up. Make all four options about the same length and style. Never use \"all of "
     "the above\", \"none of the above\" or an option that names other options.\n"
@@ -54,9 +54,6 @@ _ABOUT_OPTIONS = re.compile(
     r"\b(?:all|none|both|any|neither) of (?:the )?(?:above|these|them|options)\b|\b(?:both|neither) [A-D] (?:and|n?or) [A-D]\b",
     re.IGNORECASE,
 )
-
-# The student does not see the passages while answering
-_ABOUT_PASSAGE = re.compile(r"\bthe passages?\b", re.IGNORECASE)
 
 
 def _option(value) -> str:
@@ -95,7 +92,7 @@ def parse_questions(raw: str, group: list[dict]) -> list[dict]:
         passage = source_text(quote, text) if isinstance(quote, str) else None
 
         if (
-            not 1 <= len(question) <= study_gen.MAX_QUESTION_CHARS or _ABOUT_PASSAGE.search(question) or not correct or len(different) < WRONG
+            not 1 <= len(question) <= study_gen.MAX_QUESTION_CHARS or study_gen.about_document(question) or not correct or len(different) < WRONG
             or not passage or not _numbers(correct) <= _numbers(text) or not _supported(correct, text)
         ):
             continue

@@ -192,6 +192,26 @@ def test_bad_lengths_and_duplicates_are_dropped_and_the_good_card_stays():
     assert [c["question"] for c in parse(cards)] == ["What do plants make?", "Where?", "Odd points?"]
 
 
+@pytest.mark.parametrize("question", [
+    "What is written on line 3 of page 2?", "What is on this line?", "What does this page explain?", "What is the first line on the page?",
+    "Which page describes leaves?", "What is stated in the second paragraph?", "What does Figure 4 show?", "What is shown in Table 2.1?",
+    "According to the text, what do plants make?", "What is mentioned in the notes about plants?", "What does the passage say?",
+    "What is the title of this document?", "What comes last in the document?",
+])
+def test_a_question_about_the_document_and_not_the_subject_is_dropped(question):
+    assert study_gen.about_document(question)
+    assert parse([reply(question=question), reply()]) == parse([reply()])
+
+
+@pytest.mark.parametrize("question", [
+    "What do plants make?", "What does the slope of a line show?", "How does a page table map memory?", "What does Section 80C allow?",
+    "Which line is perpendicular to the base?", "Why is a hash table fast?", "What sentence did the court give?", "How long is a line of latitude?",
+    "What is a document database?", "Which figure of speech compares two things?", "Where does a script tag go on the page?",
+])
+def test_a_question_about_the_subject_stays(question):
+    assert not study_gen.about_document(question)
+
+
 def test_an_answer_never_passes_the_limit():
     card = reply(summary="s" * 390, points=["p" * 290] * 4, example="e" * 390)
 
