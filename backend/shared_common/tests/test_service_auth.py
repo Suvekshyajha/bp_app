@@ -70,3 +70,40 @@ def test_a_custom_name_appears_in_every_error_text():
 def test_the_default_name_is_unchanged_for_the_chat_service():
     with pytest.raises(RuntimeError, match="CHAT_SERVICE_TOKEN is not set"):
         require_service_token(None, False, "127.0.0.1")
+
+
+# ---- the message names the service that sends the token ----
+
+def test_the_llm_message_says_the_retriever_not_the_orchestrator_sends_the_token():
+    import pytest
+
+    from common.service_auth import require_service_token
+
+    with pytest.raises(RuntimeError) as error:
+        require_service_token(None, False, "127.0.0.1", name="LLM_SERVICE_TOKEN")
+
+    assert "retriever's .env" in str(error.value) and "orchestrator" not in str(error.value)
+    assert "LLM_ALLOW_NO_AUTH=true" in str(error.value)
+
+
+def test_the_other_services_still_say_the_orchestrator():
+    import pytest
+
+    from common.service_auth import require_service_token
+
+    for name in ("RECORDS_SERVICE_TOKEN", "CHAT_SERVICE_TOKEN", "INGEST_SERVICE_TOKEN"):
+        with pytest.raises(RuntimeError) as error:
+            require_service_token(None, False, "127.0.0.1", name=name)
+
+        assert "orchestrator's .env" in str(error.value), name
+
+
+def test_the_example_value_message_also_names_the_right_caller():
+    import pytest
+
+    from common.service_auth import require_service_token
+
+    with pytest.raises(RuntimeError) as error:
+        require_service_token("change_me", False, "127.0.0.1", name="LLM_SERVICE_TOKEN")
+
+    assert "retriever's .env" in str(error.value)

@@ -7,14 +7,21 @@ it only through llm.proto, with the service token on every call.
 import asyncio
 import logging
 import os
+from pathlib import Path
 
 import grpc
+from dotenv import load_dotenv
 
-import llm_pb2_grpc
-from common import grpc_server, metrics
-from common.log import setup_logging
-from common.service_auth import require_service_token
-from servicer import LlmServicer
+# The settings (and the Groq keys that clients.py reads when it is imported) come from the .env file next to
+# this one, whatever folder the service is started from. A variable already set in the real environment wins.
+# This must run before the project modules below are imported.
+load_dotenv(Path(__file__).resolve().with_name(".env"))
+
+import llm_pb2_grpc  # noqa: E402
+from common import grpc_server, metrics  # noqa: E402
+from common.log import setup_logging  # noqa: E402
+from common.service_auth import require_service_token  # noqa: E402
+from servicer import LlmServicer  # noqa: E402
 
 logger = logging.getLogger(__name__)
 

@@ -19,10 +19,18 @@ PLACEHOLDERS = {"change_me", "changeme", "your_token_here", "your_service_token_
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 
-HOW_TO_MAKE_ONE = (
-    'Make one with: python -c "import secrets; print(secrets.token_urlsafe(32))" '
-    "and put the same value in the orchestrator's .env."
-)
+# The service that sends each token, so the message says whose .env needs the same value.
+# Every service not listed here is called by the orchestrator.
+TOKEN_SENDERS = {"LLM": "retriever"}
+
+
+def how_to_make_one(prefix: str) -> str:
+    sender = TOKEN_SENDERS.get(prefix, "orchestrator")
+
+    return (
+        'Make one with: python -c "import secrets; print(secrets.token_urlsafe(32))" '
+        f"and put the same value in the {sender}'s .env."
+    )
 
 
 def require_service_token(
@@ -44,7 +52,7 @@ def require_service_token(
     if token:
         if token.lower() in PLACEHOLDERS:
             raise RuntimeError(
-                f"{name} is still the example value. " + HOW_TO_MAKE_ONE
+                f"{name} is still the example value. " + how_to_make_one(prefix)
             )
 
         if len(token) < MIN_TOKEN_LENGTH:
@@ -61,7 +69,7 @@ def require_service_token(
         raise RuntimeError(
             f"{name} is not set, so the service will not start: "
             "without it any caller that can reach the port could read or "
-            "delete any user's data. " + HOW_TO_MAKE_ONE + " "
+            "delete any user's data. " + how_to_make_one(prefix) + " "
             f"(For local development only: {prefix}_ALLOW_NO_AUTH=true.)"
         )
 
