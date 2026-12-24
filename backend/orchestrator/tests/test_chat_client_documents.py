@@ -140,3 +140,30 @@ async def test_a_web_source_keeps_its_address_and_the_query(stub):
     assert stub.requests[0].web_mode == "auto"
     payload = events[0][1][0]["payload"]
     assert (payload["url"], payload["filename"], payload["web_query"]) == ("https://a.com/1", "a.com", "peru")
+
+
+@pytest.mark.asyncio
+async def test_a_quiz_and_a_guide_come_back_in_the_pages_shape(monkeypatch):
+    asked = []
+
+    async def history_call(method, request, timeout):
+        asked.append((method, request))
+
+        if method == "StudyQuiz":
+            return chat_pb2.StudyQuizResponse(questions=[chat_pb2.QuizQuestion(
+                question="Q?", options=["a", "b", "c", "d"], correct=0, document_name="report.pdf",
+            )])
+
+        return chat_pb2.StudyGuideResponse(guide="A [C1].", sources=[excerpt()], document_names=["report.pdf"], partial=True)
+
+    monkeypatch.setattr(real, "_history_call", history_call)
+
+    quiz, guide = await real.study_quiz("u1", [DOC], 3), await real.study_guide("u1", [DOC])
+
+    assert quiz == {"questions": [{
+        "topic": "", "question": "Q?", "options": ["a", "b", "c", "d"], "correct": 0, "reason": "", "passage": "",
+        "document_name": "report.pdf", "page": None,
+    }]}
+    assert guide["sources"][0]["payload"]["filename"] == "report.pdf"
+    assert (guide["guide"], guide["document_names"], guide["partial"]) == ("A [C1].", ["report.pdf"], True)
+    assert [(m, r.user_id, list(r.document_ids)) for m, r in asked] == [("StudyQuiz", "u1", [DOC]), ("StudyGuide", "u1", [DOC])]

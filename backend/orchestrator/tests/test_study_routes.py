@@ -84,6 +84,16 @@ def calls(app, monkeypatch):
 
         return {"saved": 2, "skipped": 1, "document_names": ["Notes.pdf"]}
 
+    async def quiz(user_id, document_ids, count):
+        await generate(user_id, document_ids, count, "quiz")
+        return {"questions": []}
+
+    async def guide(user_id, document_ids):
+        await generate(user_id, document_ids, None, "guide")
+        return {"guide": "### A", "sources": [], "document_names": ["Notes.pdf"], "partial": False}
+
+    monkeypatch.setattr(chat_client, "study_quiz", quiz, raising=False)
+    monkeypatch.setattr(chat_client, "study_guide", guide, raising=False)
     monkeypatch.setattr(chat_client, "study_ask", study_ask, raising=False)
     monkeypatch.setattr(records_client, "ask", ask, raising=False)
     monkeypatch.setattr(chat_client, "generate_study_cards", generate, raising=False)
@@ -101,6 +111,8 @@ def test_every_study_route_needs_a_login(client, calls):
     assert client.post("/api/study/ask", json=QUESTION).status_code == 401
     assert client.delete(f"/api/study/cards/{CARD_ID}").status_code == 401
     assert client.post("/api/study/generate", json=FIVE).status_code == 401
+    assert client.post("/api/study/quiz", json=FIVE).status_code == 401
+    assert client.post("/api/study/guide", json=FIVE).status_code == 401
     assert calls == []
 
 
@@ -211,6 +223,42 @@ def test_generating_too_often_is_a_429_with_retry_after(logged_in, calls, monkey
 
     assert again.status_code == 429 and "retry-after" in {k.lower() for k in again.headers}
     assert len([c for c in calls if c[0] == "generate"]) == 1
+
+
+# ---- quiz and study guide ----
+
+def test_a_quiz_and_a_guide_are_made_for_the_session_user(logged_in, calls, user):
+    asked = {"document_ids": [DOC_ID, DOC_ID], "user_id": "other"}
+
+    assert logged_in.post("/api/study/quiz", json={**asked, "count": 7}).json() == {"questions": []}
+    assert logged_in.post("/api/study/guide", json=asked).json()["guide"] == "### A"
+    assert calls == [("generate", user.id, [DOC_ID], 7, "quiz"), ("generate", user.id, [DOC_ID], None, "guide")]
+
+
+@pytest.mark.parametrize("path", ["quiz", "guide"])
+def test_quiz_and_guide_requests_are_checked_and_fail_in_plain_words(logged_in, calls, path):
+    for bad in ({"document_ids": []}, {"document_ids": ["x"]}, {"document_ids": [DOC_ID] * 6}):
+        assert logged_in.post(f"/api/study/{path}", json=bad).status_code == 422
+
+    assert calls == []
+
+    for code, expected in ((grpc.StatusCode.NOT_FOUND, 404), (grpc.StatusCode.FAILED_PRECONDITION, 422), (grpc.StatusCode.UNAVAILABLE, 503)):
+        calls.state["generate_error"] = ChatServiceError(code, "secret detail")
+        reply = logged_in.post(f"/api/study/{path}", json={"document_ids": [DOC_ID]})
+        assert reply.status_code == expected and "secret" not in reply.text
+
+
+def test_a_quiz_has_1_to_20_questions(logged_in, calls):
+    for count in (0, 21):
+        assert logged_in.post("/api/study/quiz", json={"document_ids": [DOC_ID], "count": count}).status_code == 422
+
+
+def test_cards_quizzes_and_guides_share_one_limit(logged_in, calls, monkeypatch):
+    monkeypatch.setattr(study, "study_generate_limiter", SlidingWindowRateLimiter(2, 3600))
+
+    codes = [logged_in.post(f"/api/study/{path}", json=FIVE).status_code for path in ("generate", "quiz", "guide")]
+
+    assert codes == [200, 200, 429]
 
 
 # ---- asking the notes ----

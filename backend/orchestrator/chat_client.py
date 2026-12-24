@@ -676,6 +676,37 @@ async def generate_study_cards(user_id: str, document_ids: list[str], count: int
     return {"saved": response.saved, "skipped": response.skipped, "document_names": list(response.document_names)}
 
 
+async def study_quiz(user_id: str, document_ids: list[str], count: int) -> dict:
+    """A multiple-choice quiz from the user's documents. Nothing is saved."""
+
+    response = await _history_call(
+        "StudyQuiz", chat_pb2.StudyQuizRequest(user_id=user_id, document_ids=document_ids, count=count),
+        timeout=STUDY_TIMEOUT_SECONDS,
+    )
+
+    return {"questions": [
+        {
+            "topic": item.topic, "question": item.question, "options": list(item.options), "correct": item.correct,
+            "reason": item.reason, "passage": item.passage, "document_name": item.document_name, "page": item.page or None,
+        }
+        for item in response.questions
+    ]}
+
+
+async def study_guide(user_id: str, document_ids: list[str]) -> dict:
+    """A study guide from the user's documents, with the passages its labels count. Nothing is saved."""
+
+    response = await _history_call(
+        "StudyGuide", chat_pb2.StudyGuideRequest(user_id=user_id, document_ids=document_ids),
+        timeout=STUDY_TIMEOUT_SECONDS,
+    )
+
+    return {
+        "guide": response.guide, "sources": [_result_for_frontend(item) for item in response.sources],
+        "document_names": list(response.document_names), "partial": response.partial,
+    }
+
+
 async def study_ask(
     user_id: str, question: str, document_ids: list[str], extra: str, only_extra: bool, earlier: list[tuple[str, str]],
 ) -> dict:

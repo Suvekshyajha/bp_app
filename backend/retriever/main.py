@@ -18,6 +18,8 @@ import relay_hub
 import relay_pb2_grpc
 import study_ask
 import study_gen
+import study_guide
+import study_quiz
 
 import facts
 import facts_repo
@@ -664,6 +666,41 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         return chat_pb2.GenerateStudyCardsResponse(
             saved=result["saved"], skipped=result["skipped"],
             document_name=result["document_names"][0], document_names=result["document_names"],
+        )
+
+    async def _study_run(self, request, context, work, what: str):
+        """Runs `work(document ids)` for StudyQuiz and StudyGuide, with their failures as plain gRPC errors."""
+
+        ids = list(dict.fromkeys(i for i in request.document_ids if i))
+
+        if not request.user_id or not 1 <= len(ids) <= MAX_DOCUMENT_IDS:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id and 1 to 5 documents are required")
+
+        try:
+            return await work(ids)
+        except study_gen.NoText:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "There is not enough text in these documents.")
+        except study_gen.NoCards:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, f"Could not make a {what} from these notes.")
+        except Exception as error:  # the model: a stopped or limited service must not look like a bug
+            logger.warning("A study %s could not be made (%s)", what, type(error).__name__)
+            await context.abort(grpc.StatusCode.UNAVAILABLE, f"The {what} could not be made just now.")
+
+    async def StudyQuiz(self, request, context):
+        questions = await self._study_run(
+            request, context, lambda ids: study_quiz.make(request.user_id, ids, request.count), "quiz",
+        )
+
+        return chat_pb2.StudyQuizResponse(
+            questions=[chat_pb2.QuizQuestion(**{**item, "page": item["page"] or 0}) for item in questions],
+        )
+
+    async def StudyGuide(self, request, context):
+        made = await self._study_run(request, context, lambda ids: study_guide.make(request.user_id, ids), "guide")
+
+        return chat_pb2.StudyGuideResponse(
+            guide=made["guide"], sources=[to_retrieved_message(item) for item in made["sources"]],
+            document_names=made["document_names"], partial=made["partial"],
         )
 
     async def StudyAsk(self, request, context):

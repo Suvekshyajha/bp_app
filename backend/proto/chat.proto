@@ -31,6 +31,10 @@ service HistoryService {
     // (see study_ask.py). Saves nothing. NOT_FOUND: a document is not the user's. FAILED_PRECONDITION: one is
     // still being prepared. UNAVAILABLE: the search or the model could not be used.
     rpc StudyAsk (StudyAskRequest) returns (StudyAskResponse);
+    // A multiple-choice quiz (study_quiz.py) and a study guide (study_guide.py) from up to 5 of the user's ready
+    // documents. Both save nothing and fail like GenerateStudyCards.
+    rpc StudyQuiz (StudyQuizRequest) returns (StudyQuizResponse);
+    rpc StudyGuide (StudyGuideRequest) returns (StudyGuideResponse);
     // Long-term facts about the user: list, add, edit, delete
     rpc ListFacts (ListFactsRequest) returns (ListFactsResponse);
     rpc CreateFact (CreateFactRequest) returns (FactResponse);
@@ -623,6 +627,39 @@ message StudyAskResponse {
     string extra = 4;                   // Markdown, "" when there is none
     string extra_kind = 5;              // "web" | "ai"
     repeated RetrievedMessage extra_sources = 6;
+}
+
+message StudyQuizRequest {
+    string user_id = 1;
+    repeated string document_ids = 2;   // 1 to 5
+    int32 count = 3;                    // kept between 1 and 20
+}
+
+message QuizQuestion {
+    string topic = 1;
+    string question = 2;
+    repeated string options = 3;        // 4, in the order to show
+    int32 correct = 4;                  // the place of the right one, from 0
+    string reason = 5;                  // "" when the model gave none that the notes support
+    string passage = 6;
+    string document_name = 7;
+    int32 page = 8;                     // 0 = not known
+}
+
+message StudyQuizResponse {
+    repeated QuizQuestion questions = 1;
+}
+
+message StudyGuideRequest {
+    string user_id = 1;
+    repeated string document_ids = 2;   // 1 to 5
+}
+
+message StudyGuideResponse {
+    string guide = 1;                       // Markdown with [C1] labels that count `sources`
+    repeated RetrievedMessage sources = 2;
+    repeated string document_names = 3;     // the documents it was made from
+    bool partial = 4;                       // some of the notes were not read
 }
 
 message GenerateStudyCardsResponse {

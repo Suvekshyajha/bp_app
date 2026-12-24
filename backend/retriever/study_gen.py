@@ -241,6 +241,18 @@ def _whole_objects(text: str) -> list:
     return found
 
 
+def labelled(given, group: list[dict]) -> dict | None:
+    """The passage that an object of the model's reply points at with "chunk" (counted from 1), or None."""
+
+    label = given.get("chunk") if isinstance(given, dict) else None
+    label = int(label) if isinstance(label, str) and label.strip().isdecimal() else label
+
+    if not isinstance(label, int) or isinstance(label, bool) or not 1 <= label <= len(group):
+        return None
+
+    return group[label - 1]
+
+
 def parse_cards(raw: str, group: list[dict]) -> list[dict]:
     """The valid cards in the model's reply: each points at a chunk of `group` (labelled from 1), has a
     question and a summary within the limits, is not a repeat, quotes that chunk, and has no number that
@@ -257,16 +269,11 @@ def parse_cards(raw: str, group: list[dict]) -> list[dict]:
     cards, seen = [], set()
 
     for given in found:
-        if not isinstance(given, dict):
+        item = labelled(given, group)
+
+        if item is None:
             continue
 
-        label = given.get("chunk")
-        label = int(label) if isinstance(label, str) and label.strip().isdecimal() else label
-
-        if not isinstance(label, int) or isinstance(label, bool) or not 1 <= label <= len(group):
-            continue
-
-        item = group[label - 1]
         text = item["payload"]["content"]
         question, answer = _plain(given.get("question")), _answer_of(given, text)
         topic, quote = _plain(given.get("topic")), given.get("quote")
@@ -363,33 +370,28 @@ def _in_turns(lists: list[list]) -> list:
 
 # ---------- the run ----------
 
-async def _ask(group: list[dict], wanted: int) -> str:
+async def _ask(group: list[dict], order: str, system: str, step: str) -> str:
     model = STUDY_MODEL or llm.GROQ_MODEL
     extra = {"reasoning_effort": "low"} if "gpt-oss" in model else {}
     body = "\n".join(
         f'<passage n="{number}">\n{_clean(item["payload"]["content"][:GROUP_CHARS])}\n</passage>'
         for number, item in enumerate(group, start=1)
     )
-    ask = f"Write {wanted} card{'s' if wanted != 1 else ''}.\n{body}"
-
     response = await asyncio.wait_for(
         llm.async_client.chat.completions.create(
-            model=model, messages=[{"role": "system", "content": PROMPT}, {"role": "user", "content": ask}],
+            model=model, messages=[{"role": "system", "content": system}, {"role": "user", "content": f"{order}\n{body}"}],
             temperature=0.3, **extra,
         ),
         STUDY_TIMEOUT_SECONDS,
     )
-    usage.record("study", getattr(response, "model", None) or model, getattr(response, "usage", None))
+    usage.record(step, getattr(response, "model", None) or model, getattr(response, "usage", None))
 
     return response.choices[0].message.content or ""
 
 
-async def generate(user_id: str, document_ids: list[str], count: int, today: str) -> dict:
-    """Make and save cards from up to 5 documents, shared evenly. {"saved", "skipped", "document_names"}: the
-    documents that gave cards. Raises NoText, NoCards, or whatever the model or records raise
-    (records_client.RecordsUnavailable / RecordsError)."""
+async def read_documents(user_id: str, document_ids: list[str]) -> list[dict]:
+    """The user's ready documents with enough text to study. Raises NoText when there is none."""
 
-    count = min(max(int(count), 1), MAX_COUNT)
     documents = [
         document for document in await asyncio.to_thread(
             doc_retrieval.read_document_chunks, user_id, list(document_ids), MAX_DOCUMENT_CHARS,
@@ -400,39 +402,75 @@ async def generate(user_id: str, document_ids: list[str], count: int, today: str
     if not documents:
         raise NoText()
 
-    shared = _share_groups(documents)
-    share = math.ceil(count / len(documents))
-    asked = [(place, group, math.ceil(share / len(groups))) for place, groups in enumerate(shared) for group in groups]
-    results = await asyncio.gather(*(_ask(group, wanted) for _place, group, wanted in asked), return_exceptions=True)
+    return documents
 
-    found: list[list[list[dict]]] = [[] for _ in documents]  # document -> group -> cards
-    failed = []
 
-    for (place, group, _wanted), result in zip(asked, results):
-        if isinstance(result, Exception):
-            logger.warning("A study card call failed (%s)", type(result).__name__)
-            failed.append(result)
-        else:
-            found[place].append(parse_cards(result, group))
+async def ask_all(asked: list[tuple[list[dict], str]], system: str, step: str) -> list[str | None]:
+    """The model's reply for each (group of passages, order), None for a call that failed. Raises the first
+    error when every call failed."""
 
-    if failed and len(failed) == len(asked):
+    results = await asyncio.gather(
+        *(_ask(group, order, system, step) for group, order in asked), return_exceptions=True,
+    )
+    failed = [result for result in results if isinstance(result, Exception)]
+
+    for error in failed:
+        logger.warning("A %s call failed (%s)", step, type(error).__name__)
+
+    if failed and len(failed) == len(results):
         raise failed[0]
+
+    return [None if isinstance(result, Exception) else result for result in results]
+
+
+async def collect(documents: list[dict], count: int, system: str, noun: str, step: str, parse) -> list[tuple[int, dict]]:
+    """Up to `count` checked items as (place of its document, item), shared evenly over the documents, no
+    question twice in one document. `parse(reply, group)` keeps the valid ones. Raises NoCards for none."""
+
+    share = math.ceil(count / len(documents))
+    asked = [
+        (place, group, math.ceil(share / len(groups)))
+        for place, groups in enumerate(_share_groups(documents)) for group in groups
+    ]
+    replies = await ask_all(
+        [(group, f"Write {wanted} {noun}{'s' if wanted != 1 else ''}.") for _place, group, wanted in asked], system, step,
+    )
+    found: list[list[list[dict]]] = [[] for _ in documents]  # document -> group -> items
+
+    for (place, group, _wanted), reply in zip(asked, replies):
+        if reply is not None:
+            found[place].append(parse(reply, group))
 
     unique: list[list[tuple[int, dict]]] = []
 
     for place, groups in enumerate(found):
         by_question: dict[str, dict] = {}
 
-        for card in _in_turns(groups):
-            by_question.setdefault(card["question"].casefold(), card)
+        for item in _in_turns(groups):
+            by_question.setdefault(item["question"].casefold(), item)
 
-        unique.append([(place, card) for card in by_question.values()])
+        unique.append([(place, item) for item in by_question.values()])
 
     chosen = _in_turns(unique)[:count]
 
     if not chosen:
         raise NoCards()
 
+    return chosen
+
+
+def name_of(document: dict) -> str:
+    return document["items"][0]["payload"].get("filename") or "document"
+
+
+async def generate(user_id: str, document_ids: list[str], count: int, today: str) -> dict:
+    """Make and save cards from up to 5 documents, shared evenly. {"saved", "skipped", "document_names"}: the
+    documents that gave cards. Raises NoText, NoCards, or whatever the model or records raise
+    (records_client.RecordsUnavailable / RecordsError)."""
+
+    count = min(max(int(count), 1), MAX_COUNT)
+    documents = await read_documents(user_id, document_ids)
+    chosen = await collect(documents, count, PROMPT, "card", "study", parse_cards)
     saved, names = 0, []
 
     for place, document in enumerate(documents):
@@ -441,7 +479,7 @@ async def generate(user_id: str, document_ids: list[str], count: int, today: str
         if not cards:
             continue
 
-        name = document["items"][0]["payload"].get("filename") or "document"
+        name = name_of(document)
         request = records_pb2.SaveStudyCardsRequest(
             user_id=user_id, document_id=document["document_id"], source_name=name, today=today,
             cards=[

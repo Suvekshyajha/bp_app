@@ -76,6 +76,14 @@ class GenerateBody(BaseModel):
     today: date
 
 
+class GuideBody(BaseModel):
+    document_ids: Documents
+
+
+class QuizBody(GuideBody):
+    count: int = Field(10, ge=1, le=20)
+
+
 def study_user(user: User = Depends(get_current_user)) -> User:
     allowed, retry_after = study_limiter.allow(user.id)
 
@@ -253,25 +261,48 @@ async def ask(body: AskBody, user: User = Depends(study_user)):
         raise HTTPException(status_code=503, detail="Your question could not be answered just now. Please try again.") from None
 
 
-@router.post("/generate")
-async def generate(body: GenerateBody, user: User = Depends(study_user)):
-    """Make flashcards from documents. Asks the model several times, so it has a tighter limit."""
+async def _made(user: User, work, what: str, down: str):
+    """Runs one of the calls that ask the model several times (cards, quiz, guide). They share one tight limit."""
 
     allowed, retry_after = study_generate_limiter.allow(user.id)
 
     if not allowed:
-        raise too_many(retry_after, "card sets")
+        raise too_many(retry_after, "sets of flashcards, quizzes and guides")
 
     use_shared_ai()
 
     try:
-        return await chat_client.generate_study_cards(user.id, _ids(body.document_ids), body.count, body.today.isoformat())
+        return await work()
     except ChatServiceError as error:
         if error.code == grpc.StatusCode.NOT_FOUND:
             raise HTTPException(status_code=404, detail="Those documents were not found, or have too little text.") from None
         if error.code == grpc.StatusCode.FAILED_PRECONDITION:
-            raise HTTPException(status_code=422, detail="Could not make flashcards from these notes. Try other documents.") from None
+            raise HTTPException(status_code=422, detail=f"Could not make {what} from these notes. Try other documents.") from None
         if error.code == grpc.StatusCode.INVALID_ARGUMENT:
             raise HTTPException(status_code=400, detail="That request is not valid.") from None
 
-        raise HTTPException(status_code=503, detail="Flashcards could not be made just now. Please try again.") from None
+        raise HTTPException(status_code=503, detail=f"{down} could not be made just now. Please try again.") from None
+
+
+@router.post("/generate")
+async def generate(body: GenerateBody, user: User = Depends(study_user)):
+    """Make flashcards from documents and save them."""
+
+    return await _made(
+        user, lambda: chat_client.generate_study_cards(user.id, _ids(body.document_ids), body.count, body.today.isoformat()),
+        "flashcards", "Flashcards",
+    )
+
+
+@router.post("/quiz")
+async def quiz(body: QuizBody, user: User = Depends(study_user)):
+    """A multiple-choice quiz from documents. Nothing is saved."""
+
+    return await _made(user, lambda: chat_client.study_quiz(user.id, _ids(body.document_ids), body.count), "a quiz", "The quiz")
+
+
+@router.post("/guide")
+async def guide(body: GuideBody, user: User = Depends(study_user)):
+    """A study guide from documents. Nothing is saved."""
+
+    return await _made(user, lambda: chat_client.study_guide(user.id, _ids(body.document_ids)), "a study guide", "The study guide")
