@@ -3,6 +3,7 @@ import { AskPanel } from "../components/study/AskPanel";
 import { CardList } from "../components/study/CardList";
 import { CreatePanel } from "../components/study/CreatePanel";
 import { FlashCard } from "../components/study/FlashCard";
+import { SignedOutContext } from "../components/study/signedOut";
 import { SourcesPanel } from "../components/study/SourcesPanel";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { useStudyAsk } from "../hooks/useStudyAsk";
@@ -18,8 +19,9 @@ type Tab = "ask" | "review" | "cards";
 export function StudyPage({ displayName, onLogout }: { displayName: string; onLogout: () => void }) {
   const sources = useStudySources(onLogout);
   const talk = useStudyAsk(onLogout);
-  const session = useStudySession();
+  const session = useStudySession(onLogout);
   const [tab, setTab] = useState<Tab>("ask");
+  const [listed, setListed] = useState(false); // the card list is read when its tab is first opened
   const [version, setVersion] = useState(0); // goes up when cards were made, so the list is read again
   const { current, revealed, reveal, grade, reload } = session;
   const cardsMade = () => {
@@ -76,66 +78,78 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
             <p>Choose your notes, ask questions about them, and remember them with flashcards.</p>
           </header>
 
-          <div className="study-grid">
-            <SourcesPanel sources={sources} />
+          <SignedOutContext value={onLogout}>
+            <div className="study-grid">
+              <SourcesPanel sources={sources} />
 
-            <section className="study-main" aria-label="Study">
-              <div className="study-tabs" role="tablist" aria-label="Ways to study">
-                {tabs.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    id={"study-tab-" + item.id}
-                    aria-selected={tab === item.id}
-                    aria-controls="study-tabpanel"
-                    onClick={() => setTab(item.id)}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
+              <section className="study-main" aria-label="Study">
+                <div className="study-tabs" role="tablist" aria-label="Ways to study">
+                  {tabs.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      id={"study-tab-" + item.id}
+                      aria-selected={tab === item.id}
+                      aria-controls="study-tabpanel"
+                      onClick={() => {
+                        setTab(item.id);
+                        if (item.id === "cards") setListed(true);
+                      }}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
 
-              <div id="study-tabpanel" role="tabpanel" aria-labelledby={"study-tab-" + tab}>
-                {tab === "ask" && <AskPanel talk={talk} chosen={sources.chosen} onCardSaved={cardsMade} />}
+                <div id="study-tabpanel" role="tabpanel" aria-labelledby={"study-tab-" + tab}>
+                  {/* Ask and All cards stay in the page when another tab is open: a form may hold typed text */}
+                  <div hidden={tab !== "ask"}>
+                    <AskPanel talk={talk} chosen={sources.chosen} onCardSaved={cardsMade} />
+                  </div>
 
-                {tab === "review" && (
-                  <>
-                    {session.error && !session.loading && (
-                      <p className="study-error" role="alert">
-                        {session.error}
-                      </p>
-                    )}
-                    {session.loading ? (
-                      <p className="study-muted">Loading your cards…</p>
-                    ) : current ? (
-                      <FlashCard
-                        key={current.id}
-                        card={current}
-                        position={session.position}
-                        total={session.total}
-                        revealed={revealed}
-                        onReveal={reveal}
-                        onGrade={(value) => void grade(value)}
-                      />
-                    ) : (
-                      !session.error && (
-                        <p className="study-empty">
-                          {session.counts.total === 0
-                            ? "No flashcards yet. Tick your notes under Sources and press Make flashcards."
-                            : "Nothing to review right now. Each card comes back on the day you are likely to forget it."}
+                  {tab === "review" && (
+                    <>
+                      {session.error && !session.loading && (
+                        <p className="study-error" role="alert">
+                          {session.error}
                         </p>
-                      )
-                    )}
-                  </>
-                )}
+                      )}
+                      {session.loading ? (
+                        <p className="study-muted">Loading your cards…</p>
+                      ) : current ? (
+                        <FlashCard
+                          key={current.id}
+                          card={current}
+                          position={session.position}
+                          total={session.total}
+                          revealed={revealed}
+                          onReveal={reveal}
+                          onGrade={(value) => void grade(value)}
+                        />
+                      ) : (
+                        !session.error && (
+                          <p className="study-empty">
+                            {session.counts.total === 0
+                              ? "No flashcards yet. Tick your notes under Sources and press Make flashcards."
+                              : "Nothing to review right now. Each card comes back on the day you are likely to forget it."}
+                          </p>
+                        )
+                      )}
+                    </>
+                  )}
 
-                {tab === "cards" && <CardList chosen={sources.chosen} version={version} onChanged={() => void reload()} />}
-              </div>
-            </section>
+                  {listed && (
+                    <div hidden={tab !== "cards"}>
+                      <CardList chosen={sources.chosen} version={version} onChanged={() => void reload()} />
+                    </div>
+                  )}
+                </div>
+              </section>
 
-            <CreatePanel chosen={sources.chosen} counts={session.counts} onMade={cardsMade} onReview={() => setTab("review")} />
-          </div>
+              <CreatePanel chosen={sources.chosen} counts={session.counts} onMade={cardsMade} onReview={() => setTab("review")} />
+            </div>
+          </SignedOutContext>
         </div>
       </main>
     </WorkspaceShell>

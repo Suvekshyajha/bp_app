@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { isBusy } from "../components/documentStatus";
 import { MAX_SELECTED_DOCUMENTS } from "../services/documentLimits";
@@ -51,6 +51,15 @@ export function useStudySources(onLogout?: () => void) {
     latest.current = { chosen, waiting, write };
   });
 
+  // Changing the address after the user went to another page would bring them back here
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
   const full = chosen.length >= MAX_SELECTED_DOCUMENTS;
 
   const toggle = useCallback(
@@ -64,6 +73,7 @@ export function useStudySources(onLogout?: () => void) {
   const upload = useCallback(
     async (file: File) => {
       const id = await send(file);
+      if (!here.current) return;
       const now = latest.current;
       const taken = [...now.chosen, ...now.waiting];
 

@@ -8,6 +8,7 @@ import { SafeMarkdown } from "../SafeMarkdown";
 import { WebSources } from "../WebSourceList";
 import { webSources } from "../webSources";
 import { CardForm } from "./CardForm";
+import { ALREADY_SAVED } from "./signedOut";
 
 const MAX_QUESTION = 1000;
 
@@ -19,7 +20,7 @@ const MODES: { value: StudyExtra; label: string; hint: string }[] = [
 
 const OUTSIDE: Record<OutsideKind, { title: string; empty: string; ask: string; running: string }> = {
   web: {
-    title: "From the web, not from your notes", empty: "Nothing useful was found on the web.",
+    title: "From the web, not from your notes", empty: "Nothing was found on the web, or web search is not available right now.",
     ask: "Search the web", running: "Searching the web…",
   },
   ai: {
@@ -36,7 +37,7 @@ function KeepAsCard({ question, text, origin, onSaved }: {
   origin: "own" | OutsideKind;
   onSaved: () => void;
 }) {
-  const [state, setState] = useState<"idle" | "open" | "saved" | "known">("idle");
+  const [state, setState] = useState<"idle" | "open" | "saved">("idle");
 
   if (state === "open") {
     return (
@@ -45,18 +46,18 @@ function KeepAsCard({ question, text, origin, onSaved }: {
         initial={{ question, answer: withoutCitations(text).trim(), topic: "" }}
         onCancel={() => setState("idle")}
         onSave={async (card) => {
-          const isNew = await createCard({ ...card, origin }, localToday());
-          setState(isNew ? "saved" : "known");
-          if (isNew) onSaved();
+          if (!(await createCard({ ...card, origin }, localToday()))) throw new Error(ALREADY_SAVED);
+          setState("saved");
+          onSaved();
         }}
       />
     );
   }
 
-  if (state !== "idle") {
+  if (state === "saved") {
     return (
       <p className="study-done" role="status">
-        {state === "saved" ? "Saved as a flashcard." : "You already have this flashcard."}
+        Saved as a flashcard.
       </p>
     );
   }

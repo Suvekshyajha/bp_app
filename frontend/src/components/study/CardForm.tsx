@@ -1,5 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from "react";
+import { UnauthorizedError } from "../../api";
 import type { StudyCardText } from "../../types";
+import { useSignedOut } from "./signedOut";
 
 const MAX_QUESTION = 300;
 const MAX_ANSWER = 1500;
@@ -31,6 +33,7 @@ export function CardForm({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const sending = useRef(false);
+  const signedOut = useSignedOut();
   const id = useId();
 
   const submit = async (event: FormEvent) => {
@@ -48,6 +51,7 @@ export function CardForm({
     try {
       await onSave(card);
     } catch (e) {
+      if (e instanceof UnauthorizedError) signedOut();
       setError(e instanceof Error && e.message ? e.message : "The card could not be saved. Please try again.");
     } finally {
       sending.current = false;

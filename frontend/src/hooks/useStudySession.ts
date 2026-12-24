@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getDueCards, reviewCard } from "../api";
+import { NotFoundError, UnauthorizedError, getDueCards, reviewCard } from "../api";
 import { localToday } from "../services/localDay";
 import type { StudyCard, StudyCounts, StudyGrade } from "../types";
 
@@ -13,7 +13,7 @@ function messageOf(error: unknown): string {
 
 // The cards due today, one at a time. The answer stays hidden until reveal(); a grade is sent to the server,
 // which works out the next day (the browser never does), and only then does the next card appear.
-export function useStudySession() {
+export function useStudySession(onAuthError?: () => void) {
   const [cards, setCards] = useState<StudyCard[]>([]);
   const [counts, setCounts] = useState<StudyCounts>(NO_COUNTS);
   const [revealed, setRevealed] = useState(false);
@@ -30,10 +30,14 @@ export function useStudySession() {
     setLoading(false);
   }, []);
 
-  const fail = useCallback((e: unknown) => {
-    setError(messageOf(e));
-    setLoading(false);
-  }, []);
+  const fail = useCallback(
+    (e: unknown) => {
+      if (e instanceof UnauthorizedError) onAuthError?.();
+      setError(messageOf(e));
+      setLoading(false);
+    },
+    [onAuthError],
+  );
 
   const reload = useCallback(() => getDueCards(localToday(), BATCH).then(show, fail), [show, fail]);
 
@@ -70,12 +74,13 @@ export function useStudySession() {
 
         if (rest.length === 0) await reload(); // the batch is done: see whether more are due
       } catch (e) {
-        setError(messageOf(e)); // the card stays, with its answer, so the grade can be sent again
+        if (e instanceof NotFoundError) await reload(); // deleted somewhere else: go on with what is left
+        else fail(e); // the card stays, with its answer, so the grade can be sent again
       } finally {
         sending.current = false;
       }
     },
-    [cards, current, reload, revealed],
+    [cards, current, fail, reload, revealed],
   );
 
   return {

@@ -156,6 +156,18 @@ describe("asking", () => {
     await waitFor(() => expect(screen.getAllByText("From your notes")).toHaveLength(2));
   });
 
+  it("never sends web or AI text on to the next notes answer", async () => {
+    vi.mocked(api.askNotes).mockResolvedValue({ ...NOT_COVERED, extra: "From the AI.", extraKind: "ai" });
+    await open();
+    ask("Who won the cup?");
+    await screen.findByText("From the AI.");
+    ask("Explain that more");
+
+    await waitFor(() => expect(vi.mocked(api.askNotes).mock.calls[1]?.[0].earlier).toEqual([
+      { question: "Who won the cup?", answer: "" },
+    ]));
+  });
+
   it("puts a failed question back in the box with the reason", async () => {
     vi.mocked(api.askNotes).mockRejectedValue(new Error("A document is still being prepared. Try again in a moment."));
     await open();
@@ -192,6 +204,21 @@ describe("keeping an answer as a flashcard", () => {
     expect(vi.mocked(api.createCard).mock.calls).toEqual([
       [{ question: "What is osmosis?", answer: "### Osmosis\n\nWater moves.", topic: "", origin: "own" }, "2026-12-24"],
     ]);
+  });
+
+  it("keeps the form and its text when another tab is opened, and when the card is already saved", async () => {
+    vi.mocked(api.askNotes).mockResolvedValue(FROM_NOTES);
+    vi.mocked(api.createCard).mockResolvedValue(false);
+    await open();
+    ask("What is osmosis?");
+    fireEvent.click(await screen.findByRole("button", { name: "Save as flashcard" }));
+    fireEvent.change(screen.getByLabelText("Topic (optional)"), { target: { value: "Water" } });
+    fireEvent.click(screen.getByRole("tab", { name: /Review/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Ask" }));
+    fireEvent.click(button("Save card"));
+
+    expect((await screen.findByRole("alert")).textContent).toMatch(/already have/);
+    expect((screen.getByLabelText("Topic (optional)") as HTMLInputElement).value).toBe("Water");
   });
 
   it("marks a card from outside the notes with where it came from", async () => {

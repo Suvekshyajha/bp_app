@@ -24,6 +24,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+const logout = vi.fn();
 const click = (element: HTMLElement) => fireEvent.click(element);
 const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
 const tab = (name: RegExp) => click(screen.getByRole("tab", { name }));
@@ -45,7 +46,7 @@ function open(cards: StudyCard[], address = "/study") {
   vi.mocked(api.getDocuments).mockResolvedValue([doc("bio"), doc("chem")]);
   render(
     <MemoryRouter initialEntries={[address]}>
-      <StudyPage displayName="Asha" onLogout={vi.fn()} />
+      <StudyPage displayName="Asha" onLogout={logout} />
     </MemoryRouter>,
   );
 }
@@ -86,7 +87,7 @@ describe("reviewing", () => {
   });
 
   it.each([
-    ["own", "Your own card"], ["web", "From the web, not from your notes"], ["ai", "From the AI, not from your notes"],
+    ["own", "Saved by you"], ["web", "From the web, not from your notes"], ["ai", "From the AI, not from your notes"],
   ] as const)("says where a card with origin %s came from", async (origin, text) => {
     await review([card("a", { origin, passage: "" })]);
     click(button("Show answer"));
@@ -169,6 +170,26 @@ describe("reviewing", () => {
 
     expect((await screen.findByRole("alert")).textContent).toMatch(/unavailable/i);
     expect(screen.getByText("Sugar.")).toBeTruthy();
+  });
+
+  it("goes on with the next card when this one was deleted somewhere else", async () => {
+    vi.mocked(api.reviewCard).mockRejectedValue(new api.NotFoundError());
+    await review([card("a"), card("b")]);
+    vi.mocked(api.getDueCards).mockResolvedValue({ cards: [card("b")], counts: { total: 1, due: 1, new: 1, reviewedToday: 0 } });
+    click(button("Show answer"));
+    click(button(/^Good/));
+
+    expect(await screen.findByText(/\(b\)/)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("logs out when the login has ended", async () => {
+    vi.mocked(api.reviewCard).mockRejectedValue(new api.UnauthorizedError());
+    await review([card("a")]);
+    click(button("Show answer"));
+    click(button(/^Good/));
+
+    await waitFor(() => expect(logout).toHaveBeenCalled());
   });
 
   it("says what to do when there are no cards", async () => {
@@ -265,6 +286,18 @@ describe("all cards", () => {
     ]);
     const order = [...document.querySelectorAll(".study-item-question")].map((e) => e.textContent);
     expect(order.map((t) => t?.slice(-4))).toEqual([" (z)", "ged?", " (b)"]);
+  });
+
+  it("keeps what is typed in a card while new cards are being made", async () => {
+    vi.mocked(api.generateCards).mockResolvedValue({ saved: 1, skipped: 0, documentNames: ["bio.pdf"] });
+    await list([card("a")], "/study?docs=bio");
+    click(screen.getByRole("button", { name: "Edit", hidden: true }));
+    fireEvent.change(screen.getByLabelText("Question (front)"), { target: { value: "Half typed" } });
+    click(button("Make flashcards"));
+    await screen.findByText(/1 flashcard made/);
+
+    await waitFor(() => expect(api.getCards).toHaveBeenCalledTimes(2));
+    expect((screen.getByLabelText("Question (front)") as HTMLTextAreaElement).value).toBe("Half typed");
   });
 
   it("deletes only after a yes", async () => {

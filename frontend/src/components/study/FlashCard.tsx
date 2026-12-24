@@ -12,7 +12,7 @@ const GRADES: { grade: StudyGrade; label: string; key: string; hint: string }[] 
 export function CardSource({ card }: { card: StudyCard }) {
   const [open, setOpen] = useState(false);
 
-  if (card.origin === "own") return <p className="study-muted">Your own card</p>;
+  if (card.origin === "own") return <p className="study-muted">Saved by you</p>;
   if (card.origin === "web") return <p className="study-outside-note">From the web, not from your notes</p>;
   if (card.origin === "ai") return <p className="study-outside-note">From the AI, not from your notes</p>;
 

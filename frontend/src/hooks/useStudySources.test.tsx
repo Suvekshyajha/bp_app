@@ -1,6 +1,6 @@
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, render, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
 import type { DocumentInfo } from "../types";
@@ -68,6 +68,36 @@ describe("useStudySources", () => {
     vi.mocked(api.getDocuments).mockResolvedValue([doc("a"), doc("new")]);
     await act(() => result.current.refresh());
     expect(result.current.chosen).toEqual(["a", "new"]);
+  });
+
+  it("does not bring the user back when an upload ends after they left the page", async () => {
+    vi.mocked(api.getDocuments).mockResolvedValue([doc("a")]);
+    let finish: (d: DocumentInfo) => void = () => undefined;
+    vi.mocked(api.uploadDocument).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    let sources: ReturnType<typeof useStudySources> | undefined;
+    let go: ReturnType<typeof useNavigate> = () => undefined;
+    let address = "";
+    const Study = () => {
+      sources = useStudySources();
+      return null;
+    };
+    const App = () => {
+      go = useNavigate();
+      const { pathname, search } = useLocation();
+      address = pathname + search;
+      return pathname === "/study" ? <Study /> : null;
+    };
+    render(<MemoryRouter initialEntries={["/study"]}><App /></MemoryRouter>);
+    await waitFor(() => expect(sources?.documents).toHaveLength(1));
+
+    const upload = sources!.upload(new File(["text"], "new.txt"));
+    act(() => void go("/library"));
+    await act(async () => {
+      finish(doc("new"));
+      await upload;
+    });
+
+    expect(address).toBe("/library");
   });
 
   it("does not tick an uploaded file when five are ticked already", async () => {

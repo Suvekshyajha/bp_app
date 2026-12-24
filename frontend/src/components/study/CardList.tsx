@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { NotFoundError, deleteCard, getCards, updateCard } from "../../api";
+import { NotFoundError, UnauthorizedError, deleteCard, getCards, updateCard } from "../../api";
 import type { StudyCard } from "../../types";
 import { SafeMarkdown } from "../SafeMarkdown";
 import { CardForm } from "./CardForm";
 import { CardSource } from "./FlashCard";
+import { useSignedOut } from "./signedOut";
 
 const MOST = 200; // the server lists at most this many at once
+const filterOf = (key: string) => key.slice(key.indexOf(":") + 1);
 
 // Every flashcard, or those of the ticked documents: read, edit, delete. `version` changes when cards were made
 // somewhere else on the page, so the list is read again.
@@ -14,13 +16,14 @@ export function CardList({ chosen, version, onChanged }: { chosen: string[]; ver
   const [found, setFound] = useState<{ key: string; cards: StudyCard[] } | null>(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
+  const signedOut = useSignedOut();
 
   const narrow = onlyChosen && chosen.length > 0;
   const key = version + ":" + (narrow ? chosen.join(",") : "");
 
   useEffect(() => {
     let live = true;
-    const ids = key.slice(key.indexOf(":") + 1);
+    const ids = filterOf(key);
 
     Promise.all((ids ? ids.split(",") : [""]).map((id) => getCards(id))).then(
       (lists) => {
@@ -28,9 +31,10 @@ export function CardList({ chosen, version, onChanged }: { chosen: string[]; ver
         setFound({ key, cards: lists.flat() });
         setError("");
       },
-      () => {
+      (e: unknown) => {
         if (!live) return;
-        setFound({ key, cards: [] });
+        if (e instanceof UnauthorizedError) signedOut();
+        setFound((old) => ({ key, cards: old && filterOf(old.key) === filterOf(key) ? old.cards : [] }));
         setError("Your flashcards could not be loaded. Please try again.");
       },
     );
@@ -38,7 +42,7 @@ export function CardList({ chosen, version, onChanged }: { chosen: string[]; ver
     return () => {
       live = false;
     };
-  }, [key]);
+  }, [key, signedOut]);
 
   const change = (update: (cards: StudyCard[]) => StudyCard[]) => {
     setFound((current) => current && { ...current, cards: update(current.cards) });
@@ -51,6 +55,7 @@ export function CardList({ chosen, version, onChanged }: { chosen: string[]; ver
     try {
       await deleteCard(card.id);
     } catch (e) {
+      if (e instanceof UnauthorizedError) signedOut();
       if (!(e instanceof NotFoundError)) {
         setError("The flashcard could not be deleted. Please try again.");
         return;
@@ -61,7 +66,8 @@ export function CardList({ chosen, version, onChanged }: { chosen: string[]; ver
     change((cards) => cards.filter((c) => c.id !== card.id));
   };
 
-  const loading = found?.key !== key;
+  // While the same list is read again the old one stays, so a card that is being edited keeps what was typed
+  const loading = !found || filterOf(found.key) !== filterOf(key);
   const cards = loading ? [] : found.cards;
 
   return (

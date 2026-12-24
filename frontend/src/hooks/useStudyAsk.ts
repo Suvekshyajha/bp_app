@@ -21,11 +21,10 @@ export type StudyWait = { question: string } | { turnId: number; kind: OutsideKi
 const MAX_EARLIER = 3;
 const MAX_EARLIER_CHARS = 2000;
 
+// Only answers from the notes are sent on. Web or AI text would reach the next notes answer, which could then
+// repeat it as if it stood in the notes.
 const earlierOf = (turns: StudyTurn[]) =>
-  turns.slice(-MAX_EARLIER).map((turn) => ({
-    question: turn.question,
-    answer: (turn.answer || turn.outside.ai?.text || turn.outside.web?.text || "").slice(0, MAX_EARLIER_CHARS),
-  }));
+  turns.slice(-MAX_EARLIER).map((turn) => ({ question: turn.question, answer: turn.answer.slice(0, MAX_EARLIER_CHARS) }));
 
 // The talk on the Study page. It lives only as long as the page: an answer worth keeping becomes a flashcard.
 // One request at a time; a question that failed goes back to the box, so nothing typed is lost.
@@ -77,7 +76,7 @@ export function useStudyAsk(onAuthError?: () => void) {
             },
           ]);
         },
-        () => setDraft((now) => now || question),
+        () => setDraft((now) => (now ? question + "\n" + now : question)),
       );
     },
     [draft, run, turns],

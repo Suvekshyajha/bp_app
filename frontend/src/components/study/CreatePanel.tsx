@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
-import { createCard, generateCards } from "../../api";
+import { UnauthorizedError, createCard, generateCards } from "../../api";
 import { localToday } from "../../services/localDay";
 import type { GenerateResult, StudyCounts } from "../../types";
 import { CardForm } from "./CardForm";
+import { ALREADY_SAVED, useSignedOut } from "./signedOut";
 
 const MAX_COUNT = 20;
 const DEFAULT_COUNT = 10;
@@ -31,7 +32,8 @@ export function CreatePanel({
   const [result, setResult] = useState<GenerateResult | null>(null);
   const [error, setError] = useState("");
   const [writing, setWriting] = useState(false);
-  const [written, setWritten] = useState("");
+  const [written, setWritten] = useState(false);
+  const signedOut = useSignedOut();
   const sending = useRef(false);
 
   const make = async () => {
@@ -46,6 +48,7 @@ export function CreatePanel({
       setResult(made);
       if (made.saved > 0) onMade();
     } catch (e) {
+      if (e instanceof UnauthorizedError) signedOut();
       setError(e instanceof Error && e.message ? e.message : "Flashcards could not be made. Please try again.");
     } finally {
       sending.current = false;
@@ -113,10 +116,10 @@ export function CreatePanel({
             title="Write a flashcard"
             onCancel={() => setWriting(false)}
             onSave={async (card) => {
-              const isNew = await createCard({ ...card, origin: "own" }, localToday());
+              if (!(await createCard({ ...card, origin: "own" }, localToday()))) throw new Error(ALREADY_SAVED);
               setWriting(false);
-              setWritten(isNew ? "Saved as a flashcard." : "You already have this flashcard.");
-              if (isNew) onMade();
+              setWritten(true);
+              onMade();
             }}
           />
         ) : (
@@ -125,7 +128,7 @@ export function CreatePanel({
               type="button"
               className="study-button study-button--wide"
               onClick={() => {
-                setWritten("");
+                setWritten(false);
                 setWriting(true);
               }}
             >
@@ -133,7 +136,7 @@ export function CreatePanel({
             </button>
             {written && (
               <p className="study-done" role="status">
-                {written}
+                Saved as a flashcard.
               </p>
             )}
           </>
