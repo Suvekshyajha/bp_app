@@ -98,7 +98,7 @@ pids+=($!)
 pids+=($!)
 
 # Render says which port to use in $PORT
-(cd /app/orchestrator && exec uvicorn main:app --host 0.0.0.0 --port "${PORT:-8000}") &
+(cd /app/orchestrator && exec uvicorn main:app --host 0.0.0.0 --port "${PORT:-8000}" --ws-max-size 65536) &
 pids+=($!)
 
 stopping=0

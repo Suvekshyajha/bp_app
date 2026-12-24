@@ -200,7 +200,7 @@ Start-InWindow "Ingestion worker (BelowNormal)" $Ingestion "& '$IngestionPython'
 
 # ---------- 6. Orchestrator ----------
 Write-Step "Starting Orchestrator (FastAPI)"
-Start-InWindow "Orchestrator (FastAPI :8000)" $Orchestrator "& '$OrchestratorPython' -m uvicorn main:app --reload --port 8000"
+Start-InWindow "Orchestrator (FastAPI :8000)" $Orchestrator "& '$OrchestratorPython' -m uvicorn main:app --reload --port 8000 --ws-max-size 65536"
 
 Wait-ForApi "http://localhost:8000/api/health" 90
 

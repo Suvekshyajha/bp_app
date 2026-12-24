@@ -7,7 +7,7 @@ from starlette.websockets import WebSocketDisconnect
 import auth
 import websocket
 from conftest import ChatServiceError, login
-from models import UserSession
+from models import PasswordReset, UserSession
 from rate_limit import SlidingWindowRateLimiter
 
 CHAT = "conv-12345678"
@@ -410,3 +410,56 @@ def test_an_unknown_web_setting_is_rejected(logged_in, fake_service, bad):
     with logged_in.websocket_connect("/ws/chat") as ws:
         ws.send_json({"query": "news", "conversation_id": CHAT, "web_mode": bad})
         assert "web search" in ws.receive_json()["error"]
+
+
+# ---------- the same account rules and limits as the REST routes ----------
+
+def closed_code(ws):
+    """The next thing the server does must be closing (one read, so a failure cannot hang)."""
+
+    with pytest.raises(WebSocketDisconnect) as closed:
+        ws.receive_json()
+
+    return closed.value.code
+
+
+def test_a_forced_password_change_closes_the_chat(logged_in, db, user, fake_service):
+    db.add(PasswordReset(user_id=user.id))
+    db.commit()
+
+    with logged_in.websocket_connect("/ws/chat") as ws:
+        ws.send_json({"query": "hello", "conversation_id": CHAT})
+        assert closed_code(ws) == websocket.WS_AUTH_FAILED
+
+    assert fake_service.calls == []
+
+
+def test_a_reset_during_an_open_chat_closes_it(logged_in, db, user, fake_service):
+    with logged_in.websocket_connect("/ws/chat") as ws:
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json() == {"type": "pong"}
+
+        db.add(PasswordReset(user_id=user.id))
+        db.commit()
+        ws.send_json({"query": "hello", "conversation_id": CHAT})
+
+        assert closed_code(ws) == websocket.WS_AUTH_FAILED
+
+    assert fake_service.calls == []
+
+
+@pytest.mark.parametrize("send", [
+    lambda ws: ws.send_text("{bad"),
+    lambda ws: ws.send_json(["not", "an", "object"]),
+    lambda ws: ws.send_json({"type": "cancel", "conversation_id": "!"}),
+])
+def test_invalid_messages_are_limited(logged_in, monkeypatch, send):
+    monkeypatch.setattr(websocket, "ws_frame_limiter", SlidingWindowRateLimiter(5, 60))
+
+    with logged_in.websocket_connect("/ws/chat") as ws:
+        for _ in range(5):
+            send(ws)
+            assert "error" in ws.receive_json()
+
+        send(ws)
+        assert closed_code(ws) == websocket.WS_TOO_MANY

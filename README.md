@@ -535,6 +535,7 @@ All limits are sliding windows kept in the orchestrator's memory. Over a limit t
 | Request body (not uploads) | 64 KB | `MAX_BODY_BYTES` |
 | Open chat connections, per user | 10 | `MAX_SOCKETS_PER_USER` |
 | Heartbeats, per user | 120 per 60 s | `PING_RATE_LIMIT` |
+| Everything sent over the chat connection, per user | 300 per 60 s | `WS_FRAME_LIMIT` |
 | Sign-ups, per IP | 5 per hour | `SIGNUP_IP_LIMIT`, `SIGNUP_IP_WINDOW_SECONDS` |
 | Every `/api` request, per IP | 300 per 60 s | `API_IP_LIMIT`, `API_IP_WINDOW_SECONDS` |
 
@@ -1072,7 +1073,7 @@ python main.py
 python worker.py
 
 # 5. Orchestrator (in backend\orchestrator, venv active)
-uvicorn main:app --reload --port 8000
+uvicorn main:app --reload --port 8000 --ws-max-size 65536
 
 # 6. Frontend (in frontend)
 npm run dev

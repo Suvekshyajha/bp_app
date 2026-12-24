@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 import chat_client
 from chat_client import ChatServiceError
-from rate_limit import chat_daily_limiter, chat_limiter, ping_limiter
+from rate_limit import chat_daily_limiter, chat_limiter, ping_limiter, ws_frame_limiter
 
 from database import SessionLocal
 from models import User
@@ -21,6 +21,7 @@ from auth import (
     SESSION_COOKIE_NAME,
     extend_session,
     get_session_user_id,
+    must_change_password,
 )
 from common.log import set_request_id
 import time
@@ -349,8 +350,12 @@ async def chat(websocket: WebSocket):
     # every other connection. This connection awaits each call, so its
     # database session is never used by two threads at once.
     def session_user() -> str | None:
+        """The signed-in user, or None. As on the REST routes, an account whose password an
+        administrator reset can do nothing here until its user has chosen a new one."""
+
         try:
-            return get_session_user_id(db, session_token)
+            found = get_session_user_id(db, session_token)
+            return None if found and must_change_password(db, found) else found
         finally:
             db.rollback()  # hold no connection or lock while waiting
 
@@ -396,8 +401,17 @@ async def chat(websocket: WebSocket):
 
             try:
                 data = await websocket.receive_json()
+                valid = True
 
             except ValueError:
+                valid = False
+
+            if not ws_frame_limiter.allow(user_id)[0]:
+                logger.warning("Too many messages on the chat connection: user=%s", user_id)
+                await websocket.close(code=WS_TOO_MANY, reason="Too many messages")
+                return
+
+            if not valid:
                 await send({"error": "Invalid JSON."})
                 continue
 
