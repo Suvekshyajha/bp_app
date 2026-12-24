@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 
 import chat_pb2
 import chat_pb2_grpc
+import tickets
 from common.log import get_request_id
 
 load_dotenv()
@@ -69,6 +70,38 @@ def _read(path: str) -> bytes:
         return handle.read()
 
 
+TICKET_HEADER = "x-relay-ticket"
+
+
+def _with_ticket(details, ticket: str):
+    metadata = list(details.metadata or []) + [(TICKET_HEADER, ticket)]
+
+    return grpc.aio.ClientCallDetails(
+        details.method, details.timeout, metadata, details.credentials, details.wait_for_ready
+    )
+
+
+class _TicketForUnaryCalls(grpc.aio.UnaryUnaryClientInterceptor):
+    """Every one-answer call made for a session user carries a relay ticket for that user, closed when
+    the call ends (also on an error). The retriever hands the ticket back with each records call it makes
+    for this request, and the orchestrator trusts the ticket's user, never one the retriever names."""
+
+    async def intercept_unary_unary(self, continuation, client_call_details, request):
+        user_id = getattr(request, "user_id", "")
+        ticket = tickets.issue(user_id) if user_id else None
+
+        try:
+            if ticket:
+                client_call_details = _with_ticket(client_call_details, ticket)
+
+            return await (await continuation(client_call_details, request))
+        finally:
+            tickets.close(ticket)
+
+
+_INTERCEPTORS = [_TicketForUnaryCalls()]
+
+
 def _make_channel() -> grpc.aio.Channel:
     # Half a client certificate would silently turn mutual TLS off: refuse
     if bool(CHAT_TLS_CLIENT_CERT) != bool(CHAT_TLS_CLIENT_KEY):
@@ -85,7 +118,7 @@ def _make_channel() -> grpc.aio.Channel:
             certificate_chain=_read(CHAT_TLS_CLIENT_CERT) if client_cert else None,
         )
 
-        return grpc.aio.secure_channel(CHAT_SERVICE_ADDRESS, credentials)
+        return grpc.aio.secure_channel(CHAT_SERVICE_ADDRESS, credentials, interceptors=_INTERCEPTORS)
 
     logger.warning(
         "Talking to the chat service WITHOUT TLS (CHAT_TLS_CA is not set). "
@@ -95,7 +128,7 @@ def _make_channel() -> grpc.aio.Channel:
     if CHAT_SERVICE_TOKEN:
         logger.warning("The service token is being sent without encryption.")
 
-    return grpc.aio.insecure_channel(CHAT_SERVICE_ADDRESS)
+    return grpc.aio.insecure_channel(CHAT_SERVICE_ADDRESS, interceptors=_INTERCEPTORS)
 
 
 def _metadata() -> tuple:
@@ -223,6 +256,8 @@ async def chat(
 
     chat_stub, _ = _stubs()
 
+    ticket = tickets.issue(user_id)
+
     call = chat_stub.Chat(
         chat_pb2.ChatRequest(
             user_id=user_id,
@@ -235,7 +270,7 @@ async def chat(
             time_zone=time_zone,
         ),
         timeout=CHAT_TIMEOUT_SECONDS,
-        metadata=_metadata(),
+        metadata=_metadata() + ((TICKET_HEADER, ticket),),
     )
     try:
         async for event in call:
@@ -270,6 +305,7 @@ async def chat(
 
     finally:
         call.cancel()  # harmless if the call already finished
+        tickets.close(ticket)
 
 
 # ---------- History ----------
