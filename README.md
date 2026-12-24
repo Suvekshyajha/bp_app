@@ -98,6 +98,8 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Automated tests:** orchestrator, retriever, ingestion, shared-package and frontend suites; each one prints its own test count (see [Tests](#tests)).
 
+- **Study mode:** on the **Study** page (`/study`) pick one of your ready documents and make up to 20 quiz questions from it. Each question is kept with the passage it came from, the file name and the page, and you grade yourself Again, Good or Easy; plain code (not the AI) decides when the card comes back. See [Study mode](#study-mode).
+
 ## How it works (in plain words)
 
 1. You sign up or log in. The backend gives your browser a **session cookie** that proves who you are.
@@ -260,6 +262,14 @@ Each assistant message in the messages route also has `results`: the sources (do
 - `GET /api/records?from=&to=&category=&limit=` lists records, newest first. `GET /api/records/totals?from=&to=&category=` returns the totals per category and unit, added up by the server from the saved records (both dates are required). `GET /api/records/units` lists the units you have used, for suggestions.
 - `GET /api/records/lists` returns your lists with their record counts; `POST /api/records/lists` creates one (`name`, `kind` = `spending` or `workout`, and `checklist` for a spending list); `PATCH /api/records/lists/{id}` renames it; `DELETE /api/records/lists/{id}` deletes it with its records (any list, the main one too); `DELETE /api/records/lists/{id}/records` deletes its records and keeps the list. `GET /api/records` and `GET /api/records/totals` take an optional `list_id`. `PUT /api/records/{id}/done` ticks a checklist item as bought or not.
 - `PUT /api/records/{id}` creates or changes a record (`amount` as text with up to 2 decimals, `unit`, `category`, `entry_date`, an optional `list_id`, and for a workout list the optional `sets`, `reps`, `weight`, `weight_unit` and `minutes`); the browser makes the `id` (a UUID), so saving twice never adds a second one. `DELETE /api/records/{id}` removes it. Amount, unit and category are encrypted at rest. At most 5000 records per user and `RECORDS_RATE_LIMIT` (120) requests a minute. A reversed date range is `400`; another user's id is `404`.
+
+**Study cards** (needs a login; the user is always the session's; `today` is the browser's calendar day, `YYYY-MM-DD`):
+
+- `GET /api/study/cards/due?today=&limit=` returns the cards due on or before `today` (most overdue first, `limit` 1 to 50) and the counts `{total, due, new, reviewed_today}`. `GET /api/study/counts?today=` returns only the counts.
+- `POST /api/study/cards/{id}/review` with `{"grade": "again" | "good" | "easy", "today": ...}` moves the card on and returns it. Any other grade is `422`.
+- `GET /api/study/documents/{id}/cards` lists the cards made from a document. `DELETE /api/study/cards/{id}` removes one.
+- `POST /api/study/documents/{id}/generate` with `{"count": 1 to 20, "today": ...}` makes questions from a document and returns `{saved, skipped, document_name}`. It asks the model up to 5 times, so it has its own limit (`STUDY_GENERATE_RATE_LIMIT`, 10 an hour). `404`: no such document or too little text; `422`: nothing usable came back; `503`: the model or the records service is away.
+- Another user's card or document is `404`; an id that is not a UUID is `404` without asking any service. `STUDY_RATE_LIMIT` (120) requests a minute for everything else.
 
 ### How login works
 
@@ -515,6 +525,8 @@ All limits are sliding windows kept in the orchestrator's memory. Over a limit t
 | Failed logins, per email from all addresses | 50 per 15 min | `LOGIN_ACCOUNT_LIMIT` |
 | Fact changes, forget / remember, per user | 30 per 60 s | `AI_WRITE_LIMIT` |
 | Tracker requests, per user | 120 per 60 s | `RECORDS_RATE_LIMIT` |
+| Study page requests, per user | 120 per 60 s | `STUDY_RATE_LIMIT` |
+| Making study questions, per user | 10 per hour | `STUDY_GENERATE_RATE_LIMIT` |
 | Chat messages, per user per day | 300 per 24 h | `CHAT_DAILY_LIMIT` |
 | Password changes (wrong current password), per user | 5 per 15 min | `PASSWORD_CHANGE_LIMIT` |
 | "Forgot password" mails, per address | 3 per hour | `FORGOT_EMAIL_LIMIT`, `FORGOT_EMAIL_WINDOW_SECONDS` |
@@ -996,6 +1008,8 @@ The ingestion worker will not start without `GEMINI_API_KEY`, the ingestion serv
 | `HISTORY_TIMEOUT_SECONDS` (orchestrator) | How long loading a chat may take. Default 25. |
 | `JOURNAL_SUMMARY_RATE_LIMIT`, `JOURNAL_SUMMARY_TIMEOUT_SECONDS` (orchestrator) | Journal summaries ask the model: per user per minute (default 6), and how long one may take (default 60 s). |
 | `RECORDS_RATE_LIMIT` (orchestrator) | Tracker requests per user per 60 seconds. Default 120. |
+| `STUDY_RATE_LIMIT`, `STUDY_GENERATE_RATE_LIMIT`, `STUDY_REQUEST_TIMEOUT_SECONDS` (orchestrator) | Study page requests per user per 60 seconds (default 120), question sets per user per hour (default 10), and how long making one may take (default 150 seconds). |
+| `STUDY_MODEL`, `STUDY_TIMEOUT_SECONDS` (retriever) | The model that writes study questions (default `GROQ_MODEL`) and how long one call may take (default 60 seconds). |
 | `UNDERSTAND_ENABLED` (retriever) | The model reads each chat message first and decides whether it is for the Tracker, the Journal or ordinary chat (default `true`; `false` = rules only). It adds one model call per message, made with `GROQ_FALLBACK_API_KEY` first when that is set (the main key is then its backup). |
 | `TRACKER_MODEL`, `TRACKER_TIMEOUT_SECONDS` (retriever) | The model that reads what a message is for and copies records out of it (empty = the chat model) and how long to wait for it (default 5 s). If it fails, the built-in rules read the message. |
 | `DOC_UPLOAD_RATE_LIMIT` (orchestrator) | Uploads per user per 60 seconds. Default 5. |
@@ -1497,3 +1511,25 @@ Log things with a number, in chat or on the **Tracker** page (`/expenses`). A re
 **Limits.** At most 5000 records per user and 30 lists; a workout's sets are 1 to 999, reps 1 to 9999, minutes 1 to 1440 and weight up to 4 digits with 2 decimals; an amount is above 0, has up to 2 decimals and is at most 1,000,000,000; a category is at most 40 characters and a unit at most 20. Records stay when the chat they came from is deleted.
 
 **Settings.** `TRACKER_MODEL` and `TRACKER_TIMEOUT_SECONDS` (retriever), `RECORDS_RATE_LIMIT` (orchestrator).
+
+## Study mode
+
+Turn your own documents into a quiz. Open **Study** (`/study`), pick a ready document, choose how many questions (1 to 20) and press **Make questions**. Then work through the cards that are due: read the question, press **Show answer** (or Space), and grade yourself **Again** (1), **Good** (2) or **Easy** (3).
+
+**What a card holds.** A question, a short answer, the passage of your document it came from, the file name and the page (if the document has pages). The passage and source are shown with the answer, so you can check the card against your notes. Question, answer, passage and file name are encrypted at rest in the records service, with its own keys.
+
+**How questions are made.** The chat service reads the document's text and asks the model for questions, at most **5 model calls** for a run, a few passages at a time (a long document is sampled across its whole length). The model proposes; code decides what is kept. A question is saved only if it points at a passage that was really sent, it is within the length limits (question 300 characters, answer 600), it is not a repeat, and its answer is grounded in that passage: every number in the answer appears in the passage, and at least half of its other content words do. A document with under 200 characters of text makes no model call. Passages are cleaned and wrapped in delimiters, and the prompt tells the model they are data and never instructions. Making the same questions again adds nothing (a card's id comes from the user, document, passage and question), and a user can hold at most 2000 cards.
+
+**When a card comes back.** Plain code in the records service, never the model:
+
+| Grade | 1st review | 2nd review | After that | Ease (starts at 250) |
+|---|---|---|---|---|
+| Again | tomorrow | tomorrow | tomorrow, and the card starts over | -20 (never below 130) |
+| Good | 1 day | 3 days | interval x ease / 100 (at least 1 day more) | unchanged |
+| Easy | 3 days | 7 days | interval x ease / 100 x 1.3 (at least 2 days more) | +15 (never above 350) |
+
+An interval never goes above 365 days. The browser sends its own calendar day (taken from the local date, never from UTC) and the server refuses a day more than one day away from its own, so a wrong clock cannot push cards years ahead.
+
+**Deleting.** Deleting a document deletes the cards made from it. If the records service is away at that moment the delete fails with a "try again" message. Nothing is lost, and trying again finishes it (every step is safe to repeat).
+
+**Settings.** `STUDY_MODEL` and `STUDY_TIMEOUT_SECONDS` (retriever); `STUDY_RATE_LIMIT`, `STUDY_GENERATE_RATE_LIMIT` and `STUDY_REQUEST_TIMEOUT_SECONDS` (orchestrator).
