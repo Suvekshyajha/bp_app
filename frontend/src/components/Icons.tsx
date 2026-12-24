@@ -98,6 +98,16 @@ export const EyeOffIcon = () => (
   <Icon><path d="M4 4l16 16M9.9 5.2A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3 3.8M6.5 6.7C3.6 8.7 2 12 2 12s3.6 7 10 7a10 10 0 0 0 4.2-.9M9.9 9.9a3 3 0 0 0 4.2 4.2" /></Icon>
 );
 
+export function StudyIcon() {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="6" width="14" height="12" rx="2" />
+      <path d="M7 3h12a2 2 0 0 1 2 2v10" />
+      <path d="M7 11h6" />
+    </svg>
+  );
+}
+
 export function JournalIcon() {
   return (
     <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

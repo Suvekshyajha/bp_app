@@ -18,6 +18,10 @@ import type {
   JournalEntry,
   JournalList,
   JournalSummaryResult,
+  GenerateResult,
+  StudyCard,
+  StudyCounts,
+  StudyGrade,
 } from "./types";
 
 export interface HealthResponse {
@@ -692,4 +696,99 @@ export async function clearTrackerList(id: string): Promise<void> {
 
 export async function getRecordUnits(): Promise<string[]> {
   return (await getJson<{ units: string[] }>("/api/records/units")).units;
+}
+
+// ---- Study mode ----
+
+interface ServerStudyCard {
+  id: string;
+  document_id: string;
+  source_name: string;
+  chunk_index: number;
+  page: number | null;
+  passage: string;
+  question: string;
+  answer: string;
+  due_on: string;
+  reps: number;
+}
+
+interface ServerStudyCounts {
+  total: number;
+  due: number;
+  new: number;
+  reviewed_today: number;
+}
+
+const toStudyCard = (c: ServerStudyCard): StudyCard => ({
+  id: c.id,
+  documentId: c.document_id,
+  sourceName: c.source_name,
+  chunkIndex: c.chunk_index,
+  page: c.page ?? null,
+  passage: c.passage,
+  question: c.question,
+  answer: c.answer,
+  dueOn: c.due_on,
+  reps: c.reps,
+});
+
+const toStudyCounts = (c: ServerStudyCounts): StudyCounts => ({
+  total: c.total,
+  due: c.due,
+  new: c.new,
+  reviewedToday: c.reviewed_today,
+});
+
+// `today` is the device's calendar day (see services/localDay.ts)
+export async function getDueCards(today: string, limit = 20): Promise<{ cards: StudyCard[]; counts: StudyCounts }> {
+  const body = await getJson<{ cards: ServerStudyCard[]; counts: ServerStudyCounts }>(
+    "/api/study/cards/due?" + new URLSearchParams({ today, limit: String(limit) }).toString(),
+  );
+  return { cards: body.cards.map(toStudyCard), counts: toStudyCounts(body.counts) };
+}
+
+export async function getStudyCounts(today: string): Promise<StudyCounts> {
+  return toStudyCounts(await getJson<ServerStudyCounts>("/api/study/counts?" + new URLSearchParams({ today }).toString()));
+}
+
+export async function reviewCard(id: string, grade: StudyGrade, today: string): Promise<StudyCard> {
+  const body = await sendJson<ServerStudyCard>("POST", "/api/study/cards/" + encodeURIComponent(id) + "/review", { grade, today });
+  return toStudyCard(body as ServerStudyCard);
+}
+
+export async function getDocumentCards(documentId: string): Promise<StudyCard[]> {
+  const body = await getJson<{ cards: ServerStudyCard[] }>("/api/study/documents/" + encodeURIComponent(documentId) + "/cards");
+  return body.cards.map(toStudyCard);
+}
+
+export async function deleteCard(id: string): Promise<void> {
+  await sendJson<null>("DELETE", "/api/study/cards/" + encodeURIComponent(id));
+}
+
+// Makes questions from a document. Unlike the other calls, a 404, 422, 429 or 503 here each carry a plain
+// sentence the person should read ("it has too little text", "try again in 60 seconds"), so it is passed on.
+export async function generateCards(documentId: string, count: number, today: string): Promise<GenerateResult> {
+  const response = await fetch(API_BASE_URL + "/api/study/documents/" + encodeURIComponent(documentId) + "/generate", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ count, today }),
+  });
+
+  if (response.status === 401) throw new UnauthorizedError();
+
+  if (!response.ok) {
+    let detail = "";
+    try {
+      const body = (await response.json()) as { detail?: unknown };
+      detail = typeof body.detail === "string" ? body.detail : "";
+    } catch {
+      // not JSON
+    }
+    throw new Error(detail || "Questions could not be made (HTTP " + response.status + ").");
+  }
+
+  const body = (await response.json()) as { saved: number; skipped: number; document_name: string };
+  return { saved: body.saved, skipped: body.skipped, documentName: body.document_name };
 }

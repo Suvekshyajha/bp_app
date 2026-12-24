@@ -1,0 +1,114 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  NotFoundError,
+  UnauthorizedError,
+  deleteCard,
+  generateCards,
+  getDocumentCards,
+  getDueCards,
+  getStudyCounts,
+  reviewCard,
+} from "./api";
+import { API_BASE_URL } from "./config";
+import { localToday } from "./services/localDay";
+
+function mockFetch(status: number, body: unknown = {}) {
+  const fetchMock = vi.fn().mockResolvedValue({
+    ok: status >= 200 && status < 300,
+    status,
+    json: () => Promise.resolve(body),
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+const SERVER_CARD = {
+  id: "c1", document_id: "d1", source_name: "Notes.pdf", chunk_index: 2, page: 4,
+  passage: "The passage.", question: "Q?", answer: "A.", due_on: "2026-12-24", interval_days: 0, reps: 0, lapses: 0,
+};
+
+describe("localToday", () => {
+  it("is the calendar day on the device, not the UTC day", () => {
+    // 23:30 on 24 December in local time, whatever zone the tests run in
+    expect(localToday(new Date(2026, 11, 24, 23, 30))).toBe("2026-12-24");
+    expect(localToday(new Date(2026, 0, 5, 0, 5))).toBe("2026-01-05");
+  });
+});
+
+describe("Study api", () => {
+  it("asks for the due cards with the device's day and maps the fields", async () => {
+    const fetchMock = mockFetch(200, { cards: [SERVER_CARD], counts: { total: 3, due: 2, new: 1, reviewed_today: 1 } });
+
+    const found = await getDueCards("2026-12-24", 7);
+
+    expect(fetchMock.mock.calls[0][0]).toBe(API_BASE_URL + "/api/study/cards/due?today=2026-12-24&limit=7");
+    expect(found.cards[0]).toEqual({
+      id: "c1", documentId: "d1", sourceName: "Notes.pdf", chunkIndex: 2, page: 4,
+      passage: "The passage.", question: "Q?", answer: "A.", dueOn: "2026-12-24", reps: 0,
+    });
+    expect(found.counts).toEqual({ total: 3, due: 2, new: 1, reviewedToday: 1 });
+  });
+
+  it("keeps a missing page as null", async () => {
+    mockFetch(200, { cards: [{ ...SERVER_CARD, page: null }], counts: { total: 1, due: 1, new: 1, reviewed_today: 0 } });
+
+    expect((await getDueCards("2026-12-24")).cards[0].page).toBeNull();
+  });
+
+  it("reads the counts", async () => {
+    mockFetch(200, { total: 5, due: 0, new: 2, reviewed_today: 3 });
+
+    expect(await getStudyCounts("2026-12-24")).toEqual({ total: 5, due: 0, new: 2, reviewedToday: 3 });
+  });
+
+  it("sends a review as a POST with the grade and the day", async () => {
+    const fetchMock = mockFetch(200, SERVER_CARD);
+
+    await reviewCard("c1", "good", "2026-12-24");
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(API_BASE_URL + "/api/study/cards/c1/review");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual({ grade: "good", today: "2026-12-24" });
+  });
+
+  it("lists a document's cards and deletes one", async () => {
+    const fetchMock = mockFetch(200, { cards: [SERVER_CARD] });
+    expect((await getDocumentCards("d1"))[0].question).toBe("Q?");
+    expect(fetchMock.mock.calls[0][0]).toBe(API_BASE_URL + "/api/study/documents/d1/cards");
+
+    const del = mockFetch(204);
+    await deleteCard("c1");
+    expect(del.mock.calls[0][1].method).toBe("DELETE");
+  });
+
+  it("generates cards and reports what was saved", async () => {
+    const fetchMock = mockFetch(200, { saved: 4, skipped: 1, document_name: "Notes.pdf" });
+
+    const result = await generateCards("d1", 8, "2026-12-24");
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ count: 8, today: "2026-12-24" });
+    expect(result).toEqual({ saved: 4, skipped: 1, documentName: "Notes.pdf" });
+  });
+
+  it.each([
+    [404, { detail: "That document was not found, or it has too little text." }, "That document was not found, or it has too little text."],
+    [422, { detail: "Could not make questions from this document." }, "Could not make questions from this document."],
+    [503, { detail: "Questions could not be made just now. Please try again." }, "Questions could not be made just now. Please try again."],
+    [429, { detail: "Too many question sets. Try again in 60 seconds." }, "Too many question sets. Try again in 60 seconds."],
+  ])("gives the server's plain text for a %i when generating", async (status, body, text) => {
+    mockFetch(status, body);
+
+    await expect(generateCards("d1", 5, "2026-12-24")).rejects.toThrow(text);
+  });
+
+  it("turns 401 into UnauthorizedError and a missing card into NotFoundError", async () => {
+    mockFetch(401);
+    await expect(getDueCards("2026-12-24")).rejects.toBeInstanceOf(UnauthorizedError);
+
+    mockFetch(404);
+    await expect(reviewCard("c1", "easy", "2026-12-24")).rejects.toBeInstanceOf(NotFoundError);
+  });
+});

@@ -344,3 +344,34 @@ export interface ExpenseTotal {
   total: string;
   count: number;
 }
+
+// ---- Study mode ----
+
+export type StudyGrade = "again" | "good" | "easy";
+
+// One question made from a passage of one of the user's documents
+export interface StudyCard {
+  id: string;
+  documentId: string;
+  sourceName: string;
+  chunkIndex: number;
+  page: number | null; // null when the document has no pages (text, markdown)
+  passage: string; // the text the question came from
+  question: string;
+  answer: string;
+  dueOn: string; // YYYY-MM-DD
+  reps: number;
+}
+
+export interface StudyCounts {
+  total: number;
+  due: number;
+  new: number; // never reviewed
+  reviewedToday: number;
+}
+
+export interface GenerateResult {
+  saved: number;
+  skipped: number;
+  documentName: string;
+}

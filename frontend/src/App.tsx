@@ -14,6 +14,7 @@ import { ChatPage } from "./pages/ChatPage";
 import { InsightsPage } from "./pages/InsightsPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { JournalPage } from "./pages/JournalPage";
+import { StudyPage } from "./pages/StudyPage";
 import { ExpensePage } from "./pages/ExpensePage";
 import { UsagePage } from "./pages/UsagePage";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
@@ -110,6 +111,7 @@ export default function App() {
         <Route path="/library" element={gate((me) => <LibraryPage displayName={me.displayName} onLogout={logOut} />)} />
         <Route path="/journal" element={gate((me) => <JournalPage displayName={me.displayName} onLogout={logOut} />)} />
         <Route path="/expenses" element={gate((me) => <ExpensePage displayName={me.displayName} onLogout={logOut} />)} />
+        <Route path="/study" element={gate((me) => <StudyPage displayName={me.displayName} onLogout={logOut} />)} />
         <Route path="/insights" element={gate((me) => <InsightsPage displayName={me.displayName} onLogout={logOut} />)} />
         <Route
           path="/account"
