@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import type { Conversation } from "../types";
 import type { ListStatus } from "../hooks/useConversations";
-import { FileIcon, InfoIcon, LogoIcon, JournalIcon, LogoutIcon, PlusIcon, ThreadIcon, TrashIcon, WalletIcon } from "./Icons";
+import { FileIcon, InfoIcon, LogoIcon, JournalIcon, LogoutIcon, PlusIcon, ThreadIcon, TrashIcon, StudyIcon, WalletIcon } from "./Icons";
 
 export function Sidebar({
   conversations,
@@ -48,12 +48,14 @@ export function Sidebar({
           <button type="button" className="library-link" disabled title="Wait for the answer to finish"><FileIcon /> Library</button>
           <button type="button" className="library-link" disabled title="Wait for the answer to finish"><JournalIcon /> Journal</button>
           <button type="button" className="library-link" disabled title="Wait for the answer to finish"><WalletIcon /> Tracker</button>
+          <button type="button" className="library-link" disabled title="Wait for the answer to finish"><StudyIcon /> Study</button>
         </div>
       ) : (
         <div className="section-links">
           <Link to="/library" className="library-link"><FileIcon /> Library</Link>
           <Link to="/journal" className="library-link"><JournalIcon /> Journal</Link>
           <Link to="/expenses" className="library-link"><WalletIcon /> Tracker</Link>
+          <Link to="/study" className="library-link"><StudyIcon /> Study</Link>
         </div>
       )}
       <div className="conversation-heading">YOUR CHATS <span>{conversations.length}{hasMore ? "+" : ""}</span></div>

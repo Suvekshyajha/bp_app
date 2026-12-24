@@ -1051,7 +1051,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .lib-badges .doc-badge:not([class*="is-"]) { background: var(--border-soft); }
 .lib-size { font-variant-numeric: tabular-nums; }
 .lib-card-foot { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 10px; }
-.lib-open { min-height: 40px; padding: 0 16px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; font-weight: 650; cursor: pointer; }
+.lib-open { display: inline-flex; min-height: 40px; align-items: center; text-decoration: none; white-space: nowrap; padding: 0 16px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; font-weight: 650; cursor: pointer; }
 .lib-open:hover { border-color: var(--text-muted); background: var(--border-soft); }
 .lib-open:active { background: var(--border); }
 .library-page .doc-delete { width: 40px; height: 40px; flex-basis: 40px; border: 1px solid transparent; border-radius: 8px; color: var(--text-muted); }

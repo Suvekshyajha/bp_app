@@ -30,7 +30,8 @@ export function CardForm({
   const [question, setQuestion] = useState(initial.question);
   const [answer, setAnswer] = useState(initial.answer);
   const [topic, setTopic] = useState(initial.topic);
-  const [error, setError] = useState("");
+  // An answer that is kept as a card may be too long for one: say so before anything is pressed
+  const [error, setError] = useState(() => (initial.question && initial.answer ? problemWith(initial) : ""));
   const [saving, setSaving] = useState(false);
   const sending = useRef(false);
   const signedOut = useSignedOut();

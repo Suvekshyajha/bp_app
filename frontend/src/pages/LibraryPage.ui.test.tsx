@@ -37,6 +37,14 @@ describe("the Library layout", () => {
     expect([count("Recent"), count("PDF"), count("MD"), count("Scanned"), count("TXT")]).toEqual(["3", "2", "1", "1", "0"]);
   });
 
+  it("offers flashcards for a ready document only, and opens Study with it ticked", async () => {
+    open([doc("a.pdf"), doc("b.pdf", { status: "processing" }), doc("c.pdf", { status: "failed" })]);
+    await screen.findByText("a.pdf");
+
+    const links = screen.getAllByRole("link", { name: /Make flashcards from/ });
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/study?docs=a.pdf#make"]);
+  });
+
   it("shows the space used as a bar", async () => {
     open([doc("a.pdf", { sizeBytes: 25 * 1024 * 1024 })]);
     await screen.findByText("a.pdf");

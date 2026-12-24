@@ -75,8 +75,11 @@
 .study-modes label:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 /* Fields */
-.study-page textarea, .study-form input, .study-count input { padding: 10px 12px; border: 1px solid var(--control-border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; line-height: 1.5; }
-.study-page textarea { resize: vertical; }
+.study-page textarea, .study-form textarea, .study-form input, .study-count input { padding: 10px 12px; border: 1px solid var(--control-border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; line-height: 1.5; }
+.study-page textarea, .study-form textarea { resize: vertical; }
+/* In a chat answer the form is as wide as the column, not as the words above it */
+.message-stack .study-form { width: min(560px, 100%); }
+.message-stack:has(.study-form) { width: 100%; }
 .study-form { display: grid; gap: 6px; margin: 12px 0; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg); }
 .study-form h3 { margin: 0 0 4px; font-size: 18px; }
 .study-form label { margin-top: 6px; font-size: 14px; font-weight: 650; }

@@ -49,6 +49,13 @@ describe("the Library link", () => {
   });
 });
 
+describe("the Study link", () => {
+  it("opens Study, and cannot be used while an answer is being written", () => {
+    expect(show(false).getByRole("link", { name: "Study" }).getAttribute("href")).toBe("/study");
+    expect((show(true).getByRole("button", { name: "Study" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
 describe("the account link", () => {
   it("opens the account page", () => {
     const sidebar = show(false);

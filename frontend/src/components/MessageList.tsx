@@ -144,6 +144,7 @@ export function MessageList({
             <MessageBubble
               key={message.id}
               message={message}
+              question={messages[index - 1]?.role === "user" ? messages[index - 1].content : undefined}
               onRetry={onRetry}
               onEdit={onEdit}
               onRegenerate={onRegenerate}

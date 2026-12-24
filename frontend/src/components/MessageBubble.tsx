@@ -6,11 +6,14 @@ import { BudgetCard } from "./BudgetCard";
 import { FactApproval } from "./FactApproval";
 import { LogoIcon, FileIcon } from "./Icons";
 import { ImageAttachment } from "./ImageAttachment";
+import { KeepCardForm } from "./study/KeepCardForm";
+import { SignedOutContext } from "./study/signedOut";
 import { pictureType } from "./pictureType";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { WebSources } from "./WebSourceList";
 import { webSources } from "./webSources";
 import {
+  citationOrder,
   documentSources,
   hasOldStyleCitations,
   readableCitations,
@@ -106,8 +109,11 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+const NOTHING = () => undefined;
+
 export function MessageBubble({
   message,
+  question,
   onRetry,
   onEdit,
   onRegenerate,
@@ -122,6 +128,7 @@ export function MessageBubble({
   onBudgetTick,
 }: {
   message: ChatMessage;
+  question?: string; // answers only: what the user had asked
   onRetry: (id: string) => void;
   onEdit: (id: string, text: string) => boolean; // true = accepted, editor closes
   onRegenerate: (id: string) => void;
@@ -145,6 +152,14 @@ export function MessageBubble({
   // Only a message the server has saved can be forgotten
   const canForget =
     isUser && onForget && message.status !== "pending" && message.status !== "failed";
+
+  // An answer to a question can be kept as a flashcard, not the app's own cards and approval requests
+  const canKeep = !isUser && !!question && !message.forgotten && !message.cards && !message.proposal;
+  // Where a kept card says it is from. Web wins over documents, and an answer that cites nothing is the AI's own.
+  const origin = web.some((item) => item.number !== null)
+    ? "web"
+    : hasOldStyleCitations(message.content) || citationOrder(message.content, sources.length).size > 0 ? "own" : "ai";
+  const [keeping, setKeeping] = useState<"no" | "open" | "saved">("no");
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -363,7 +378,34 @@ export function MessageBubble({
                 <span>Search the web</span>
               </button>
             )}
+            {canKeep && keeping === "no" && (
+              <button
+                type="button"
+                className="action-button"
+                onClick={() => setKeeping("open")}
+                disabled={actionsDisabled}
+                title="Keep this answer to study it later"
+              >
+                <span>Save as flashcard</span>
+              </button>
+            )}
           </div>
+        )}
+        {canKeep && keeping === "open" && (
+          <SignedOutContext value={onAuthError ?? NOTHING}>
+            <KeepCardForm
+              question={question}
+              text={message.content}
+              origin={origin}
+              onSaved={() => setKeeping("saved")}
+              onCancel={() => setKeeping("no")}
+            />
+          </SignedOutContext>
+        )}
+        {keeping === "saved" && (
+          <p className="remembered-note" role="status">
+            Saved as a flashcard{" · "}<Link to="/study">Open Study</Link>
+          </p>
         )}
 
         {/* Only old answers: they name files in the text and have no markers */}

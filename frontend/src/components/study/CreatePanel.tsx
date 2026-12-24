@@ -1,8 +1,10 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { UnauthorizedError, createCard, generateCards } from "../../api";
 import { localToday } from "../../services/localDay";
 import type { GenerateResult, StudyCounts } from "../../types";
 import { CardForm } from "./CardForm";
+import { MAKE_HASH } from "./makeLink";
 import { ALREADY_SAVED, useSignedOut } from "./signedOut";
 
 const MAX_COUNT = 20;
@@ -35,6 +37,16 @@ export function CreatePanel({
   const [written, setWritten] = useState(false);
   const signedOut = useSignedOut();
   const sending = useRef(false);
+
+  // Coming from "Make flashcards" in the Library: show this part, which is far down on a phone
+  const makeBox = useRef<HTMLElement>(null);
+  const wanted = useLocation().hash === MAKE_HASH;
+  const ready = chosen.length > 0;
+  useEffect(() => {
+    if (!wanted || !ready) return;
+    makeBox.current?.scrollIntoView?.({ block: "center" });
+    makeBox.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [wanted, ready]);
 
   const make = async () => {
     if (sending.current || chosen.length === 0) return;
@@ -75,7 +87,7 @@ export function CreatePanel({
         </button>
       </section>
 
-      <section className="study-panel" aria-labelledby="study-make-title">
+      <section ref={makeBox} className="study-panel" aria-labelledby="study-make-title">
         <h2 id="study-make-title">Make flashcards</h2>
         <p className="study-muted">
           {chosen.length === 0

@@ -1,14 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { createCard } from "../../api";
 import type { OutsideKind, StudyTalk, StudyTurn } from "../../hooks/useStudyAsk";
-import { localToday } from "../../services/localDay";
 import type { StudyExtra } from "../../types";
-import { withoutCitations } from "../citations";
 import { SafeMarkdown } from "../SafeMarkdown";
 import { WebSources } from "../WebSourceList";
 import { webSources } from "../webSources";
-import { CardForm } from "./CardForm";
-import { ALREADY_SAVED } from "./signedOut";
+import { KeepCardForm } from "./KeepCardForm";
 
 const MAX_QUESTION = 1000;
 
@@ -41,12 +37,12 @@ function KeepAsCard({ question, text, origin, onSaved }: {
 
   if (state === "open") {
     return (
-      <CardForm
-        title="Save as flashcard"
-        initial={{ question, answer: withoutCitations(text).trim(), topic: "" }}
+      <KeepCardForm
+        question={question}
+        text={text}
+        origin={origin}
         onCancel={() => setState("idle")}
-        onSave={async (card) => {
-          if (!(await createCard({ ...card, origin }, localToday()))) throw new Error(ALREADY_SAVED);
+        onSaved={() => {
           setState("saved");
           onSaved();
         }}

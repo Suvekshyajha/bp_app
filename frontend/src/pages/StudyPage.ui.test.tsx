@@ -222,6 +222,14 @@ describe("making flashcards", () => {
     expect(await screen.findByText(/\(n\)/)).toBeTruthy();
   });
 
+  it("is ready to press when coming from the Library, but makes nothing by itself", async () => {
+    open([], "/study?docs=bio#make");
+    await screen.findByText(/From the document you ticked/);
+
+    await waitFor(() => expect(document.activeElement).toBe(button("Make flashcards")));
+    expect(api.generateCards).not.toHaveBeenCalled();
+  });
+
   it("cannot be pressed with nothing ticked", async () => {
     open([]);
     await screen.findByText("Tick at least one document under Sources.");

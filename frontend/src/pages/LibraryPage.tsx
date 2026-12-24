@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { UnauthorizedError, fetchOriginal } from "../api";
 import type { DocumentInfo } from "../types";
 import { useDocuments } from "../hooks/useDocuments";
@@ -11,6 +12,7 @@ import {
 } from "../components/documentStatus";
 import { ACCEPTED_EXTENSIONS, IMAGE_EXTENSIONS, MAX_TOTAL_MB } from "../services/documentLimits";
 import { FileIcon, SearchIcon, TrashIcon, UploadIcon } from "../components/Icons";
+import { makeCardsLink } from "../components/study/makeLink";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 
 // How long a downloaded file stays readable for the tab or the download
@@ -303,6 +305,11 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
                         </div>
 
                         <div className="lib-card-foot">
+                          {item.status === "ready" && (
+                            <Link className="lib-open" aria-label={"Make flashcards from " + item.filename} to={makeCardsLink(item.id)}>
+                              Make flashcards
+                            </Link>
+                          )}
                           {item.hasOriginal && (
                             <button
                               type="button"
