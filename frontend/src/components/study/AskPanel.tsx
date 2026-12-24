@@ -4,7 +4,7 @@ import type { StudyExtra } from "../../types";
 import { SafeMarkdown } from "../SafeMarkdown";
 import { WebSources } from "../WebSourceList";
 import { webSources } from "../webSources";
-import { KeepCardForm } from "./KeepCardForm";
+import { KeepAsCard } from "./KeepAsCard";
 
 const MAX_QUESTION = 1000;
 
@@ -25,45 +25,6 @@ const OUTSIDE: Record<OutsideKind, { title: string; empty: string; ask: string; 
   },
 };
 const KINDS: OutsideKind[] = ["web", "ai"];
-
-// A button that turns a text into a flashcard, through a form the user can change first
-function KeepAsCard({ question, text, origin, onSaved }: {
-  question: string;
-  text: string;
-  origin: "own" | OutsideKind;
-  onSaved: () => void;
-}) {
-  const [state, setState] = useState<"idle" | "open" | "saved">("idle");
-
-  if (state === "open") {
-    return (
-      <KeepCardForm
-        question={question}
-        text={text}
-        origin={origin}
-        onCancel={() => setState("idle")}
-        onSaved={() => {
-          setState("saved");
-          onSaved();
-        }}
-      />
-    );
-  }
-
-  if (state === "saved") {
-    return (
-      <p className="study-done" role="status">
-        Saved as a flashcard.
-      </p>
-    );
-  }
-
-  return (
-    <button type="button" className="study-button" onClick={() => setState("open")}>
-      Save as flashcard
-    </button>
-  );
-}
 
 function Turn({ turn, talk, onCardSaved }: { turn: StudyTurn; talk: StudyTalk; onCardSaved: () => void }) {
   const { waiting } = talk;

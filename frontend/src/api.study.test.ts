@@ -9,6 +9,8 @@ import {
   getCards,
   getDueCards,
   getStudyCounts,
+  makeGuide,
+  makeQuiz,
   reviewCard,
   updateCard,
 } from "./api";
@@ -128,6 +130,19 @@ describe("Study api", () => {
       { question: "Q?", document_ids: ["d1"], extra: "web", only_extra: true, earlier: [{ question: "P?", answer: "B" }] },
     ]);
     expect(found).toEqual({ covered: true, answer: "A [C1].", sources: [source], extra: "More.", extraKind: "ai", extraSources: [] });
+  });
+
+  it("makes a quiz and a study guide and maps them", async () => {
+    const question = { topic: "", question: "Q?", options: ["a", "b", "c", "d"], correct: 2, reason: "", passage: "P.", page: null };
+    const quizMock = mockFetch(200, { questions: [{ ...question, document_name: "Notes.pdf" }] });
+    expect(await makeQuiz(["d1"], 5)).toEqual([{ ...question, documentName: "Notes.pdf" }]);
+    expect([quizMock.mock.calls[0][0], JSON.parse(quizMock.mock.calls[0][1].body)]).toEqual([
+      API_BASE_URL + "/api/study/quiz", { document_ids: ["d1"], count: 5 },
+    ]);
+
+    const guideMock = mockFetch(200, { guide: "### A", sources: [], document_names: ["Notes.pdf"], partial: true });
+    expect(await makeGuide(["d1"])).toEqual({ guide: "### A", sources: [], documentNames: ["Notes.pdf"], partial: true });
+    expect(guideMock.mock.calls[0][0]).toBe(API_BASE_URL + "/api/study/guide");
   });
 
   it("saves a new card and says when it was already there", async () => {

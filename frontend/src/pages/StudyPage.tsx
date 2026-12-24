@@ -3,6 +3,8 @@ import { AskPanel } from "../components/study/AskPanel";
 import { CardList } from "../components/study/CardList";
 import { CreatePanel } from "../components/study/CreatePanel";
 import { FlashCard } from "../components/study/FlashCard";
+import { GuidePanel } from "../components/study/GuidePanel";
+import { QuizPanel } from "../components/study/QuizPanel";
 import { SignedOutContext } from "../components/study/signedOut";
 import { SourcesPanel } from "../components/study/SourcesPanel";
 import { WorkspaceShell } from "../components/WorkspaceShell";
@@ -12,7 +14,7 @@ import { useStudySources } from "../hooks/useStudySources";
 
 const GRADE_KEYS = { "1": "again", "2": "good", "3": "easy" } as const;
 
-type Tab = "ask" | "review" | "cards";
+type Tab = "ask" | "review" | "quiz" | "guide" | "cards";
 
 // Study from your own documents: choose them, ask about them, and learn with flashcards. Answers and cards come
 // from the notes; anything else is made only when asked for and is always labelled (see AskPanel).
@@ -21,7 +23,7 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
   const talk = useStudyAsk(onLogout);
   const session = useStudySession(onLogout);
   const [tab, setTab] = useState<Tab>("ask");
-  const [listed, setListed] = useState(false); // the card list is read when its tab is first opened
+  const [opened, setOpened] = useState<Tab[]>([]); // a tab's part is made when it is first opened, and then stays
   const [version, setVersion] = useState(0); // goes up when cards were made, so the list is read again
   const { current, revealed, reveal, grade, reload } = session;
   const cardsMade = () => {
@@ -66,6 +68,8 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
   const tabs: { id: Tab; label: string }[] = [
     { id: "ask", label: "Ask" },
     { id: "review", label: "Review" + (session.counts.due > 0 ? ` (${session.counts.due})` : "") },
+    { id: "quiz", label: "Quiz" },
+    { id: "guide", label: "Study guide" },
     { id: "cards", label: "All cards" },
   ];
 
@@ -75,7 +79,7 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
         <div className="study-inner">
           <header className="study-head">
             <h1>Study</h1>
-            <p>Choose your notes, ask questions about them, and remember them with flashcards.</p>
+            <p>Choose your notes, ask questions about them, test yourself, and remember them with flashcards.</p>
           </header>
 
           <SignedOutContext value={onLogout}>
@@ -94,7 +98,7 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
                       aria-controls="study-tabpanel"
                       onClick={() => {
                         setTab(item.id);
-                        if (item.id === "cards") setListed(true);
+                        setOpened((now) => (now.includes(item.id) ? now : [...now, item.id]));
                       }}
                     >
                       {item.label}
@@ -103,7 +107,8 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
                 </div>
 
                 <div id="study-tabpanel" role="tabpanel" aria-labelledby={"study-tab-" + tab}>
-                  {/* Ask and All cards stay in the page when another tab is open: a form may hold typed text */}
+                  {/* All but Review stay in the page when another tab is open: a form may hold typed text, and a
+                      quiz or guide would be lost */}
                   <div hidden={tab !== "ask"}>
                     <AskPanel talk={talk} chosen={sources.chosen} onCardSaved={cardsMade} />
                   </div>
@@ -139,7 +144,19 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
                     </>
                   )}
 
-                  {listed && (
+                  {opened.includes("quiz") && (
+                    <div hidden={tab !== "quiz"}>
+                      <QuizPanel chosen={sources.chosen} onCardSaved={cardsMade} />
+                    </div>
+                  )}
+
+                  {opened.includes("guide") && (
+                    <div hidden={tab !== "guide"}>
+                      <GuidePanel chosen={sources.chosen} />
+                    </div>
+                  )}
+
+                  {opened.includes("cards") && (
                     <div hidden={tab !== "cards"}>
                       <CardList chosen={sources.chosen} version={version} onChanged={() => void reload()} />
                     </div>

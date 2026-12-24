@@ -1,6 +1,6 @@
-import { useState } from "react";
 import type { StudyCard, StudyGrade } from "../../types";
 import { SafeMarkdown } from "../SafeMarkdown";
+import { Passage } from "./Passage";
 
 const GRADES: { grade: StudyGrade; label: string; key: string; hint: string }[] = [
   { grade: "again", label: "Again", key: "1", hint: "I did not know it" },
@@ -10,28 +10,11 @@ const GRADES: { grade: StudyGrade; label: string; key: string; hint: string }[] 
 
 // Where the card came from: the text behind it (on request), or that it is not from the notes
 export function CardSource({ card }: { card: StudyCard }) {
-  const [open, setOpen] = useState(false);
-
   if (card.origin === "own") return <p className="study-muted">Saved by you</p>;
   if (card.origin === "web") return <p className="study-outside-note">From the web, not from your notes</p>;
   if (card.origin === "ai") return <p className="study-outside-note">From the AI, not from your notes</p>;
 
-  return (
-    <div className="flash-source">
-      <button type="button" className="study-link" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        {open ? "Hide source" : "Show source"}
-      </button>
-      {open && (
-        <figure>
-          <blockquote>{card.passage}</blockquote>
-          <figcaption>
-            {card.sourceName}
-            {card.page !== null ? " · page " + card.page : ""}
-          </figcaption>
-        </figure>
-      )}
-    </div>
-  );
+  return <Passage passage={card.passage} name={card.sourceName} page={card.page} />;
 }
 
 // One large card. The answer is not in the page at all until the card is turned (a click, Space or Enter).

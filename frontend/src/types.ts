@@ -381,6 +381,24 @@ export interface GenerateResult {
   documentNames: string[]; // the documents that gave cards
 }
 
+export interface QuizQuestion {
+  topic: string;
+  question: string;
+  options: string[];
+  correct: number; // the place of the right option
+  reason: string; // "" when the notes did not support the one that was given
+  passage: string; // the text of the notes that proves the answer
+  documentName: string;
+  page: number | null;
+}
+
+export interface StudyGuide {
+  guide: string; // Markdown whose [C1] labels count `sources`
+  sources: RetrievedMessage[];
+  documentNames: string[];
+  partial: boolean; // some of the notes were not read
+}
+
 // What may be added to an answer from the notes, when the user asks for it
 export type StudyExtra = "" | "web" | "ai";
 

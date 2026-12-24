@@ -19,6 +19,7 @@ import type {
   JournalList,
   JournalSummaryResult,
   GenerateResult,
+  QuizQuestion,
   RetrievedMessage,
   StudyAnswer,
   StudyCard,
@@ -26,6 +27,7 @@ import type {
   StudyCounts,
   StudyExtra,
   StudyGrade,
+  StudyGuide,
   StudyOrigin,
 } from "./types";
 
@@ -809,6 +811,22 @@ export async function generateCards(documentIds: string[], count: number, today:
     "POST", "/generate", { document_ids: documentIds, count, today }, "Flashcards could not be made.",
   );
   return { saved: body.saved, skipped: body.skipped, documentNames: body.document_names };
+}
+
+// A multiple-choice quiz from up to 5 documents. Nothing is saved.
+export async function makeQuiz(documentIds: string[], count: number): Promise<QuizQuestion[]> {
+  const body = await sendStudy<{ questions: (Omit<QuizQuestion, "documentName"> & { document_name: string })[] }>(
+    "POST", "/quiz", { document_ids: documentIds, count }, "The quiz could not be made.",
+  );
+  return body.questions.map(({ document_name, ...question }) => ({ ...question, documentName: document_name }));
+}
+
+// A study guide from up to 5 documents. Nothing is saved.
+export async function makeGuide(documentIds: string[]): Promise<StudyGuide> {
+  const body = await sendStudy<{ guide: string; sources: RetrievedMessage[]; document_names: string[]; partial: boolean }>(
+    "POST", "/guide", { document_ids: documentIds }, "The study guide could not be made.",
+  );
+  return { guide: body.guide, sources: body.sources, documentNames: body.document_names, partial: body.partial };
 }
 
 // Asks a question about the chosen documents. `extra` also asks for a part from the web or from the AI's own

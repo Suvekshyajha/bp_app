@@ -98,7 +98,7 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Automated tests:** orchestrator, retriever, ingestion, shared-package and frontend suites; each one prints its own test count (see [Tests](#tests)).
 
-- **Study mode:** on the **Study** page (`/study`) tick up to 5 of your documents (or upload one there), ask your own questions about them, and make flashcards from them. Answers come from your notes only, unless you ask for a part from the web or from the AI, which always stands in its own labelled box. You grade each card Again, Good or Easy; plain code (not the AI) decides when it comes back. See [Study mode](#study-mode).
+- **Study mode:** on the **Study** page (`/study`) tick up to 5 of your documents (or upload one there), ask your own questions about them, and make flashcards, a multiple-choice quiz or a study guide from them. Answers come from your notes only, unless you ask for a part from the web or from the AI, which always stands in its own labelled box. You grade each card Again, Good or Easy; plain code (not the AI) decides when it comes back. See [Study mode](#study-mode).
 
 ## How it works (in plain words)
 
@@ -268,7 +268,8 @@ Each assistant message in the messages route also has `results`: the sources (do
 - `GET /api/study/cards/due?today=&limit=` returns the cards due on or before `today` (most overdue first, `limit` 1 to 50) and the counts `{total, due, new, reviewed_today}`. `GET /api/study/counts?today=` returns only the counts.
 - `POST /api/study/cards/{id}/review` with `{"grade": "again" | "good" | "easy", "today": ...}` moves the card on and returns it. Any other grade is `422`.
 - `GET /api/study/cards` lists the newest cards, `?document_id=` those of one document. `POST /api/study/cards` with `{"question", "answer", "topic", "origin": "own" | "web" | "ai", "today"}` saves a card the user wrote or kept from an answer and returns `{saved: 1 | 0}` (0: it was already there; `409`: the cards are full). `PUT /api/study/cards/{id}` with `{"question", "answer", "topic"}` edits one, `DELETE` removes it.
-- `POST /api/study/generate` with `{"document_ids": [1 to 5], "count": 1 to 20, "today": ...}` makes flashcards and returns `{saved, skipped, document_names}`. It asks the model up to 5 times, so it has its own limit (`STUDY_GENERATE_RATE_LIMIT`, 10 an hour).
+- `POST /api/study/generate` with `{"document_ids": [1 to 5], "count": 1 to 20, "today": ...}` makes flashcards and returns `{saved, skipped, document_names}`. It asks the model up to 5 times, so it has its own limit (`STUDY_GENERATE_RATE_LIMIT`, 10 an hour, shared with the two calls below).
+- `POST /api/study/quiz` with `{"document_ids": [1 to 5], "count": 1 to 20}` returns `{questions: [{topic, question, options, correct, reason, passage, document_name, page}]}` (`correct` is the place of the right option, from 0). `POST /api/study/guide` with `{"document_ids": [1 to 5]}` returns `{guide, sources, document_names, partial}` (`partial`: some of the notes were not read). Neither saves anything.
 - `POST /api/study/ask` with `{"question", "document_ids": [1 to 5], "extra": "" | "web" | "ai", "only_extra": false, "earlier": [{"question", "answer"}]}` answers from those documents and returns `{covered, answer, sources, extra, extra_kind, extra_sources}`. `covered` is false when the notes do not answer it. `extra` is text from outside the notes, only when asked for. Nothing is saved. `409`: a document is still being prepared. `STUDY_ASK_RATE_LIMIT` (20 a minute); each question also counts as one of the day's chat messages.
 - Another user's card or document is `404`; an id that is not a UUID is `404` without asking any service. `STUDY_RATE_LIMIT` (120) requests a minute for everything else.
 
@@ -527,7 +528,7 @@ All limits are sliding windows kept in the orchestrator's memory. Over a limit t
 | Fact changes, forget / remember, per user | 30 per 60 s | `AI_WRITE_LIMIT` |
 | Tracker requests, per user | 120 per 60 s | `RECORDS_RATE_LIMIT` |
 | Study page requests, per user | 120 per 60 s | `STUDY_RATE_LIMIT` |
-| Making flashcards, per user | 10 per hour | `STUDY_GENERATE_RATE_LIMIT` |
+| Making flashcards, quizzes and study guides (together), per user | 10 per hour | `STUDY_GENERATE_RATE_LIMIT` |
 | Questions on the Study page, per user | 20 per 60 s | `STUDY_ASK_RATE_LIMIT` |
 | Chat messages, per user per day | 300 per 24 h | `CHAT_DAILY_LIMIT` |
 | Everything that asks the AI (chat messages, journal summaries, question sets, continued chats), everyone together per day | 2,000 per 24 h | `GLOBAL_CHAT_DAILY_LIMIT` |
@@ -1524,6 +1525,10 @@ Study from your own documents. Open **Study** (`/study`) and tick up to 5 ready 
 **Ask.** Type any question. The answer comes from the ticked documents, with labels that open the passage. If the notes do not answer it, the page says so. Text from outside the notes is made only when you ask for it (**Notes + web**, **Notes + AI**, or the buttons under an answer) and always stands in its own box titled "not from your notes"; the app writes that title, not the model. The talk is not saved: it ends when you leave the page. **Save as flashcard** keeps an answer, after you have had a chance to change it. Answers in the chat have the same button; a card kept there is marked as from the web or from the AI unless the answer cites your documents.
 
 **Flashcards.** **Make flashcards** writes 1 to 20 cards from the ticked documents (your notes only; the same button on a document in the Library brings you here with it ticked), and **Write a card** makes one of your own. Under **Review**, read the question, turn the card (click it, or press Space), and grade yourself **Again** (1), **Good** (2) or **Easy** (3). **All cards** lists them to read, edit or delete.
+
+**Quiz.** 5 to 20 multiple-choice questions from the ticked documents. After each answer you see why, and the passage behind **Show source**. At the end you get a score, can practise the missed ones again, and can keep each of them as a flashcard. Questions pass the same checks as flashcards, and code puts the options in a random order. That the other three options are wrong is the model's word: code cannot check it, so look at the source when an answer surprises you.
+
+**Study guide.** The key points of the ticked documents under headings, the key terms, and questions to check yourself. The model reads the notes in parts and fills in fields; code keeps a point only if the passage it names supports it, and writes the source label on it. A guide that could not cover all of the notes (a long document is sampled) says so. A quiz and a guide are not saved: they end when you leave the page.
 
 **What a card holds.** A topic, a question, an answer (one short sentence, a few points and sometimes an example), and where it came from: your notes (with the passage, file name and page behind **Show source**), yourself, the web or the AI. Topic, question, answer, passage and file name are encrypted at rest in the records service, with its own keys.
 
