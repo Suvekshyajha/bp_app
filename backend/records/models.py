@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, Date, Index, String
+from sqlalchemy import Boolean, Column, Date, Index, Integer, String
 from sqlalchemy.orm import deferred
 
 from common.crypto import EncryptedText
@@ -88,3 +88,33 @@ class TrackerRecord(Base):
     updated_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
 
     __table_args__ = (Index("ix_tracker_user_date", "user_id", "entry_date"),)
+
+
+class StudyCard(Base):
+    """A question the user can review, made from one passage of one of their documents (see study_repo.py).
+
+    The passage is a copy of the chunk the question came from, so the source can be shown after the
+    document is gone from the search index; it is deleted with the document. Question, answer, passage
+    and the document's name are encrypted. The schedule fields are plain numbers and days.
+    """
+
+    __tablename__ = "study_cards"
+
+    id = Column(String, primary_key=True)  # uuid5 of user, document, chunk and question: saving twice adds nothing
+    user_id = Column(String, nullable=False, index=True)
+    document_id = Column(String, nullable=False, index=True)
+    chunk_index = Column(Integer, nullable=False)
+    page = Column(Integer, nullable=True)
+    source_name = Column(EncryptedText, nullable=False)
+    passage = Column(EncryptedText, nullable=False)
+    question = Column(EncryptedText, nullable=False)
+    answer = Column(EncryptedText, nullable=False)
+    due_on = Column(Date, nullable=False)  # a calendar day, never shifted
+    interval_days = Column(Integer, nullable=False, default=0)
+    ease = Column(Integer, nullable=False, default=250)
+    reps = Column(Integer, nullable=False, default=0)
+    lapses = Column(Integer, nullable=False, default=0)
+    last_reviewed = Column(Date, nullable=True)
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (Index("ix_study_user_due", "user_id", "due_on"),)
