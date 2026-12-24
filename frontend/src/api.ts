@@ -1,3 +1,4 @@
+import type { ServiceAnswer } from "./services/systemMetrics";
 import { API_BASE_URL } from "./config";
 import type {
   AdminUsers,
@@ -195,6 +196,11 @@ export async function getAdminUsers(): Promise<AdminUsers> {
       openSessions: user.open_sessions,
     })),
   };
+}
+
+// The numbers of every service, asked by the server
+export async function getSystemMetrics(): Promise<ServiceAnswer[]> {
+  return (await getJson<{ services: ServiceAnswer[] }>("/api/admin/metrics")).services;
 }
 
 const adminPath = (id: string, action: string) => "/api/admin/users/" + encodeURIComponent(id) + "/" + action;

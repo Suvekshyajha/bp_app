@@ -16,6 +16,7 @@ import { LibraryPage } from "./pages/LibraryPage";
 import { JournalPage } from "./pages/JournalPage";
 import { StudyPage } from "./pages/StudyPage";
 import { ExpensePage } from "./pages/ExpensePage";
+import { SystemPage } from "./pages/SystemPage";
 import { UsagePage } from "./pages/UsagePage";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
@@ -128,7 +129,8 @@ export default function App() {
             )
           }
         />
-        {/* Only an administrator has this page; the server answers 404 to anyone else as well */}
+        {/* Only an administrator has these pages; the server answers 404 to anyone else as well */}
+        <Route path="/system" element={gate((me) => (me.isAdmin ? <SystemPage displayName={me.displayName} onLogout={logOut} /> : <Navigate to="/chat" replace />))} />
         <Route path="/usage" element={gate((me) => (me.isAdmin ? <UsagePage displayName={me.displayName} onLogout={logOut} /> : <Navigate to="/chat" replace />))} />
         <Route path="*" element={<Navigate to={identity ? (identity.mustChangePassword ? "/account" : "/chat") : "/login"} replace />} />
       </Routes>

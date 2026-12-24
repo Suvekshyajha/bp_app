@@ -337,6 +337,21 @@ export interface TrackerList {
   checklist: boolean; // a spending list whose items are ticked off; its prices may wait
 }
 
+// The numbers one service serves about itself (common/metrics.py): counts and times only
+export interface ServiceMetrics {
+  service: string;
+  uptime_seconds: number;
+  bucket_bounds: number[]; // seconds
+  providers: Record<string, {
+    limit: number;
+    in_flight: number;
+    breaker: { state: "closed" | "open" | "half_open"; failures: number; retry_in_seconds: number };
+    ops: Record<string, { calls: number; outcomes: Record<string, number>; total_seconds: number; max_seconds: number; buckets: number[] }>;
+  }>;
+  caches: Record<string, { hits: number; misses: number }>;
+  tokens: { step: string; model: string; calls: number; prompt: number; completion: number }[];
+}
+
 // One line of the totals the server added up
 export interface ExpenseTotal {
   category: string;

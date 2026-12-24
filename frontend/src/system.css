@@ -1,0 +1,61 @@
+/* The administrator's System page. Its colours are the ones of .library-page in index.css. */
+.system-inner { display: grid; max-width: 1240px; gap: 22px; margin: 0 auto; padding: 26px clamp(14px, 2.4vw, 32px) 56px; }
+.system-inner > *, .system-card > * { min-width: 0; }
+.system-page h1 { margin: 0; font-size: 32px; letter-spacing: -0.02em; line-height: 1.2; }
+.system-page header p { margin: 6px 0 0; color: var(--text-muted); font-size: 17px; }
+.system-page h2 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
+.system-page h3 { margin: 14px 0 0; font-size: 16px; }
+.system-quiet { margin: 0; color: var(--text-muted); font-size: 15px; line-height: 1.55; }
+.system-page small { display: block; color: var(--text-muted); font-size: 14px; font-weight: 400; line-height: 1.45; }
+.system-banner { display: grid; gap: 10px; padding: 18px 22px; border: 1px solid var(--success); border-radius: 18px; background: var(--success-soft); color: var(--success-ink); }
+.system-banner.is-bad { border-color: var(--error); background: var(--error-soft); color: var(--error-ink); }
+.system-banner ul { display: grid; gap: 6px; margin: 0; padding-left: 20px; color: var(--text); font-size: 16px; line-height: 1.5; }
+
+.system-services { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin: 12px 0 0; padding: 0; list-style: none; }
+.system-services li, .system-card { border: 1px solid var(--border); border-radius: 18px; background: var(--surface); }
+.system-services li { display: grid; align-content: start; gap: 4px; padding: 16px 18px; font-size: 15px; }
+.system-services strong { margin-top: 4px; font-size: 18px; }
+.system-services small { margin-top: 4px; }
+.system-state { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 650; white-space: nowrap; }
+.system-state i { width: 10px; height: 10px; border-radius: 50%; background: var(--text-muted); }
+.system-state.is-good i { background: var(--success); }
+.system-state.is-bad { color: var(--error-ink); }
+.system-state.is-bad i { border-radius: 2px; background: var(--error); }
+.system-state.is-warn i { border-radius: 2px; background: var(--warning-ink); transform: rotate(45deg); }
+.system-state.is-idle { color: var(--text-muted); font-weight: 500; }
+
+.system-card { display: grid; align-content: start; gap: 14px; padding: 20px 22px; }
+.system-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 22px; }
+.system-card summary { min-height: 44px; margin: -10px 0; font-size: 18px; font-weight: 700; line-height: 44px; cursor: pointer; }
+.system-page :is(summary, [tabindex]):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.system-scroll { overflow-x: auto; }
+.system-scroll table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.system-scroll :is(th, td) { padding: 11px 12px 11px 0; border-bottom: 1px solid var(--border-soft); text-align: left; vertical-align: top; }
+.system-scroll thead th { color: var(--text-muted); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.system-scroll tbody th { font-size: 16px; font-weight: 650; overflow-wrap: anywhere; }
+
+.system-bars { display: flex; height: 130px; align-items: stretch; gap: 3px; margin: 0; padding: 0; border-bottom: 1px solid var(--border); list-style: none; }
+.system-bars li { display: flex; min-width: 0; flex: 1; flex-direction: column; justify-content: flex-end; gap: 2px; }
+.system-bars li:hover { background: var(--lavender); }
+.system-bars i { min-height: 3px; border-radius: 4px 4px 0 0; background: var(--primary); }
+.system-bars i.is-failed { background: var(--error); }
+.system-bars i + i { border-radius: 0; }
+.system-ends { display: flex; justify-content: space-between; margin: -8px 0 0; color: var(--text-muted); font-size: 13px; }
+.system-tokens { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.system-tokens li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.system-tokens strong { font-size: 16px; overflow-wrap: anywhere; }
+.system-tokens :is(.system-share, small) { grid-column: 1 / -1; }
+.system-tokens small { overflow-wrap: anywhere; }
+.system-share i { display: block; height: 10px; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--primary); }
+
+@media (max-width: 1023px) { .system-pair { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) {
+  /* Each row of a table becomes a small card, so nothing has to be scrolled sideways */
+  .system-scroll :is(table, tbody, tr, th, td) { display: block; }
+  .system-scroll thead { display: none; }
+  .system-scroll tr { padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .system-scroll tbody :is(th, td) { padding: 3px 0; border: 0; }
+  .system-scroll td { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); }
+  .system-scroll td::before { color: var(--text-muted); content: attr(data-label); }
+  .system-scroll td small { grid-column: 2; }
+}

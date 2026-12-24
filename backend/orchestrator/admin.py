@@ -19,6 +19,7 @@ from auth import end_all_sessions, hash_password, is_admin, require_admin
 from database import get_db
 from models import AdminUser, BlockedUser, PasswordReset, User, UserSession
 from rate_limit import chat_daily_limiter, login_account_limiter
+import system_metrics
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,13 @@ def list_users(admin: User = Depends(require_admin), db: Session = Depends(get_d
             for user in users
         ],
     }
+
+
+@router.get("/metrics")
+async def read_metrics(admin: User = Depends(require_admin)):
+    """The numbers of all services together: counts and times only."""
+
+    return {"services": await system_metrics.collect()}
 
 
 @router.post("/users/{user_id}/block")

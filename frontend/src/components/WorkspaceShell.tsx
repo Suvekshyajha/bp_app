@@ -1,6 +1,6 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ChartIcon, ChatIcon, FileIcon, JournalIcon, StudyIcon, LogoIcon, LogoutIcon, MenuIcon, PlusIcon, UsersIcon, WalletIcon } from "./Icons";
+import { ChartIcon, ChatIcon, FileIcon, JournalIcon, StudyIcon, LogoIcon, LogoutIcon, MenuIcon, PlusIcon, PulseIcon, UsersIcon, WalletIcon } from "./Icons";
 import { getIdentity } from "../services/identity";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -14,7 +14,10 @@ const LINKS = [
 ] as const;
 
 // Shown only to an administrator (the server refuses anyone else on its own)
-const ADMIN_LINK = { id: "usage", to: "/usage", label: "Usage", icon: <UsersIcon /> } as const;
+const ADMIN_LINKS = [
+  { id: "usage", to: "/usage", label: "Usage", icon: <UsersIcon /> },
+  { id: "system", to: "/system", label: "System", icon: <PulseIcon /> },
+] as const;
 
 // The frame of the pages beside the chat: sidebar, top bar and, on a phone,
 // the same sliding menu the chat page uses.
@@ -26,7 +29,7 @@ export function WorkspaceShell({
   canLeave = () => true,
   children,
 }: {
-  current: "library" | "journal" | "expenses" | "study" | "insights" | "account" | "usage";
+  current: "library" | "journal" | "expenses" | "study" | "insights" | "account" | "usage" | "system";
   title: string;
   displayName: string;
   onLogout: () => void;
@@ -63,7 +66,7 @@ export function WorkspaceShell({
             <PlusIcon /> New chat
           </button>
           <nav className="workspace-nav" aria-label="Sections">
-            {(getIdentity()?.isAdmin ? [...LINKS, ADMIN_LINK] : LINKS).map((link) => (
+            {(getIdentity()?.isAdmin ? [...LINKS, ...ADMIN_LINKS] : LINKS).map((link) => (
               <Link
                 key={link.id}
                 to={link.to}

@@ -122,6 +122,7 @@ class TestWhoIsAnAdministrator:
         client = signed_in(USER)
 
         assert client.get("/api/admin/users").status_code == 404
+        assert client.get("/api/admin/metrics").status_code == 404
         for action in ("block", "unblock", "reset-password"):
             assert post(client, f"/admin/users/{target.id}/{action}").status_code == 404
 
@@ -129,6 +130,17 @@ class TestWhoIsAnAdministrator:
 
     def test_not_signed_in_is_401(self, api):
         assert TestClient(main.app).get("/api/admin/users").status_code == 401
+        assert TestClient(main.app).get("/api/admin/metrics").status_code == 401
+
+    def test_an_administrator_gets_the_numbers_of_every_service(self, api, db, monkeypatch):
+        for service in admin.system_metrics.SERVICES:
+            monkeypatch.setenv(f"{service.upper()}_METRICS_URL", "http://127.0.0.1:1")
+        make(db, ADMIN)
+
+        reply = signed_in(ADMIN).get("/api/admin/metrics")
+
+        assert [one["status"] for one in reply.json()["services"]] == ["up", "down", "down", "down", "down"]
+        assert reply.headers["cache-control"] == "no-store"
 
 
 class TestTheList:

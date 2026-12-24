@@ -29,6 +29,7 @@ describe("the Usage link", () => {
     show();
 
     expect(screen.getByRole("link", { name: "Usage" }).getAttribute("href")).toBe("/usage");
+    expect(screen.getByRole("link", { name: "System" }).getAttribute("href")).toBe("/system");
   });
 
   it("is not shown to anyone else", () => {

@@ -17,6 +17,7 @@ vi.mock("./pages/LibraryPage", () => ({ LibraryPage: () => <p>the library page</
 vi.mock("./pages/JournalPage", () => ({ JournalPage: () => <p>the journal page</p> }));
 vi.mock("./pages/ExpensePage", () => ({ ExpensePage: () => <p>the tracker page</p> }));
 vi.mock("./pages/UsagePage", () => ({ UsagePage: () => <p>the usage page</p> }));
+vi.mock("./pages/SystemPage", () => ({ SystemPage: () => <p>the system page</p> }));
 vi.mock("./pages/AccountPage", () => ({
   AccountPage: ({ forced }: { forced?: boolean }) => <p>{forced ? "the account page (forced)" : "the account page"}</p>,
 }));
@@ -52,6 +53,15 @@ describe("which page is reached", () => {
 
     expect(await screen.findByText("the chat page")).toBeTruthy();
     expect(screen.queryByText("the usage page")).toBeNull();
+  });
+
+  it("keeps the System page for administrators too", async () => {
+    openAt("/system", { is_admin: true });
+    expect(await screen.findByText("the system page")).toBeTruthy();
+
+    cleanup();
+    openAt("/system", { is_admin: false });
+    expect(await screen.findByText("the chat page")).toBeTruthy();
   });
 
   it("does not trust a stored admin flag: the server's answer decides", async () => {
