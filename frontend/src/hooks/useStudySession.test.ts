@@ -18,7 +18,7 @@ const reviewMock = vi.mocked(reviewCard);
 function card(id: string): StudyCard {
   return {
     id, documentId: "d1", sourceName: "Notes.pdf", chunkIndex: 0, page: 3,
-    passage: "Passage " + id, question: "Question " + id + "?", answer: "Answer " + id, dueOn: "2026-12-24", reps: 0,
+    passage: "Passage " + id, question: "Question " + id + "?", answer: "Answer " + id, topic: "", origin: "notes", dueOn: "2026-12-24", reps: 0,
   };
 }
 
