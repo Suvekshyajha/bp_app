@@ -1527,7 +1527,7 @@ Study from your own documents. Open **Study** (`/study`) and tick up to 5 ready 
 
 **What a card holds.** A topic, a question, an answer (one short sentence, a few points and sometimes an example), and where it came from: your notes (with the passage, file name and page behind **Show source**), yourself, the web or the AI. Topic, question, answer, passage and file name are encrypted at rest in the records service, with its own keys.
 
-**How cards are made.** The chat service reads the documents and asks the model at most **5 times** for a run, however many documents are ticked (a long document is sampled across its whole length). The model proposes; code decides what is kept. A card is saved only if it quotes words that really stand in the passage it names, every number in its answer appears in that passage, it is within the length limits (question 300 characters, answer 1500) and it is not a repeat. The wording of the explanation itself is the model's, so check a card against its source when it matters. Passages are cleaned and wrapped in delimiters, and the prompt tells the model they are data and never instructions. A user can hold at most 2000 cards.
+**How cards are made.** The chat service reads the documents and asks the model at most **5 times** for a run, however many documents are ticked (about the first 24 pages of each document are read, and sampled across that length). The model proposes; code decides what is kept. A card is saved only if it quotes words that really stand in the passage it names, every number in its answer appears in that passage, it is within the length limits (question 300 characters, answer 1500) and it is not a repeat. A point or an example whose words mostly do not stand in the passage is left out, so facts from the model's own knowledge do not get onto a card from your notes. That is a check on words, not on meaning: compare a card with its source when it matters. Passages are cleaned and wrapped in delimiters, and the prompt tells the model they are data and never instructions. A user can hold at most 2000 cards.
 
 **When a card comes back.** Plain code in the records service, never the model:
 
@@ -1539,6 +1539,6 @@ Study from your own documents. Open **Study** (`/study`) and tick up to 5 ready 
 
 An interval never goes above 365 days. The browser sends its own calendar day (taken from the local date, never from UTC) and the server refuses a day more than one day away from its own, so a wrong clock cannot push cards years ahead.
 
-**Deleting.** Deleting a document deletes the cards made from it. If the records service is away at that moment the delete fails with a "try again" message. Nothing is lost, and trying again finishes it (every step is safe to repeat).
+**Deleting.** Deleting a document deletes the cards made from it. Cards you wrote yourself or saved from an answer stay. If the records service is away at that moment the delete fails with a "try again" message. Nothing is lost, and trying again finishes it (every step is safe to repeat).
 
 **Settings.** `STUDY_MODEL` and `STUDY_TIMEOUT_SECONDS` (retriever); `STUDY_RATE_LIMIT`, `STUDY_ASK_RATE_LIMIT`, `STUDY_GENERATE_RATE_LIMIT` and `STUDY_REQUEST_TIMEOUT_SECONDS` (orchestrator).
