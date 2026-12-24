@@ -21,6 +21,13 @@ async def test_a_call_without_the_token_is_refused(stub):
 
 
 @pytest.mark.asyncio
+async def test_a_study_call_without_the_token_is_refused(stub):
+    client, _ = stub
+
+    assert await status_of(client.StudyCounts(records_pb2.StudyCountsRequest(user_id="a", today="2026-12-24"))) == grpc.StatusCode.UNAUTHENTICATED
+
+
+@pytest.mark.asyncio
 async def test_a_call_with_a_wrong_token_is_refused_and_changes_nothing(stub, records):
     client, _ = stub
     request = records_pb2.SaveJournalRequest(user_id="a", id="e1", title="t", content="c", entry_date="2026-12-01")

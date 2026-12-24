@@ -17,6 +17,9 @@ EXPECTED_RPCS = {
     "RenameTrackerList", "DeleteTrackerList", "ClearTrackerList", "SetBudget", "ClearBudget", "GetBudgetStatus",
     # rates
     "SetRate", "ListRates", "UnitsInUse",
+    # study cards
+    "SaveStudyCards", "DueStudyCards", "ListStudyCards", "ReviewStudyCard", "StudyCounts", "DeleteStudyCard",
+    "DeleteStudyCardsForDocument",
     "Health",
 }
 

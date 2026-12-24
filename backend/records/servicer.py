@@ -18,6 +18,7 @@ import journal_repo
 import list_kinds
 import records_pb2
 import records_pb2_grpc
+import study_repo
 import tracker_budget
 import tracker_lists
 import tracker_rates
@@ -26,6 +27,8 @@ import validation
 
 MAX_IDS = 200
 MAX_MESSAGE_IDS = 1000
+MAX_STUDY_CARDS_PER_SAVE = 50
+MAX_STUDY_LIST = 200
 
 
 # ---------- Converting between our data and protobuf ----------
@@ -55,6 +58,15 @@ def _journal(item: dict) -> records_pb2.JournalEntry:
         has_content="content" in item, entry_date=_iso(item.get("entry_date")),
         preview=item.get("preview") or "", mood=item.get("mood") or 0, tags=item.get("tags") or [],
         updated_at=_stamp(item.get("updated_at")),
+    )
+
+
+def _study(item: dict) -> records_pb2.StudyCard:
+    return records_pb2.StudyCard(
+        id=item["id"], document_id=item["document_id"], source_name=item["source_name"],
+        chunk_index=item["chunk_index"], page=item["page"] or 0, has_page=item["page"] is not None,
+        passage=item["passage"], question=item["question"], answer=item["answer"],
+        due_on=_iso(item["due_on"]), interval_days=item["interval_days"], reps=item["reps"], lapses=item["lapses"],
     )
 
 
@@ -642,6 +654,100 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
         user = await self._user(request, context)
 
         return records_pb2.StringsResponse(values=sorted(await asyncio.to_thread(tracker_rates.units_in_use, user)))
+
+    # ---------- Study cards ----------
+
+    @staticmethod
+    async def _study_day(request, context) -> date:
+        found = validation.study_today(request.today)
+
+        if found is None:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid day.")
+
+        return found
+
+    @staticmethod
+    async def _study_id(value: str, context, what: str) -> str:
+        found = validation.identifier(value)
+
+        if found is None:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, f"Invalid {what}.")
+
+        return found
+
+    async def SaveStudyCards(self, request, context):
+        user = await self._user(request, context)
+        document = await self._study_id(request.document_id, context, "document")
+        day = await self._study_day(request, context)
+
+        if len(request.cards) > MAX_STUDY_CARDS_PER_SAVE:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Too many cards in one call.")
+
+        cards = [
+            {
+                "chunk_index": item.chunk_index, "page": item.page if item.has_page else None,
+                "passage": item.passage, "question": item.question, "answer": item.answer,
+            }
+            for item in request.cards
+        ]
+        saved, skipped = await asyncio.to_thread(study_repo.save_cards, user, document, request.source_name, cards, day)
+
+        return records_pb2.SaveStudyCardsResponse(saved=saved, skipped=skipped)
+
+    async def DueStudyCards(self, request, context):
+        user = await self._user(request, context)
+        day = await self._study_day(request, context)
+        found = await asyncio.to_thread(study_repo.due, user, day, min(max(request.limit, 1), 50))
+
+        return records_pb2.StudyCardsResponse(cards=[_study(item) for item in found])
+
+    async def ListStudyCards(self, request, context):
+        user = await self._user(request, context)
+        document = await self._study_id(request.document_id, context, "document")
+        found = await asyncio.to_thread(
+            study_repo.for_document, user, document, min(max(request.limit, 1), MAX_STUDY_LIST),
+        )
+
+        return records_pb2.StudyCardsResponse(cards=[_study(item) for item in found])
+
+    async def ReviewStudyCard(self, request, context):
+        user = await self._user(request, context)
+        grade = validation.study_grade(request.grade)
+
+        if grade is None:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The grade must be again, good or easy.")
+
+        card = await self._study_id(request.id, context, "card")
+        day = await self._study_day(request, context)
+        found = await asyncio.to_thread(study_repo.review, user, card, grade, day)
+
+        if found is None:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Card not found.")
+
+        return _study(found)
+
+    async def StudyCounts(self, request, context):
+        user = await self._user(request, context)
+        day = await self._study_day(request, context)
+        found = await asyncio.to_thread(study_repo.counts, user, day)
+
+        return records_pb2.StudyCountsResponse(
+            total=found["total"], due=found["due"], new=found["new"], reviewed_today=found["reviewed_today"],
+        )
+
+    async def DeleteStudyCard(self, request, context):
+        user = await self._user(request, context)
+        card = await self._study_id(request.id, context, "card")
+
+        return records_pb2.DeletedResponse(deleted=await asyncio.to_thread(study_repo.delete_card, user, card))
+
+    async def DeleteStudyCardsForDocument(self, request, context):
+        user = await self._user(request, context)
+        document = await self._study_id(request.document_id, context, "document")
+
+        return records_pb2.DeletedCountResponse(
+            deleted=await asyncio.to_thread(study_repo.delete_for_document, user, document),
+        )
 
     async def Health(self, request, context):
         return records_pb2.HealthResponse(ok=True)

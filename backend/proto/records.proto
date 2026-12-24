@@ -78,6 +78,19 @@ service RecordsService {
     rpc ListRates (UserRequest) returns (ListRatesResponse);
     rpc UnitsInUse (UserRequest) returns (StringsResponse);
 
+    // ---- Study cards: questions made from a document, and when to review them ----
+    // Days ("today") are the caller's calendar day and must be within one day of this server's UTC date.
+    rpc SaveStudyCards (SaveStudyCardsRequest) returns (SaveStudyCardsResponse);
+    // Due on or before today, the longest overdue first (limit kept between 1 and 50)
+    rpc DueStudyCards (DueStudyCardsRequest) returns (StudyCardsResponse);
+    rpc ListStudyCards (ListStudyCardsRequest) returns (StudyCardsResponse);
+    // grade is again, good or easy; NOT_FOUND when the card is not the user's
+    rpc ReviewStudyCard (ReviewStudyCardRequest) returns (StudyCard);
+    rpc StudyCounts (StudyCountsRequest) returns (StudyCountsResponse);
+    rpc DeleteStudyCard (RecordIdRequest) returns (DeletedResponse);
+    // The cards made from a document go with it
+    rpc DeleteStudyCardsForDocument (DeleteStudyCardsForDocumentRequest) returns (DeletedCountResponse);
+
     rpc Health (HealthRequest) returns (HealthResponse);
 }
 
@@ -501,4 +514,88 @@ message Rate {
 
 message ListRatesResponse {
     repeated Rate rates = 1;     // both directions
+}
+
+// ---------------------------------------------------------------- study cards
+
+message StudyCard {
+    string id = 1;
+    string document_id = 2;
+    string source_name = 3;
+    int32 chunk_index = 4;
+    int32 page = 5;
+    bool has_page = 6;
+    string passage = 7;          // the text the question came from
+    string question = 8;
+    string answer = 9;
+    string due_on = 10;          // YYYY-MM-DD
+    int32 interval_days = 11;
+    int32 reps = 12;
+    int32 lapses = 13;
+}
+
+message StudyCardInput {
+    int32 chunk_index = 1;
+    int32 page = 2;
+    bool has_page = 3;
+    string passage = 4;
+    string question = 5;
+    string answer = 6;
+}
+
+message SaveStudyCardsRequest {
+    string user_id = 1;
+    string document_id = 2;
+    string source_name = 3;
+    repeated StudyCardInput cards = 4;   // at most 50 in one call
+    string today = 5;
+}
+
+message SaveStudyCardsResponse {
+    int32 saved = 1;
+    int32 skipped = 2;           // not valid, already saved, or over the user's cap
+}
+
+message DueStudyCardsRequest {
+    string user_id = 1;
+    string today = 2;
+    int32 limit = 3;
+}
+
+message ListStudyCardsRequest {
+    string user_id = 1;
+    string document_id = 2;
+    int32 limit = 3;
+}
+
+message StudyCardsResponse {
+    repeated StudyCard cards = 1;
+}
+
+message ReviewStudyCardRequest {
+    string user_id = 1;
+    string id = 2;
+    string grade = 3;
+    string today = 4;
+}
+
+message StudyCountsRequest {
+    string user_id = 1;
+    string today = 2;
+}
+
+message StudyCountsResponse {
+    int32 total = 1;
+    int32 due = 2;
+    int32 new = 3;               // never reviewed
+    int32 reviewed_today = 4;
+}
+
+message DeleteStudyCardsForDocumentRequest {
+    string user_id = 1;
+    string document_id = 2;
+}
+
+message DeletedCountResponse {
+    int32 deleted = 1;
 }
