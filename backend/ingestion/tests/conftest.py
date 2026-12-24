@@ -15,6 +15,7 @@ _TEMP_DIR = tempfile.mkdtemp()
 os.environ["CHAT_ENCRYPTION_KEYS"] = Fernet.generate_key().decode()
 # Never a real database: the tests empty their tables
 os.environ["DATABASE_URL"] = ""
+os.environ["SEARCH_HASH_KEY"] = ""  # the developer's own key must not reach the tests
 os.environ["STORAGE_BUCKET"] = ""
 # Originals are not kept unless a test turns it on
 os.environ["KEEP_ORIGINALS"] = "false"
