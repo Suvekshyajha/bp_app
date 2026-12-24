@@ -22,6 +22,9 @@ from sqlalchemy.pool import NullPool
 # Never a real database, even when a .env file names one
 os.environ["DATABASE_URL"] = ""
 
+# The records relay would try to reach a retriever that is not there
+os.environ["RECORDS_RELAY_ENABLED"] = "false"
+
 # ---- Fake chat service client (installed before any import) ----
 
 fake_chat_client = types.ModuleType("chat_client")

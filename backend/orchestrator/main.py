@@ -25,6 +25,7 @@ from body_limit import BodyLimitMiddleware
 from origin_check import cookie_is_cross_site, needs_check, origin_allowed
 from rate_limit import API_LIMIT_EXEMPT_PATHS, api_ip_limiter, client_ip
 from database import Base, engine
+import relay_worker
 from common.database import create_schema
 from common.log import set_request_id, setup_logging
 import logging
@@ -37,7 +38,11 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     create_schema(engine, Base.metadata)
 
+    # The retriever's records calls reach the records service through this worker, and only through it
+    relay_worker.start()
+
     yield
+    await relay_worker.stop()
     # Close the gRPC channel to the chat service
     await chat_client.close()
     # ...and the one to the ingestion service
