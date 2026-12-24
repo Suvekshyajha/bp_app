@@ -41,3 +41,30 @@ def test_old_points_are_rekeyed_once_and_match_a_keyed_query(store, monkeypatch)
     query = keyed_sparse({"indices": [12], "values": [1.0]})
     found = store.query_points(NAME, query=models.SparseVector(**query), using="sparse").points
     assert [p.id for p in found] == [2]
+
+
+@pytest.mark.parametrize("vector", [{}, {"sparse": models.SparseVector(indices=[], values=[])}])
+def test_a_point_with_no_keywords_is_only_marked(monkeypatch, vector):
+    """Real Qdrant refuses an update with an empty vector (422), which the in-process one accepts."""
+
+    class Client:
+        def __init__(self):
+            self.updated, self.marked = [], []
+
+        def scroll(self, **_):
+            words = {"sparse": models.SparseVector(indices=[11], values=[1.0])}
+            return [models.Record(id=1, payload={}, vector=words), models.Record(id=2, payload={}, vector=vector)], None
+
+        def update_vectors(self, points, **_):
+            assert points and all(p.vector["sparse"].indices for p in points)
+            self.updated += [p.id for p in points]
+
+        def set_payload(self, points, **_):
+            self.marked += points
+
+    monkeypatch.setenv("SEARCH_HASH_KEY", "k" * 32)
+    client = Client()
+
+    assert rekey_search_index.rekey(client, NAME) == 2
+    assert client.updated == [1]
+    assert client.marked == [1, 2]

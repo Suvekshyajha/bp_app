@@ -36,7 +36,13 @@ def rekey(client, collection: str) -> int:
             changed = []
 
             for point in todo:
-                sparse = point.vector["sparse"]
+                sparse = (point.vector or {}).get("sparse")
+
+                # A text with no keywords (an emoji, only common words): nothing to
+                # hash, and Qdrant refuses an update with an empty vector
+                if sparse is None or not sparse.indices:
+                    continue
+
                 hashed = keyed_sparse(
                     {"indices": list(sparse.indices), "values": list(sparse.values)}
                 )
@@ -45,7 +51,9 @@ def rekey(client, collection: str) -> int:
                     vector={"sparse": models.SparseVector(**hashed)},
                 ))
 
-            client.update_vectors(collection_name=collection, points=changed, wait=True)
+            if changed:
+                client.update_vectors(collection_name=collection, points=changed, wait=True)
+
             client.set_payload(
                 collection_name=collection, payload={MARK: True},
                 points=[p.id for p in todo], wait=True,
