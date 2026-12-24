@@ -14,6 +14,7 @@ import rate_limit
 from database import get_db
 
 ADMIN = "boss@example.com"
+OTHER_ADMIN = "other-admin@example.com"
 USER = "alice@example.com"
 OTHER = "bob@example.com"
 PASSWORD = "correct-horse-battery"
@@ -25,13 +26,13 @@ ORIGIN = "http://localhost:5173"
 def plain_cookies(monkeypatch):
     monkeypatch.setattr(auth, "COOKIE_SECURE", False)
     monkeypatch.setattr(auth, "COOKIE_SAMESITE", "lax")
-    monkeypatch.setenv("ADMIN_EMAILS", f" {ADMIN.upper()} , other-admin@example.com ")
+    monkeypatch.delenv("ADMIN_EMAILS", raising=False)
 
 
 @pytest.fixture(autouse=True)
 def clean_limiters():
     for name in ("login_ip_limiter", "login_failure_limiter", "login_account_limiter",
-                 "password_change_limiter", "api_ip_limiter", "chat_daily_limiter"):
+                 "password_change_limiter", "api_ip_limiter", "chat_daily_limiter", "signup_ip_limiter"):
         getattr(rate_limit, name)._events.clear()
 
     yield
@@ -62,6 +63,11 @@ def make(db, email, name="n", password=PASSWORD):
     user = models.User(id=str(uuid.uuid4()), username=name, email=email, password_hash=auth.hash_password(password))
     db.add(user)
     db.commit()
+
+    if email in (ADMIN, OTHER_ADMIN):
+        db.add(models.AdminUser(user_id=user.id))
+        db.commit()
+
     return user
 
 
@@ -80,14 +86,28 @@ def post(client, path, **body):
 
 
 class TestWhoIsAnAdministrator:
-    def test_the_list_is_read_from_ADMIN_EMAILS_ignoring_capitals_and_spaces(self):
-        assert auth.admin_emails() == {ADMIN, "other-admin@example.com"}
+    def test_signing_up_with_an_ADMIN_EMAILS_address_grants_nothing(self, api, monkeypatch):
+        monkeypatch.setenv("ADMIN_EMAILS", ADMIN)
+        client = TestClient(main.app)
 
-    def test_empty_means_nobody(self, monkeypatch):
-        monkeypatch.setenv("ADMIN_EMAILS", "")
-        assert auth.admin_emails() == set()
-        monkeypatch.delenv("ADMIN_EMAILS")
-        assert auth.admin_emails() == set()
+        reply = post(client, "/signup", username="evil", email=ADMIN, password=PASSWORD)
+
+        assert reply.status_code == 200
+        assert reply.json()["is_admin"] is False
+        assert client.get("/api/me").json()["is_admin"] is False
+        assert client.get("/api/admin/users").status_code == 404
+
+    def test_an_account_that_is_not_loaded_from_a_database_is_not_one(self):
+        assert auth.is_admin(models.User(id="x", username="n", email=ADMIN, password_hash="h")) is False
+
+    @pytest.mark.parametrize("value, warned", [(ADMIN, True), (" ", False)])
+    def test_a_leftover_ADMIN_EMAILS_is_pointed_out_without_the_address(self, monkeypatch, caplog, value, warned):
+        monkeypatch.setenv("ADMIN_EMAILS", value)
+
+        auth.warn_about_admin_emails()
+
+        assert ("make_admin.py" in caplog.text) is warned
+        assert ADMIN not in caplog.text
 
     def test_me_says_whether_you_are_one(self, api, db):
         make(db, ADMIN)
@@ -220,7 +240,7 @@ class TestBlocking:
     @pytest.mark.parametrize("action", ["block", "unblock", "reset-password"])
     def test_you_cannot_act_on_yourself_or_on_another_administrator(self, api, db, action):
         boss = make(db, ADMIN)
-        peer = make(db, "other-admin@example.com")
+        peer = make(db, OTHER_ADMIN)
         client = signed_in(ADMIN)
 
         assert post(client, f"/admin/users/{boss.id}/{action}").status_code == 400

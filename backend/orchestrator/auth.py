@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -6,12 +7,14 @@ from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, Request, Response
 from pwdlib import PasswordHash
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from database import get_db
-from models import BlockedUser, PasswordReset, User, UserSession
+from models import AdminUser, BlockedUser, PasswordReset, User, UserSession
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 
 # ---------- Settings ----------
@@ -279,15 +282,19 @@ PASSWORD_RESET_ALLOWED_PATHS = {"/api/me", "/api/change-password"}
 
 # ---------- Administrators ----------
 
-def admin_emails() -> set[str]:
-    """The e-mail addresses in ADMIN_EMAILS (comma separated, any capitals, spaces ignored).
-    Empty means nobody is an administrator. Read each time, so a test or a restart-free change works."""
+def warn_about_admin_emails() -> None:
+    """ADMIN_EMAILS used to name the administrators, but signing up does not prove who owns an address."""
 
-    return {part.strip().lower() for part in os.getenv("ADMIN_EMAILS", "").split(",") if part.strip()}
+    if os.getenv("ADMIN_EMAILS", "").strip():
+        logger.warning("ADMIN_EMAILS is no longer used. Run: python make_admin.py <email>")
 
 
 def is_admin(user: User) -> bool:
-    return user.email.strip().lower() in admin_emails()
+    """True if make_admin.py made this account an administrator. The e-mail address plays no part."""
+
+    db = object_session(user)
+
+    return db is not None and db.get(AdminUser, user.id) is not None
 
 
 def require_admin(user: User = Depends(get_current_user)) -> User:

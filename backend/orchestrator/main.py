@@ -21,7 +21,7 @@ import records
 import routes
 import security_headers
 import websocket
-from auth import ALLOWED_ORIGINS
+from auth import ALLOWED_ORIGINS, warn_about_admin_emails
 from body_limit import BodyLimitMiddleware
 from origin_check import cookie_is_cross_site, needs_check, origin_allowed
 from rate_limit import API_LIMIT_EXEMPT_PATHS, api_ip_limiter, client_ip
@@ -39,6 +39,7 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     create_schema(engine, Base.metadata)
+    warn_about_admin_emails()
 
     # The retriever's records calls reach the records service through this worker, and only through it
     relay_worker.start()
@@ -205,7 +206,7 @@ app.include_router(budgets.router, prefix="/api")
 # Study cards: /api/study ...
 app.include_router(study.router, prefix="/api")
 
-# The administrator's routes: only the accounts named in ADMIN_EMAILS reach them
+# The administrator's routes: only accounts made administrator with make_admin.py reach them
 app.include_router(admin.router, prefix="/api")
 
 # WebSocket: /ws/chat

@@ -1,6 +1,7 @@
 """The administrator's routes, under /api/admin.
 
-Who is an administrator is decided by ADMIN_EMAILS (auth.require_admin); anyone else gets a 404, the
+Who is an administrator is decided by the admin_users table (auth.require_admin), which only
+make_admin.py writes; anyone else gets a 404, the
 answer a page that does not exist would give. These routes show numbers about accounts and nothing
 anyone wrote: this service never holds a message, and it must not start to. Every action writes one
 log line with ids only (never an e-mail, a name or a password).
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from auth import end_all_sessions, hash_password, is_admin, require_admin
 from database import get_db
-from models import BlockedUser, PasswordReset, User, UserSession
+from models import AdminUser, BlockedUser, PasswordReset, User, UserSession
 from rate_limit import chat_daily_limiter, login_account_limiter
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,7 @@ def list_users(admin: User = Depends(require_admin), db: Session = Depends(get_d
 
     users = db.query(User).order_by(User.email).limit(MAX_USERS_LISTED).all()
     total = db.query(func.count(User.id)).scalar()
+    admins = {row[0] for row in db.query(AdminUser.user_id).all()}
     blocked = {row[0] for row in db.query(BlockedUser.user_id).all()}
     must_change = {row[0] for row in db.query(PasswordReset.user_id).all()}
     open_sessions = dict(
@@ -83,7 +85,7 @@ def list_users(admin: User = Depends(require_admin), db: Session = Depends(get_d
                 "id": user.id,
                 "username": user.username,
                 "email": user.email,
-                "is_admin": is_admin(user),
+                "is_admin": user.id in admins,
                 "is_blocked": user.id in blocked,
                 "must_change_password": user.id in must_change,
                 "messages_today": chat_daily_limiter.count(user.id),

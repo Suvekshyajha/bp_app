@@ -56,6 +56,16 @@ class BlockedUser(Base):
     blocked_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
 
 
+class AdminUser(Base):
+    """An account that is an administrator. Rows are written only by make_admin.py, run on the server:
+    nothing a visitor can type (an e-mail address, for example) makes anyone an administrator."""
+
+    __tablename__ = "admin_users"
+
+    user_id = Column(String, ForeignKey("users.id"), primary_key=True)
+    granted_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+
+
 class PasswordReset(Base):
     """The account's password was reset by an administrator: the user must choose a new one before
     anything else. Removed when they do."""

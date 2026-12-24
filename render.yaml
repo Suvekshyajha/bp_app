@@ -36,12 +36,6 @@ services:
       - key: RECORDS_DATABASE_URL
         sync: false
 
-      # Optional: e-mail addresses (comma separated) of the administrators.
-      # They get the Usage page: block an account or reset a password.
-      # Leave empty and nobody is an administrator.
-      - key: ADMIN_EMAILS
-        sync: false
-
       # Optional: the "forgot password" e-mail, through any SMTP server (Gmail
       # app password, Brevo, Mailgun ...). Without SMTP_HOST no mail is sent.
       # APP_URL is the website's address; the link in the mail starts with it.
