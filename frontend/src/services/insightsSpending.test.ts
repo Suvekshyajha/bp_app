@@ -1,115 +1,97 @@
 import { describe, expect, it } from "vitest";
-import type { ExpenseRecord } from "../types";
-import { categoryComparison, dailySpending, spendingUnits } from "./insightsSpending";
+import type { ExpenseRecord, TrackerList } from "../types";
+import { periodOf } from "./insightsPeriod";
+import { roundTop, runningTotal, spendingOf, spendingSummary, spendingUnits, spentBetween } from "./insightsSpending";
 
-const DEC = { year: 2026, month: 11 };
-const JAN = { year: 2027, month: 0 };
-const SPENDING = new Set(["s1"]);
+const DEC = periodOf({ year: 2026, month: 11 }, "2026-12-24");
+const NOV = periodOf({ year: 2026, month: 10 }, "2026-12-24");
+const list = (id: string, kind: TrackerList["kind"], checklist = false): TrackerList => ({ id, name: id, kind, isDefault: false, count: 0, checklist });
+const LISTS = [list("s1", "spending"), list("c1", "spending", true), list("w1", "workout")];
 
 let n = 0;
-const rec = (category: string, amount: string, entryDate: string, unit = "rs", listId = "s1"): ExpenseRecord => ({
-  id: "r" + ++n, amount, unit, category, entryDate, listId,
+const rec = (category: string, amount: string, entryDate: string, unit = "rs", listId = "s1", done?: boolean): ExpenseRecord => ({
+  id: "r" + ++n, amount, unit, category, entryDate, listId, done,
 });
+const counted = (...records: ExpenseRecord[]) => spendingOf(records, LISTS).counted;
 
-const RECORDS = [
-  rec("coffee", "60", "2026-12-05"), rec("coffee", "40", "2026-12-12"), rec("lunch", "250", "2026-12-05"),
-  rec("coffee", "5", "2026-12-05", "usd"),
-  rec("coffee", "80", "2026-11-20"), rec("taxi", "120", "2026-11-03"),
-  rec("run", "5", "2026-12-05", "km", "w1"), // a workout: never spending
-];
+describe("spendingOf", () => {
+  it("counts spending lists only", () => {
+    expect(counted(rec("coffee", "60", "2026-12-05"), rec("run", "5", "2026-12-05", "km", "w1"), { ...rec("x", "1", "2026-12-05"), listId: undefined }).map((r) => r.category)).toEqual(["coffee"]);
+  });
+
+  it("counts a checklist item once it is ticked, and keeps the priced ones that are not apart", () => {
+    const { counted, waiting } = spendingOf([
+      rec("milk", "60", "2026-12-05", "rs", "c1", true), rec("rice", "900", "2026-12-05", "rs", "c1", false), rec("salt", "0", "2026-12-05", "rs", "c1", false),
+      rec("lunch", "250", "2026-12-05", "rs", "s1", false), // not a checklist: always spent
+    ], LISTS);
+
+    expect(counted.map((r) => r.category)).toEqual(["milk", "lunch"]);
+    expect(waiting.map((r) => r.category)).toEqual(["rice"]);
+  });
+
+  it("joins the spellings of one unit and one category under the most used one", () => {
+    const records = counted(rec("Food", "1", "2026-12-01", "Rs"), rec("Food", "1", "2026-12-02", "Rs"), rec("food ", "1", "2026-12-03", "rs."), rec("food", "1", "2026-12-04", "USD"));
+
+    expect(records.map((r) => [r.category, r.unit])).toEqual([["Food", "Rs"], ["Food", "Rs"], ["Food", "Rs"], ["Food", "USD"]]);
+  });
+});
 
 describe("spendingUnits", () => {
-  it("lists the units used this month or last, from spending lists only", () => {
-    expect(spendingUnits(RECORDS, SPENDING, DEC)).toEqual(["rs", "usd"]);
-  });
+  it("lists the units of the period and the one before, the most used first", () => {
+    const records = counted(rec("a", "1", "2026-11-28", "usd"), rec("a", "1", "2026-12-02", "rs"), rec("a", "1", "2026-12-03", "rs"), rec("a", "1", "2026-09-30", "eur"));
 
-  it("ignores a unit used only before last month, or only after the month", () => {
-    const records = [rec("a", "1", "2026-09-30", "eur"), rec("b", "1", "2027-01-01", "gbp"), rec("c", "1", "2026-12-01", "rs")];
-
-    expect(spendingUnits(records, SPENDING, DEC)).toEqual(["rs"]);
-  });
-
-  it("is empty when nothing was spent", () => {
-    expect(spendingUnits([], SPENDING, DEC)).toEqual([]);
+    expect(spendingUnits(records, DEC)).toEqual(["rs", "usd"]);
+    expect(spendingUnits([], DEC)).toEqual([]);
   });
 });
 
-describe("categoryComparison", () => {
-  it("adds this month and last month per category, biggest this month first, for one unit", () => {
-    expect(categoryComparison(RECORDS, SPENDING, DEC, "rs")).toEqual([
-      { category: "lunch", current: "250", previous: "0", delta: "250" },
-      { category: "coffee", current: "100", previous: "80", delta: "20" },
-      { category: "taxi", current: "0", previous: "120", delta: "-120" },
+describe("spendingSummary", () => {
+  const RECORDS = counted(
+    rec("coffee", "60", "2026-12-05"), rec("coffee", "40", "2026-12-12"), rec("lunch", "300", "2026-12-24"), rec("coffee", "5", "2026-12-05", "usd"),
+    rec("coffee", "80", "2026-11-20"), rec("taxi", "120", "2026-11-24"), rec("rent", "9000", "2026-11-25"), // after 24 November: not compared yet
+    rec("later", "70", "2026-12-28"), // dated after today
+  );
+
+  it("compares the same days of both months, in one unit", () => {
+    const summary = spendingSummary(RECORDS, DEC, "rs");
+
+    expect(summary).toMatchObject({ total: "400", before: "200", delta: "200" });
+    expect(summary.perDay).toBeCloseTo(400 / 24);
+    expect(summary.rows).toEqual([
+      { category: "lunch", current: "300", previous: "0", delta: "300", share: 75 },
+      { category: "coffee", current: "100", previous: "80", delta: "20", share: 25 },
+      { category: "taxi", current: "0", previous: "120", delta: "-120", share: 0 },
     ]);
   });
 
-  it("never mixes units", () => {
-    expect(categoryComparison(RECORDS, SPENDING, DEC, "usd")).toEqual([
-      { category: "coffee", current: "5", previous: "0", delta: "5" },
-    ]);
+  it("counts a finished month whole", () => {
+    expect(spendingSummary(RECORDS, NOV, "rs").total).toBe("9200");
   });
 
-  it("is exact to the cent", () => {
-    const records = [rec("tea", "0.1", "2026-12-01"), rec("tea", "0.2", "2026-12-02"), rec("tea", "0.1", "2026-11-01")];
+  it("is exact to the cent, and has no share of nothing", () => {
+    const summary = spendingSummary(counted(rec("tea", "0.1", "2026-12-01"), rec("tea", "0.2", "2026-12-02")), DEC, "rs");
 
-    expect(categoryComparison(records, SPENDING, DEC, "rs")).toEqual([{ category: "tea", current: "0.3", previous: "0.1", delta: "0.2" }]);
-  });
-
-  it("counts the last day of the month and not the first day of the next", () => {
-    const records = [rec("a", "7", "2026-12-31"), rec("a", "9", "2027-01-01")];
-
-    expect(categoryComparison(records, SPENDING, DEC, "rs")).toEqual([{ category: "a", current: "7", previous: "0", delta: "7" }]);
-  });
-
-  it("takes December as the month before January, across the year", () => {
-    const records = [rec("a", "7", "2026-12-31"), rec("a", "3", "2027-01-02")];
-
-    expect(categoryComparison(records, SPENDING, JAN, "rs")).toEqual([{ category: "a", current: "3", previous: "7", delta: "-4" }]);
-  });
-
-  it("breaks a tie on this month by last month, then by name", () => {
-    const records = [rec("b", "10", "2026-12-01"), rec("a", "10", "2026-12-01"), rec("c", "10", "2026-12-01"), rec("c", "5", "2026-11-01")];
-
-    expect(categoryComparison(records, SPENDING, DEC, "rs").map((row) => row.category)).toEqual(["c", "a", "b"]);
-  });
-
-  it("counts only the lists it is given, so none given means nothing", () => {
-    expect(categoryComparison([], SPENDING, DEC, "rs")).toEqual([]);
-    expect(categoryComparison(RECORDS, new Set(["w1"]), DEC, "km")).toEqual([
-      { category: "run", current: "5", previous: "0", delta: "5" },
-    ]);
-    expect(categoryComparison(RECORDS, new Set(), DEC, "rs")).toEqual([]);
-  });
-
-  it("treats a record with no unit as its own unit, shown as an empty string", () => {
-    const records = [rec("misc", "9", "2026-12-01", "")];
-
-    expect(spendingUnits(records, SPENDING, DEC)).toEqual([""]);
-    expect(categoryComparison(records, SPENDING, DEC, "")).toEqual([{ category: "misc", current: "9", previous: "0", delta: "9" }]);
+    expect(summary.total).toBe("0.3");
+    expect(spendingSummary(counted(rec("tea", "5", "2026-11-01")), DEC, "rs").rows[0].share).toBe(0);
   });
 });
 
-describe("dailySpending", () => {
-  it("has one point per day of the month, with the total and the running total", () => {
-    const days = dailySpending(RECORDS, SPENDING, DEC, "rs");
+describe("runningTotal and spentBetween", () => {
+  const RECORDS = counted(rec("a", "60", "2026-12-02"), rec("b", "40", "2026-12-04"), rec("c", "9", "2026-12-03", "usd"), rec("d", "7", "2026-12-28"));
 
-    expect(days).toHaveLength(31);
-    expect(days[0]).toEqual({ day: "2026-12-01", total: "0", cumulative: "0" });
-    expect(days[4]).toEqual({ day: "2026-12-05", total: "310", cumulative: "310" }); // coffee 60 + lunch 250
-    expect(days[11]).toEqual({ day: "2026-12-12", total: "40", cumulative: "350" });
-    expect(days[30]).toEqual({ day: "2026-12-31", total: "0", cumulative: "350" });
+  it("has one point per day up to the last day asked for, and stops there", () => {
+    expect(runningTotal(RECORDS, "rs", "2026-12-01", "2026-12-05").map((point) => [point.total, point.cumulative])).toEqual([
+      ["0", "0"], ["60", "60"], ["0", "60"], ["40", "100"], ["0", "100"],
+    ]);
   });
 
-  it("knows how long February is, in a leap year and not", () => {
-    expect(dailySpending([], SPENDING, { year: 2027, month: 1 }, "rs")).toHaveLength(28);
-    expect(dailySpending([], SPENDING, { year: 2028, month: 1 }, "rs")).toHaveLength(29);
-    expect(dailySpending([], SPENDING, { year: 2026, month: 3 }, "rs")).toHaveLength(30);
+  it("adds what lies between two days", () => {
+    expect(spentBetween(RECORDS, "rs", "2026-12-01", "2026-12-24")).toBe("100");
   });
+});
 
-  it("keeps units apart and ignores workouts and other months", () => {
-    const days = dailySpending(RECORDS, SPENDING, DEC, "usd");
-
-    expect(days[4].total).toBe("5");
-    expect(days.at(-1)?.cumulative).toBe("5");
+describe("roundTop", () => {
+  it("gives a round number at or above the highest value", () => {
+    expect([0, 7, 950, 1000, 24330, 61000].map(roundTop)).toEqual([1, 8, 1000, 1000, 30000, 80000]);
   });
 });

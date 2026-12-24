@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JournalDay } from "../types";
-import { MIN_MOOD_DAYS, moodSplit, weekdayMood } from "./insightsMood";
+import { MIN_MOOD_DAYS, moodBetween, moodSplit, weekdayMood, weeklyMood } from "./insightsMood";
 
 const date = (n: number) => `2026-12-${String(n).padStart(2, "0")}`;
 const day = (n: number, mood: number | null, count = 1): JournalDay => ({ date: date(n), count, mood });
@@ -104,5 +104,25 @@ describe("weekdayMood", () => {
 
     expect(result.best?.mood).toBeCloseTo(13 / 3, 10);
     expect(result.best?.weekday).toBe(0);
+  });
+});
+
+describe("moodBetween", () => {
+  it("averages the days that gave a mood, between two days", () => {
+    expect(moodBetween([day(1, 5), day(2, 2), day(3, null), day(4, 4), day(9, 1)], date(2), date(4))).toEqual({ mood: 3, days: 2 });
+    expect(moodBetween([], date(1), date(4))).toEqual({ mood: null, days: 0 });
+  });
+});
+
+describe("weeklyMood", () => {
+  it("averages each week from Monday, and keeps a week with too few days as a gap", () => {
+    // 7, 14 and 21 December 2026 are Mondays
+    expect(weeklyMood([day(7, 2), day(13, 4), day(14, 5), day(21, 4), day(22, 5), day(28, 1)])).toEqual([
+      { week: date(7), mood: 3, days: 2 }, { week: date(14), mood: null, days: 1 }, { week: date(21), mood: 4.5, days: 2 },
+    ]);
+  });
+
+  it("is empty when no week has enough days", () => {
+    expect(weeklyMood([day(1, 3), day(8, 3)])).toEqual([]);
   });
 });

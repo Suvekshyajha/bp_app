@@ -1,9 +1,14 @@
 import type { JournalDay } from "../types";
+import type { MoodAverage } from "./insightsSummary";
+import { within } from "./insightsPeriod";
+import { addDays, averageMood } from "./journalStats";
 
 // A pattern in a few days is a coincidence, so nothing is shown until there are enough of them
 export const MIN_MOOD_DAYS = 14; // days with a mood, in all
 export const MIN_PER_SIDE = 3; // training days, and other days, each
 export const MIN_PER_WEEKDAY = 3; // days with a mood for one weekday
+export const MIN_PER_WEEK = 2; // days with a mood for one week of the chart
+export const CLEAR = 0.5; // steps of the 1 to 5 scale: a smaller difference is not worth a sentence
 
 export interface MoodSplit {
   trained: number | null; // average mood on training days, null when there were none
@@ -78,4 +83,42 @@ export function weekdayMood(days: JournalDay[]): WeekdayMood {
     best: { weekday: best.weekday, mood: best.sum / best.count },
     lowest: { weekday: lowest.weekday, mood: lowest.sum / lowest.count },
   };
+}
+
+// The average mood between two days, and how many days it stands on
+export function moodBetween(days: JournalDay[], from: string, to: string): MoodAverage {
+  const mine = withMood(days).filter((day) => within(day.date, from, to));
+
+  return { mood: averageMood(mine), days: mine.length };
+}
+
+export interface WeekMood {
+  week: string; // its Monday, YYYY-MM-DD
+  mood: number | null; // null: too few days with a mood
+  days: number;
+}
+
+// The average mood of each week, from the first week with enough days to the last one. Weeks between them that
+// have too few stay in the list, so the chart can show the gap.
+export function weeklyMood(days: JournalDay[]): WeekMood[] {
+  const weeks = new Map<string, JournalDay[]>();
+
+  for (const day of withMood(days)) {
+    const monday = addDays(day.date, -weekdayOf(day.date));
+
+    weeks.set(monday, [...(weeks.get(monday) ?? []), day]);
+  }
+
+  const enough = [...weeks].filter(([, found]) => found.length >= MIN_PER_WEEK).map(([week]) => week).sort();
+  const result: WeekMood[] = [];
+
+  if (enough.length === 0) return result;
+
+  for (let week = enough[0]; week <= enough[enough.length - 1]; week = addDays(week, 7)) {
+    const found = weeks.get(week) ?? [];
+
+    result.push({ week, mood: found.length >= MIN_PER_WEEK ? averageMood(found) : null, days: found.length });
+  }
+
+  return result;
 }

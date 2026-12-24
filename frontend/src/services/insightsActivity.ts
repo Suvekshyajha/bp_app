@@ -29,17 +29,3 @@ export function activityDays(
     return { day, trained: trained.has(day), wrote: wrote.has(day) };
   });
 }
-
-const days = (count: number) => `${count} ${count === 1 ? "day" : "days"}`;
-
-// A calm sentence about the month: counts only, never a target missed
-export function activitySentence(month: ActivityDay[]): string {
-  const trained = month.filter((d) => d.trained).length;
-  const wrote = month.filter((d) => d.wrote).length;
-
-  if (trained === 0 && wrote === 0) return "No training or journaling recorded this month.";
-  if (trained === 0) return `No training recorded this month; wrote on ${days(wrote)}.`;
-  if (wrote === 0) return `Trained on ${days(trained)}; no journal entries this month.`;
-
-  return `Trained on ${days(trained)} and wrote on ${days(wrote)}.`;
-}

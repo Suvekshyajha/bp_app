@@ -1,70 +1,57 @@
-import type { Load, RecordsWindow } from "../../pages/useInsightsData";
-import { activityDays, activitySentence } from "../../services/insightsActivity";
+import { activityDays } from "../../services/insightsActivity";
 import { monthGrid, type Month } from "../../services/journalStats";
-import type { JournalDay, TrackerList } from "../../types";
+import type { ExpenseRecord, JournalDay } from "../../types";
 
 const WEEKDAYS = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(undefined, { weekday: "short" }));
 
-const labelFor = (day: string, trained: boolean, wrote: boolean) => {
+const labelFor = (day: string, trained: boolean, wrote: boolean, future: boolean) => {
   const spoken = new Date(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8))).toLocaleDateString(undefined, {
     day: "numeric", month: "long",
   });
   const marks = [trained && "trained", wrote && "wrote"].filter(Boolean).join(", ");
 
-  return `${spoken}: ${marks || "nothing recorded"}`;
+  return `${spoken}: ${marks || (future ? "still to come" : "nothing recorded")}`;
 };
 
-// The days of the month on one calendar strip: a circle for a day trained, a square for a day written.
-export function ActivityCard({
-  lists, records, days, month,
-}: { lists: Load<TrackerList[]>; records: Load<RecordsWindow>; days: Load<JournalDay[]>; month: Month }) {
-  const training = lists.status === "error" || records.status === "error" ? "error"
-    : lists.status === "ready" && records.status === "ready" ? "ready" : "loading";
-
-  if (training === "loading" && days.status === "loading") return <p className="list-note">Loading…</p>;
-
-  const workoutIds = new Set(lists.status === "ready" ? lists.data.filter((entry) => entry.kind === "workout").map((entry) => entry.id) : []);
-  const month_ = activityDays(
-    records.status === "ready" ? records.data.items : [],
-    workoutIds,
-    days.status === "ready" ? days.data : [],
-    month,
-  );
-  const byDay = new Map(month_.map((entry) => [entry.day, entry]));
-  const complete = training === "ready" && days.status === "ready";
+// The month as a calendar: a circle on a day trained, a square on a day written. `workoutIds` or `days` is null
+// when that part is not used or could not be read.
+export function ActivityCard({ records, workoutIds, days, month, today }: {
+  records: ExpenseRecord[];
+  workoutIds: ReadonlySet<string> | null;
+  days: JournalDay[] | null;
+  month: Month;
+  today: string;
+}) {
+  const byDay = new Map(activityDays(records, workoutIds ?? new Set(), days ?? [], month).map((entry) => [entry.day, entry]));
 
   return (
-    <div className="insights-activity">
-      {training === "error" && <p className="error-message" role="alert">Training could not be loaded.</p>}
-      {days.status === "error" && <p className="error-message" role="alert">Journal days could not be loaded.</p>}
-      {training === "loading" && <p className="field-hint">Loading training…</p>}
-      {days.status === "loading" && <p className="field-hint">Loading journal days…</p>}
+    <div className="insights-part">
+      <div className="insights-calendar">
+        <div className="insights-weekdays" aria-hidden="true">{WEEKDAYS.map((name) => <span key={name}>{name}</span>)}</div>
+        <ul className="insights-strip" aria-label="Days of the month">
+          {monthGrid(month).flat().map((day, index) => {
+            if (day === null) return <li key={"gap" + index} className="is-empty" aria-hidden="true" />;
 
-      <div className="insights-weekdays" aria-hidden="true">{WEEKDAYS.map((name) => <span key={name}>{name}</span>)}</div>
-      <ul className="insights-strip">
-        {monthGrid(month).flat().map((day, index) => {
-          if (day === null) return <li key={"gap" + index} className="is-empty" aria-hidden="true" />;
+            const { trained, wrote } = byDay.get(day) ?? { trained: false, wrote: false };
+            const state = [trained || wrote ? "is-active" : "", day > today ? "is-future" : "", day === today ? "is-today" : ""];
 
-          const entry = byDay.get(day) ?? { day, trained: false, wrote: false };
-
-          return (
-            <li key={day} aria-label={labelFor(day, entry.trained, entry.wrote)}>
-              <span className="insights-daynum" aria-hidden="true">{Number(day.slice(8))}</span>
-              <span className="insights-marks" aria-hidden="true">
-                {entry.trained && <i className="mark mark-trained" />}
-                {entry.wrote && <i className="mark mark-wrote" />}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+            return (
+              <li key={day} className={state.filter(Boolean).join(" ")} aria-label={labelFor(day, trained, wrote, day > today)}>
+                <span aria-hidden="true">{Number(day.slice(8))}</span>
+                <span className="insights-marks" aria-hidden="true">
+                  {trained && <i className="mark mark-trained" />}
+                  {wrote && <i className="mark mark-wrote" />}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
 
       <p className="insights-legend" aria-hidden="true">
-        <i className="mark mark-trained" /> <span>Trained</span>
-        <i className="mark mark-wrote" /> <span>Wrote</span>
+        {workoutIds && <span><i className="mark mark-trained" /> Trained</span>}
+        {days && <span><i className="mark mark-wrote" /> Wrote</span>}
       </p>
-
-      {complete && <p className="insights-sentence">{activitySentence(month_)}</p>}
     </div>
   );
 }

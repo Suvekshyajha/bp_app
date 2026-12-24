@@ -1,60 +1,59 @@
-import type { Load, RecordsWindow } from "../../pages/useInsightsData";
-import { MIN_MOOD_DAYS, MIN_PER_SIDE, moodSplit, weekdayMood } from "../../services/insightsMood";
-import type { Month } from "../../services/journalStats";
-import { monthName } from "../../services/monthLabel";
-import type { JournalDay, TrackerList } from "../../types";
+import { CLEAR, moodSplit, weekdayMood, weeklyMood } from "../../services/insightsMood";
+import { shortDay } from "../../services/insightsPeriod";
+import { MOODS } from "../../services/journalStats";
+import type { JournalDay } from "../../types";
+import { HowWorked } from "./HowWorked";
 
 const weekdayName = (weekday: number) => new Date(2024, 0, 1 + weekday).toLocaleDateString(undefined, { weekday: "long" }); // 1 Jan 2024 is a Monday
 
-// How the user's mood sits with training and with the days of the week, over the 90 days up to the end of the
-// month. It says "tends to" and shows nothing until there are enough days to mean something.
-export function MoodCard({
-  lists, records, days, month,
-}: { lists: Load<TrackerList[]>; records: Load<RecordsWindow>; days: Load<JournalDay[]>; month: Month }) {
-  if (days.status === "error") return <p className="error-message" role="alert">Mood could not be loaded.</p>;
-  if (days.status === "loading") return <p className="list-note">Loading mood…</p>;
+// The average mood of each week on its 1 to 5 scale. The sentences under it appear only when there are enough days
+// and the difference is clear, and say "tends to": two things that go together need not cause each other.
+export function MoodCard({ days, trainingDays }: { days: JournalDay[]; trainingDays: ReadonlySet<string> | null }) {
+  const weeks = weeklyMood(days);
+  const split = trainingDays ? moodSplit(days, trainingDays) : null;
+  const { best, lowest } = weekdayMood(days);
+  const found: string[] = [];
 
-  const failed = lists.status === "error" || records.status === "error";
-  const waiting = !failed && (lists.status === "loading" || records.status === "loading");
-  const workoutIds = lists.status === "ready" ? new Set(lists.data.filter((entry) => entry.kind === "workout").map((entry) => entry.id)) : new Set<string>();
-
-  let split: ReturnType<typeof moodSplit> | null = null;
-
-  if (lists.status === "ready" && records.status === "ready" && workoutIds.size > 0) {
-    const trainingDays = new Set(
-      records.data.items.filter((r) => r.listId !== undefined && workoutIds.has(r.listId)).map((r) => r.entryDate),
-    );
-
-    split = moodSplit(days.data, trainingDays);
+  if (split?.enough && split.trained !== null && split.other !== null && Math.abs(split.trained - split.other) >= CLEAR) {
+    found.push(`Your mood tends to be ${split.trained > split.other ? "better" : "lower"} on days you train: ${split.trained.toFixed(1)} against ${split.other.toFixed(1)}.`);
   }
 
-  const weekdays = weekdayMood(days.data);
+  if (best && lowest && best.mood - lowest.mood >= CLEAR) {
+    found.push(`${weekdayName(best.weekday)} tends to be your best day (${best.mood.toFixed(1)}) and ${weekdayName(lowest.weekday)} your lowest (${lowest.mood.toFixed(1)}).`);
+  }
 
   return (
-    <div className="insights-mood">
-      {failed && <p className="error-message" role="alert">Training could not be loaded.</p>}
-      {waiting && <p className="field-hint">Loading training…</p>}
-      {lists.status === "ready" && workoutIds.size === 0 && (
-        <p className="list-note">Add a workout list in the Tracker to compare training days with your mood.</p>
+    <div className="insights-part">
+      {weeks.length < 2 ? (
+        <p className="insights-quiet">The chart starts after two weeks with a mood on at least two days each.</p>
+      ) : (
+        <div className="insights-mood">
+          <div className="insights-mood-scale" aria-hidden="true">
+            {[...MOODS].reverse().map((mood) => <span key={mood.value}>{mood.emoji} <em>{mood.label}</em></span>)}
+          </div>
+          <ul aria-label="Average mood by week">
+            {weeks.map((week, index) => {
+              const spoken = `Week of ${shortDay(week.week)}: ${week.mood === null ? "too few days" : `${week.mood.toFixed(1)} of 5, from ${week.days} days`}`;
+
+              return (
+                <li key={week.week} aria-label={spoken} title={spoken}>
+                  {week.mood !== null && (
+                    <span className="insights-dot" style={{ bottom: 25 * (week.mood - 1) + "%" }} aria-hidden="true"><b>{week.mood.toFixed(1)}</b></span>
+                  )}
+                  {(weeks.length <= 5 || index % 4 === 0) && <small aria-hidden="true">{shortDay(week.week)}</small>}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
 
-      {split && (
-        <p className="insights-sentence">
-          {split.enough
-            ? `On days you trained, your mood tends to be ${(split.trained ?? 0).toFixed(1)}; on other days ${(split.other ?? 0).toFixed(1)}.`
-            : split.trainedDays + split.otherDays < MIN_MOOD_DAYS
-              ? `Not enough days with a mood yet: ${split.trainedDays + split.otherDays} of ${MIN_MOOD_DAYS} so far.`
-              : `Not enough training days with a mood yet to compare: it needs ${MIN_PER_SIDE} on each side.`}
-        </p>
-      )}
+      {found.map((line) => <p key={line} className="insights-line">{line}</p>)}
 
-      {weekdays.best && weekdays.lowest && (
-        <p className="insights-sentence">
-          {`Your best weekday tends to be ${weekdayName(weekdays.best.weekday)} (${weekdays.best.mood.toFixed(1)}) and your lowest ${weekdayName(weekdays.lowest.weekday)} (${weekdays.lowest.mood.toFixed(1)}).`}
-        </p>
-      )}
-
-      <p className="field-hint">Looks at the 90 days up to the end of {monthName(month)}.</p>
+      <HowWorked>
+        The average of the moods in your journal, from 1 (very low) to 5 (great), for each week of the 90 days up to the end of the month. A
+        pattern is mentioned only when enough days show it and the difference is at least half a step.
+      </HowWorked>
     </div>
   );
 }

@@ -1,87 +1,135 @@
-import type { ExpenseRecord } from "../types";
+import type { ExpenseRecord, TrackerList } from "../types";
 import { addAmounts, subtractAmounts } from "./expenseMonths";
-import { shiftMonth, type Month } from "./journalStats";
+import { within, type Period } from "./insightsPeriod";
+import { addDays } from "./journalStats";
+
+export interface Spending {
+  counted: ExpenseRecord[]; // money that was spent, one spelling per unit
+  waiting: ExpenseRecord[]; // priced checklist items that are not ticked: not spent yet
+}
 
 export interface CategoryRow {
   category: string;
-  current: string; // spent in the chosen month, in one unit
-  previous: string; // spent in the month before
+  current: string;
+  previous: string;
   delta: string; // current - previous, with its sign
+  share: number; // percent of the period's spending, 0 to 100, not rounded
+}
+
+export interface SpendingSummary {
+  total: string;
+  before: string;
+  delta: string;
+  perDay: number; // over every day of the period, days without spending too
+  rows: CategoryRow[];
 }
 
 export interface DayPoint {
   day: string; // YYYY-MM-DD
   total: string; // spent that day
-  cumulative: string; // spent from the 1st up to and including that day
+  cumulative: string; // spent from the first day up to and including this one
 }
 
-const pad = (value: number) => String(value).padStart(2, "0");
-const keyOf = (month: Month) => `${month.year}-${pad(month.month + 1)}`;
-const daysIn = (month: Month) => new Date(month.year, month.month + 1, 0).getDate();
+// "Rs", "rs" and "Rs." are one currency. Different ones ("Rs", "USD") are never joined.
+const unitKey = (unit: string) => unit.trim().replace(/\.$/, "").toLowerCase();
 
-// Dates are compared as text (YYYY-MM): no Date arithmetic, so a time zone can never move a record to another month
-const inMonths = (record: ExpenseRecord, keys: string[]) => keys.includes(record.entryDate.slice(0, 7));
-const counted = (record: ExpenseRecord, listIds: ReadonlySet<string>) => record.listId !== undefined && listIds.has(record.listId);
+const categoryKey = (category: string) => category.trim().toLowerCase();
 
-// 1 when a is bigger, -1 when smaller, 0 when equal, exact to the cent
-function compareAmounts(a: string, b: string): number {
-  const difference = subtractAmounts(a, b);
+// Every spelling of a name ("Food", "food") mapped to the one used most
+function usualSpelling(names: string[], keyOf: (name: string) => string): (name: string) => string {
+  const spellings = new Map<string, Map<string, number>>();
 
-  return difference === "0" ? 0 : difference.startsWith("-") ? -1 : 1;
-}
+  for (const name of names) {
+    const seen = spellings.get(keyOf(name)) ?? new Map<string, number>();
 
-// The units seen in the month and the one before, sorted. Only the given lists count (the spending lists).
-export function spendingUnits(records: ExpenseRecord[], listIds: ReadonlySet<string>, month: Month): string[] {
-  const keys = [keyOf(month), keyOf(shiftMonth(month, -1))];
-
-  return [...new Set(records.filter((r) => counted(r, listIds) && inMonths(r, keys)).map((r) => r.unit))].sort();
-}
-
-// What each category came to this month and last month, in one unit. Biggest this month first, then biggest last
-// month, then by name.
-export function categoryComparison(records: ExpenseRecord[], listIds: ReadonlySet<string>, month: Month, unit: string): CategoryRow[] {
-  const now = keyOf(month);
-  const before = keyOf(shiftMonth(month, -1));
-  const amounts = new Map<string, { current: string[]; previous: string[] }>();
-
-  for (const record of records) {
-    if (!counted(record, listIds) || record.unit !== unit || !inMonths(record, [now, before])) continue;
-
-    const entry = amounts.get(record.category) ?? { current: [], previous: [] };
-
-    (record.entryDate.startsWith(now) ? entry.current : entry.previous).push(record.amount);
-    amounts.set(record.category, entry);
+    spellings.set(keyOf(name), seen.set(name.trim(), (seen.get(name.trim()) ?? 0) + 1));
   }
 
-  return [...amounts.entries()]
-    .map(([category, entry]) => {
-      const current = addAmounts(entry.current);
-      const previous = addAmounts(entry.previous);
+  const usual = new Map([...spellings].map(([key, seen]) => [key, [...seen].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0][0]]));
 
-      return { category, current, previous, delta: subtractAmounts(current, previous) };
-    })
-    .sort((a, b) => compareAmounts(b.current, a.current) || compareAmounts(b.previous, a.previous) || a.category.localeCompare(b.category));
+  return (name) => usual.get(keyOf(name)) ?? name;
 }
 
-// One point per day of the month: what was spent that day and the running total, in one unit
-export function dailySpending(records: ExpenseRecord[], listIds: ReadonlySet<string>, month: Month, unit: string): DayPoint[] {
-  const key = keyOf(month);
+// The spending lists' records, with one spelling for each unit and category. A checklist item counts once it is
+// ticked, as it does in the budgets.
+export function spendingOf(records: ExpenseRecord[], lists: TrackerList[]): Spending {
+  const spending = new Map(lists.filter((entry) => entry.kind === "spending").map((entry) => [entry.id, entry]));
+  const mine = records.filter((record) => record.listId !== undefined && spending.has(record.listId));
+  const unitOf = usualSpelling(mine.map((record) => record.unit), unitKey);
+  const categoryOf = usualSpelling(mine.map((record) => record.category), categoryKey);
+  const tidy = mine.map((record) => ({ ...record, unit: unitOf(record.unit), category: categoryOf(record.category) }));
+  const isWaiting = (record: ExpenseRecord) => Boolean(spending.get(record.listId ?? "")?.checklist) && !record.done;
+
+  return { counted: tidy.filter((record) => !isWaiting(record)), waiting: tidy.filter((record) => isWaiting(record) && Number(record.amount) > 0) };
+}
+
+// The units used in the period or the one before it, the most used first
+export function spendingUnits(records: ExpenseRecord[], period: Period): string[] {
+  const uses = new Map<string, number>();
+
+  for (const { entryDate, unit } of records) {
+    if (within(entryDate, period.beforeFrom, period.to)) uses.set(unit, (uses.get(unit) ?? 0) + 1);
+  }
+
+  return [...uses].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([unit]) => unit);
+}
+
+const sumOf = (records: ExpenseRecord[]) => addAmounts(records.map((record) => record.amount));
+
+export function spentBetween(records: ExpenseRecord[], unit: string, from: string, to: string): string {
+  return sumOf(records.filter((record) => record.unit === unit && within(record.entryDate, from, to)));
+}
+
+// What was spent in the period and in the one it is compared with, in one unit. Biggest category first.
+export function spendingSummary(records: ExpenseRecord[], period: Period, unit: string): SpendingSummary {
+  const mine = records.filter((record) => record.unit === unit);
+  const now = mine.filter((record) => within(record.entryDate, period.from, period.to));
+  const before = mine.filter((record) => within(record.entryDate, period.beforeFrom, period.beforeTo));
+  const total = sumOf(now);
+  const beforeTotal = sumOf(before);
+
+  const rows = [...new Set([...now, ...before].map((record) => record.category))].map((category) => {
+    const current = sumOf(now.filter((record) => record.category === category));
+    const previous = sumOf(before.filter((record) => record.category === category));
+
+    return {
+      category, current, previous, delta: subtractAmounts(current, previous),
+      share: Number(total) > 0 ? (100 * Number(current)) / Number(total) : 0,
+    };
+  });
+
+  return {
+    total, before: beforeTotal, delta: subtractAmounts(total, beforeTotal), perDay: Number(total) / period.days,
+    rows: rows.sort((a, b) => Number(b.current) - Number(a.current) || Number(b.previous) - Number(a.previous) || a.category.localeCompare(b.category)),
+  };
+}
+
+// One point per day with that day's spending and the running total, in one unit
+export function runningTotal(records: ExpenseRecord[], unit: string, from: string, to: string): DayPoint[] {
   const byDay = new Map<string, string[]>();
 
   for (const record of records) {
-    if (!counted(record, listIds) || record.unit !== unit || !record.entryDate.startsWith(key)) continue;
-
-    byDay.set(record.entryDate, [...(byDay.get(record.entryDate) ?? []), record.amount]);
+    if (record.unit === unit) byDay.set(record.entryDate, [...(byDay.get(record.entryDate) ?? []), record.amount]);
   }
 
+  const points: DayPoint[] = [];
   let cumulative = "0";
 
-  return Array.from({ length: daysIn(month) }, (_, index) => {
-    const day = `${key}-${pad(index + 1)}`;
+  for (let day = from; day <= to; day = addDays(day, 1)) {
     const total = addAmounts(byDay.get(day) ?? []);
 
     cumulative = addAmounts([cumulative, total]);
+    points.push({ day, total, cumulative });
+  }
 
-    return { day, total, cumulative };
-  });
+  return points;
+}
+
+// A round number at or above the highest value, for the top of the chart
+export function roundTop(value: number): number {
+  if (value <= 0) return 1;
+
+  const size = 10 ** Math.floor(Math.log10(value));
+
+  return (([1, 1.5, 2, 3, 4, 5, 6, 8].find((step) => step * size >= value) ?? 10) * size);
 }

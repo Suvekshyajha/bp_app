@@ -1,4 +1,3 @@
-import type { Load } from "../../pages/useInsightsData";
 import { budgetShare } from "../../services/insightsBudget";
 import type { BudgetCardData } from "../../types";
 import { budgetAlert, formatAmount } from "../budgetCards";
@@ -7,15 +6,11 @@ const money = (amount: string, unit: string) => formatAmount(amount) + (unit ? "
 
 // Every budget side by side, as it stands now. A budget counts everything saved in its list, so this card does
 // not follow the month picker.
-export function BudgetsCard({ budgets }: { budgets: Load<BudgetCardData[]> }) {
-  if (budgets.status === "error") return <p className="error-message" role="alert">Budgets could not be loaded.</p>;
-  if (budgets.status === "loading") return <p className="list-note">Loading budgets…</p>;
-  if (budgets.data.length === 0) return <p className="list-note">No list has a budget yet.</p>;
-
+export function BudgetsCard({ budgets }: { budgets: BudgetCardData[] }) {
   return (
     <div className="insights-budgets">
       <ul aria-label="Budgets" className="insights-budget-list">
-        {budgets.data.map((card) => {
+        {budgets.map((card) => {
           const share = budgetShare(card);
           const alert = budgetAlert(card);
           const left = Math.abs(Number(card.remaining));
@@ -50,7 +45,7 @@ export function BudgetsCard({ budgets }: { budgets: Load<BudgetCardData[]> }) {
         })}
       </ul>
 
-      <p className="field-hint">A budget covers everything saved in its list, not one month.</p>
+      <p className="insights-quiet">A budget covers everything saved in its list, not one month.</p>
     </div>
   );
 }

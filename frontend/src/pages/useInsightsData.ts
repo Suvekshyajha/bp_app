@@ -17,6 +17,7 @@ export interface InsightsData {
   records: Load<RecordsWindow>; // the 90 days ending on the last day of the month
   days: Load<JournalDay[]>; // the same 90 days
   budgets: Load<BudgetCardData[]>; // one per spending list that has a budget
+  retry: () => void; // read everything once more, after a failure
 }
 
 const RECORD_LIMIT = 1000; // the most the server returns
@@ -69,9 +70,10 @@ function useLoad<T>(key: string | null, load: () => Promise<T>, onLogout: () => 
 // Each source loads and fails on its own, so one failed request blanks one card only.
 export function useInsightsData(month: Month, onLogout: () => void): InsightsData {
   const { from, to } = windowFor(month);
-  const window = `${from}:${to}`;
+  const [attempt, setAttempt] = useState(0);
+  const window = `${attempt}:${from}:${to}`;
 
-  const lists = useLoad("lists", () => getTrackerLists(), onLogout);
+  const lists = useLoad("lists:" + attempt, () => getTrackerLists(), onLogout);
 
   const records = useLoad(
     "records:" + window,
@@ -89,7 +91,7 @@ export function useInsightsData(month: Month, onLogout: () => void): InsightsDat
   const spendingIds = lists.status === "ready" ? lists.data.filter((entry) => entry.kind === "spending").map((entry) => entry.id) : null;
 
   const found = useLoad(
-    spendingIds === null ? null : "budgets:" + spendingIds.join(","),
+    spendingIds === null ? null : `budgets:${attempt}:` + spendingIds.join(","),
     async () => {
       const cards = await Promise.all(
         (spendingIds ?? []).map(async (id) => {
@@ -107,5 +109,5 @@ export function useInsightsData(month: Month, onLogout: () => void): InsightsDat
     onLogout,
   );
 
-  return { lists, records, days, budgets: lists.status === "error" ? FAILED : found };
+  return { lists, records, days, budgets: lists.status === "error" ? FAILED : found, retry: () => setAttempt((count) => count + 1) };
 }

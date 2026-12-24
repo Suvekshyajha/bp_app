@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExpenseRecord, JournalDay } from "../types";
-import { activityDays, activitySentence } from "./insightsActivity";
+import { activityDays } from "./insightsActivity";
 
 const DEC = { year: 2026, month: 11 };
 const WORKOUT = new Set(["w1"]);
@@ -53,27 +53,5 @@ describe("activityDays", () => {
     const days = activityDays([rec("2026-12-02"), rec("2026-12-02")], WORKOUT, [], DEC);
 
     expect(days.filter((d) => d.trained)).toHaveLength(1);
-  });
-});
-
-describe("activitySentence", () => {
-  const some = (trained: number, wrote: number) =>
-    Array.from({ length: 31 }, (_, i) => ({ day: `2026-12-${String(i + 1).padStart(2, "0")}`, trained: i < trained, wrote: i < wrote }));
-
-  it("says both counts", () => {
-    expect(activitySentence(some(9, 14))).toBe("Trained on 9 days and wrote on 14 days.");
-  });
-
-  it("uses the singular for one day", () => {
-    expect(activitySentence(some(1, 1))).toBe("Trained on 1 day and wrote on 1 day.");
-  });
-
-  it("is gentle when one of them is zero", () => {
-    expect(activitySentence(some(0, 14))).toBe("No training recorded this month; wrote on 14 days.");
-    expect(activitySentence(some(9, 0))).toBe("Trained on 9 days; no journal entries this month.");
-  });
-
-  it("says when there is nothing at all", () => {
-    expect(activitySentence(some(0, 0))).toBe("No training or journaling recorded this month.");
   });
 });
