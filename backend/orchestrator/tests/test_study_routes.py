@@ -12,13 +12,19 @@ from rate_limit import SlidingWindowRateLimiter
 
 CARD_ID = "11111111-2222-3333-4444-555555555555"
 DOC_ID = "99999999-2222-3333-4444-555555555555"
+OTHER_DOC = "88888888-2222-3333-4444-555555555555"
 TODAY = "2026-12-24"
+FIVE = {"document_ids": [DOC_ID], "count": 5, "today": TODAY}
+QUESTION = {"question": " What is osmosis? ", "document_ids": [DOC_ID]}
+NEW_TEXT = {"question": "New?", "answer": "New.", "topic": "Cells"}
+NEW_CARD = {**NEW_TEXT, "origin": "own", "today": TODAY}
 
 
 def stored_card(**more):
     return records_pb2.StudyCard(
         id=CARD_ID, document_id=DOC_ID, source_name="Notes.pdf", chunk_index=2, page=4, has_page=True,
-        passage="The passage.", question="Q?", answer="A.", due_on=TODAY, interval_days=0, reps=0, lapses=0, **more)
+        passage="The passage.", question="Q?", answer="A.", due_on=TODAY, interval_days=0, reps=0, lapses=0,
+        topic="Cells", origin="notes", **more)
 
 
 class Seen(list):
@@ -33,6 +39,8 @@ def calls(app, monkeypatch):
     monkeypatch.setattr(study, "study_limiter", SlidingWindowRateLimiter(1000, 60))
     monkeypatch.setattr(study, "study_generate_limiter", SlidingWindowRateLimiter(1000, 3600))
     state = {"fail": None, "generate_error": None}
+    monkeypatch.setattr(study, "study_ask_limiter", SlidingWindowRateLimiter(1000, 60))
+    monkeypatch.setattr(study, "chat_daily_limiter", SlidingWindowRateLimiter(1000, 86400))
     seen = Seen()
     seen.state = state
 
@@ -47,22 +55,36 @@ def calls(app, monkeypatch):
         if method == "ListStudyCards":
             return records_pb2.StudyCardsResponse(cards=[stored_card()])
         if method == "StudyCounts":
-            return records_pb2.StudyCountsResponse(total=3, due=2, new=1, reviewed_today=1)
+            return records_pb2.StudyCountsResponse(total=state.get("total", 3), due=2, new=1, reviewed_today=1)
         if method == "ReviewStudyCard":
             return stored_card()
         if method == "DeleteStudyCard":
             return records_pb2.DeletedResponse(deleted=True)
 
+        if method == "SaveStudyCards":
+            return records_pb2.SaveStudyCardsResponse(saved=state.get("saved", 1))
+        if method == "UpdateStudyCard":
+            return stored_card()
+
         raise AssertionError(method)
 
-    async def generate(user_id, document_id, count, today):
-        seen.append(("generate", user_id, document_id, count, today))
+    async def study_ask(user_id, question, document_ids, extra, only_extra, earlier):
+        seen.append(("ask", user_id, question, document_ids, extra, only_extra, earlier))
+
+        if state.get("ask_error"):
+            raise state["ask_error"]
+
+        return {"covered": True, "answer": "A [C1].", "sources": [], "extra": "", "extra_kind": "", "extra_sources": []}
+
+    async def generate(user_id, document_ids, count, today):
+        seen.append(("generate", user_id, document_ids, count, today))
 
         if state["generate_error"]:
             raise state["generate_error"]
 
-        return {"saved": 2, "skipped": 1, "document_name": "Notes.pdf"}
+        return {"saved": 2, "skipped": 1, "document_names": ["Notes.pdf"]}
 
+    monkeypatch.setattr(chat_client, "study_ask", study_ask, raising=False)
     monkeypatch.setattr(records_client, "ask", ask, raising=False)
     monkeypatch.setattr(chat_client, "generate_study_cards", generate, raising=False)
 
@@ -73,9 +95,12 @@ def test_every_study_route_needs_a_login(client, calls):
     assert client.get(f"/api/study/cards/due?today={TODAY}").status_code == 401
     assert client.get(f"/api/study/counts?today={TODAY}").status_code == 401
     assert client.post(f"/api/study/cards/{CARD_ID}/review", json={"grade": "good", "today": TODAY}).status_code == 401
-    assert client.get(f"/api/study/documents/{DOC_ID}/cards").status_code == 401
+    assert client.get("/api/study/cards").status_code == 401
+    assert client.post("/api/study/cards", json=NEW_CARD).status_code == 401
+    assert client.put(f"/api/study/cards/{CARD_ID}", json=NEW_TEXT).status_code == 401
+    assert client.post("/api/study/ask", json=QUESTION).status_code == 401
     assert client.delete(f"/api/study/cards/{CARD_ID}").status_code == 401
-    assert client.post(f"/api/study/documents/{DOC_ID}/generate", json={"count": 5, "today": TODAY}).status_code == 401
+    assert client.post("/api/study/generate", json=FIVE).status_code == 401
     assert calls == []
 
 
@@ -87,7 +112,7 @@ def test_due_cards_and_counts_come_back_in_the_pages_shape_for_the_session_user(
     assert body["cards"] == [{
         "id": CARD_ID, "document_id": DOC_ID, "source_name": "Notes.pdf", "chunk_index": 2, "page": 4,
         "passage": "The passage.", "question": "Q?", "answer": "A.", "due_on": TODAY, "interval_days": 0,
-        "reps": 0, "lapses": 0,
+        "reps": 0, "lapses": 0, "topic": "Cells", "origin": "notes",
     }]
     assert body["counts"] == {"total": 3, "due": 2, "new": 1, "reviewed_today": 1}
     methods = [(m, u) for m, u, _ in calls]
@@ -101,7 +126,7 @@ def test_a_card_without_a_page_gives_null(logged_in, calls, monkeypatch):
 
     monkeypatch.setattr(records_client, "ask", ask)
 
-    assert logged_in.get(f"/api/study/documents/{DOC_ID}/cards").json()["cards"][0]["page"] is None
+    assert logged_in.get("/api/study/cards").json()["cards"][0]["page"] is None
 
 
 def test_the_user_is_the_sessions_whatever_the_body_says(logged_in, calls, user):
@@ -124,8 +149,8 @@ def test_a_bad_review_is_refused_before_records(logged_in, calls, body):
 def test_ids_that_are_not_uuids_are_not_found_without_asking_anyone(logged_in, calls):
     assert logged_in.post("/api/study/cards/not-a-uuid/review", json={"grade": "good", "today": TODAY}).status_code == 404
     assert logged_in.delete("/api/study/cards/not-a-uuid").status_code == 404
-    assert logged_in.get("/api/study/documents/not-a-uuid/cards").status_code == 404
-    assert logged_in.post("/api/study/documents/not-a-uuid/generate", json={"count": 5, "today": TODAY}).status_code == 404
+    assert logged_in.get("/api/study/cards?document_id=not-a-uuid").status_code == 404
+    assert logged_in.put("/api/study/cards/not-a-uuid", json=NEW_TEXT).status_code == 404
     assert calls == []
 
 
@@ -150,16 +175,16 @@ def test_delete_returns_204_and_a_missing_card_404(logged_in, calls):
 
 
 def test_generate_passes_the_session_user_and_the_count_and_returns_what_was_saved(logged_in, calls, user):
-    reply = logged_in.post(f"/api/study/documents/{DOC_ID}/generate", json={"count": 8, "today": TODAY})
+    reply = logged_in.post("/api/study/generate", json={"document_ids": [DOC_ID, OTHER_DOC, DOC_ID], "count": 8, "today": TODAY})
 
     assert reply.status_code == 200
-    assert reply.json() == {"saved": 2, "skipped": 1, "document_name": "Notes.pdf"}
-    assert calls == [("generate", user.id, DOC_ID, 8, TODAY)]
+    assert reply.json() == {"saved": 2, "skipped": 1, "document_names": ["Notes.pdf"]}
+    assert calls == [("generate", user.id, [DOC_ID, OTHER_DOC], 8, TODAY)]
 
 
 @pytest.mark.parametrize("count", [0, 21, -1])
 def test_generate_count_must_be_1_to_20(logged_in, calls, count):
-    assert logged_in.post(f"/api/study/documents/{DOC_ID}/generate", json={"count": count, "today": TODAY}).status_code == 422
+    assert logged_in.post("/api/study/generate", json={**FIVE, "count": count}).status_code == 422
     assert calls == []
 
 
@@ -172,7 +197,7 @@ def test_generate_count_must_be_1_to_20(logged_in, calls, count):
 ])
 def test_generation_failures_are_plain_http_errors(logged_in, calls, code, expected):
     calls.state["generate_error"] = ChatServiceError(code, "Could not make questions from this document.")
-    reply = logged_in.post(f"/api/study/documents/{DOC_ID}/generate", json={"count": 5, "today": TODAY})
+    reply = logged_in.post("/api/study/generate", json=FIVE)
 
     assert reply.status_code == expected
     assert "Traceback" not in reply.text
@@ -181,11 +206,105 @@ def test_generation_failures_are_plain_http_errors(logged_in, calls, code, expec
 def test_generating_too_often_is_a_429_with_retry_after(logged_in, calls, monkeypatch):
     monkeypatch.setattr(study, "study_generate_limiter", SlidingWindowRateLimiter(1, 3600))
 
-    assert logged_in.post(f"/api/study/documents/{DOC_ID}/generate", json={"count": 5, "today": TODAY}).status_code == 200
-    again = logged_in.post(f"/api/study/documents/{DOC_ID}/generate", json={"count": 5, "today": TODAY})
+    assert logged_in.post("/api/study/generate", json=FIVE).status_code == 200
+    again = logged_in.post("/api/study/generate", json=FIVE)
 
     assert again.status_code == 429 and "retry-after" in {k.lower() for k in again.headers}
     assert len([c for c in calls if c[0] == "generate"]) == 1
+
+
+# ---- asking the notes ----
+
+def test_ask_sends_the_session_user_and_the_checked_question(logged_in, calls, user):
+    earlier = [{"question": f"Q{i}?", "answer": "A."} for i in range(5)]
+    reply = logged_in.post("/api/study/ask", json={**QUESTION, "extra": "web", "earlier": earlier, "user_id": "other"})
+
+    assert reply.status_code == 200 and reply.json()["answer"] == "A [C1]."
+    assert calls == [("ask", user.id, "What is osmosis?", [DOC_ID], "web", False, [("Q2?", "A."), ("Q3?", "A."), ("Q4?", "A.")])]
+
+
+@pytest.mark.parametrize("change", [
+    {"question": "   "}, {"question": "q" * 1001}, {"document_ids": []}, {"document_ids": ["not-a-uuid"]},
+    {"document_ids": [f"{i}9999999-2222-3333-4444-555555555555" for i in range(6)]}, {"extra": "magic"}, {"only_extra": True},
+])
+def test_a_question_that_is_not_valid_is_refused_and_not_counted(logged_in, calls, change):
+    assert logged_in.post("/api/study/ask", json={**QUESTION, **change}).status_code == 422
+    assert calls == [] and study.chat_daily_limiter._events == {}
+
+
+def test_a_question_counts_as_one_of_the_users_daily_messages(logged_in, calls, user, monkeypatch):
+    monkeypatch.setattr(study, "chat_daily_limiter", SlidingWindowRateLimiter(1, 86400))
+
+    assert logged_in.post("/api/study/ask", json=QUESTION).status_code == 200
+    again = logged_in.post("/api/study/ask", json=QUESTION)
+
+    assert again.status_code == 429 and "retry-after" in again.headers and len(calls) == 1
+
+
+def test_asking_too_fast_is_a_429(logged_in, calls, monkeypatch):
+    monkeypatch.setattr(study, "study_ask_limiter", SlidingWindowRateLimiter(1, 60))
+
+    assert [logged_in.post("/api/study/ask", json=QUESTION).status_code for _ in range(2)] == [200, 429]
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("code, status, text", [
+    (grpc.StatusCode.NOT_FOUND, 404, "One of the documents was not found."),
+    (grpc.StatusCode.FAILED_PRECONDITION, 409, "A document is still being prepared. Try again in a moment."),
+    (grpc.StatusCode.UNAVAILABLE, 503, "Your question could not be answered just now. Please try again."),
+    (grpc.StatusCode.DEADLINE_EXCEEDED, 503, "Your question could not be answered just now. Please try again."),
+])
+def test_a_failed_question_says_why_in_plain_words(logged_in, calls, code, status, text):
+    calls.state["ask_error"] = ChatServiceError(code, "internal words")
+    reply = logged_in.post("/api/study/ask", json=QUESTION)
+
+    assert (reply.status_code, reply.json()["detail"]) == (status, text)
+
+
+# ---- the user's own cards ----
+
+def test_a_card_is_written_by_the_user_or_kept_from_an_outside_answer(logged_in, calls, user):
+    for origin in ("own", "web", "ai"):
+        assert logged_in.post("/api/study/cards", json={**NEW_CARD, "origin": origin}).json() == {"saved": 1}
+
+    method, who, message = calls[0]
+    assert (method, who, message.document_id, message.today) == ("SaveStudyCards", user.id, "own", TODAY)
+    card = message.cards[0]
+    assert (card.question, card.answer, card.topic, card.origin, card.passage) == ("New?", "New.", "Cells", "own", "")
+    assert [m.cards[0].origin for _n, _u, m in calls] == ["own", "web", "ai"]
+
+
+@pytest.mark.parametrize("change", [
+    {"origin": "notes"}, {"question": " "}, {"question": "q" * 301}, {"answer": ""}, {"answer": "a" * 1501}, {"topic": "t" * 81},
+])
+def test_a_card_that_is_not_valid_is_refused(logged_in, calls, change):
+    assert logged_in.post("/api/study/cards", json={**NEW_CARD, **change}).status_code == 422
+    assert calls == []
+
+
+def test_a_repeated_card_is_fine_but_a_full_set_is_said_so(logged_in, calls):
+    calls.state["saved"] = 0
+    assert logged_in.post("/api/study/cards", json=NEW_CARD).json() == {"saved": 0}
+
+    calls.state["total"] = 2000
+    full = logged_in.post("/api/study/cards", json=NEW_CARD)
+    assert full.status_code == 409 and "full" in full.json()["detail"]
+
+
+def test_a_card_is_edited_for_the_session_user_only(logged_in, calls, user):
+    assert logged_in.put(f"/api/study/cards/{CARD_ID}", json={**NEW_TEXT, "user_id": "other"}).status_code == 200
+    method, who, message = calls[0]
+    assert (method, who, message.id, message.question) == ("UpdateStudyCard", user.id, CARD_ID, "New?")
+
+    calls.state["fail"] = records_client.RecordsRefused(grpc.StatusCode.NOT_FOUND, "Card not found.")
+    assert logged_in.put(f"/api/study/cards/{CARD_ID}", json=NEW_TEXT).status_code == 404
+
+
+def test_cards_are_listed_for_one_document_or_all(logged_in, calls):
+    logged_in.get("/api/study/cards")
+    logged_in.get(f"/api/study/cards?document_id={DOC_ID}")
+
+    assert [m.document_id for _n, _u, m in calls] == ["", DOC_ID]
 
 
 # ---- records_client.ask: the real function, with the wire call replaced ----

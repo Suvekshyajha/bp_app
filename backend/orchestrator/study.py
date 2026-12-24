@@ -1,14 +1,14 @@
-"""The study endpoints. The cards live in the records service and the questions are made by the chat service
-(from a document, with the model); these check who is asking (the session cookie) and pass the request on.
+"""The study endpoints. The cards live in the records service; the chat service makes them from documents and
+answers questions about the documents (with the model). These check who is asking (the session cookie) and pass the request on.
 The user id is always the session's. Nothing here reads or logs a card's text."""
 
 import uuid
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
 import grpc
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 import chat_client
 import records_client
@@ -16,9 +16,53 @@ import records_pb2
 from auth import get_current_user
 from chat_client import ChatServiceError
 from models import User
-from rate_limit import study_generate_limiter, study_limiter, too_many, use_shared_ai
+from rate_limit import (
+    chat_daily_limiter, study_ask_limiter, study_generate_limiter, study_limiter, too_many, use_shared_ai,
+)
 
 router = APIRouter(prefix="/study", tags=["study"])
+
+
+OWN_DOCUMENT = "own"        # records' document id for a card that did not come from a document
+MAX_CARDS_PER_USER = 2000   # the records service's cap
+EARLIER_SENT = 3
+
+Documents = Annotated[list[uuid.UUID], Field(min_length=1, max_length=5)]
+
+
+def _text(most: int, least: int = 1):
+    return Annotated[str, StringConstraints(strip_whitespace=True, min_length=least, max_length=most)]
+
+
+class CardText(BaseModel):
+    question: _text(300)
+    answer: _text(1500)
+    topic: _text(80, least=0) = ""
+
+
+class NewCard(CardText):
+    origin: Literal["own", "web", "ai"]   # a card from the notes is only made by /generate
+    today: date
+
+
+class Turn(BaseModel):
+    question: str = Field(max_length=1000)
+    answer: str = Field("", max_length=4000)
+
+
+class AskBody(BaseModel):
+    question: _text(1000)
+    document_ids: Documents
+    extra: Literal["", "web", "ai"] = ""
+    only_extra: bool = False
+    earlier: list[Turn] = Field([], max_length=20)
+
+    @model_validator(mode="after")
+    def _something_to_answer(self):
+        if self.only_extra and not self.extra:
+            raise ValueError("only_extra needs extra")
+
+        return self
 
 
 class ReviewBody(BaseModel):
@@ -27,6 +71,7 @@ class ReviewBody(BaseModel):
 
 
 class GenerateBody(BaseModel):
+    document_ids: Documents
     count: int = Field(10, ge=1, le=20)
     today: date
 
@@ -65,6 +110,7 @@ def _card(item) -> dict:
         "chunk_index": item.chunk_index, "page": item.page if item.has_page else None,
         "passage": item.passage, "question": item.question, "answer": item.answer,
         "due_on": item.due_on, "interval_days": item.interval_days, "reps": item.reps, "lapses": item.lapses,
+        "topic": item.topic, "origin": item.origin or "notes",
     }
 
 
@@ -120,9 +166,49 @@ async def delete_card(card_id: str, user: User = Depends(study_user)):
     return Response(status_code=204)
 
 
-@router.get("/documents/{document_id}/cards")
-async def document_cards(document_id: str, user: User = Depends(study_user)):
-    document_id = _checked_id(document_id, "Document")
+@router.put("/cards/{card_id}")
+async def edit_card(card_id: str, body: CardText, user: User = Depends(study_user)):
+    """Change a card's texts; when it is due stays the same."""
+
+    card_id = _checked_id(card_id, "Card")
+    found = await _ask(
+        "UpdateStudyCard",
+        records_pb2.UpdateStudyCardRequest(id=card_id, question=body.question, answer=body.answer, topic=body.topic),
+        user.id,
+    )
+
+    return _card(found)
+
+
+@router.post("/cards")
+async def create_card(body: NewCard, user: User = Depends(study_user)):
+    """Save one card the user wrote or kept from an answer. The same card twice adds nothing ("saved": 0)."""
+
+    found = await _ask(
+        "SaveStudyCards",
+        records_pb2.SaveStudyCardsRequest(
+            document_id=OWN_DOCUMENT, source_name=OWN_DOCUMENT, today=body.today.isoformat(),
+            cards=[records_pb2.StudyCardInput(
+                question=body.question, answer=body.answer, topic=body.topic, origin=body.origin,
+            )],
+        ),
+        user.id,
+    )
+
+    if not found.saved:
+        held = await _ask("StudyCounts", records_pb2.StudyCountsRequest(today=body.today.isoformat()), user.id)
+
+        if held.total >= MAX_CARDS_PER_USER:
+            raise HTTPException(status_code=409, detail="Your study cards are full. Delete some to add more.")
+
+    return {"saved": found.saved}
+
+
+@router.get("/cards")
+async def list_cards(document_id: str = "", user: User = Depends(study_user)):
+    """One document's cards in reading order, or with no document the newest cards from everywhere."""
+
+    document_id = _checked_id(document_id, "Document") if document_id else ""
     found = await _ask(
         "ListStudyCards", records_pb2.ListStudyCardsRequest(document_id=document_id, limit=200), user.id,
     )
@@ -130,26 +216,62 @@ async def document_cards(document_id: str, user: User = Depends(study_user)):
     return {"cards": [_card(item) for item in found.cards]}
 
 
-@router.post("/documents/{document_id}/generate")
-async def generate(document_id: str, body: GenerateBody, user: User = Depends(study_user)):
-    """Make questions from a document. Asks the model several times, so it has a tighter limit."""
+def _ids(found: list[uuid.UUID]) -> list[str]:
+    return list(dict.fromkeys(str(item) for item in found))
 
-    document_id = _checked_id(document_id, "Document")
-    allowed, retry_after = study_generate_limiter.allow(user.id)
+
+@router.post("/ask")
+async def ask(body: AskBody, user: User = Depends(study_user)):
+    """Answer a question from the chosen documents. Text from the web or the model's own knowledge is made only
+    when `extra` asks for it, and comes back apart. Counts as one of the user's daily messages."""
+
+    allowed, retry_after = study_ask_limiter.allow(user.id)
 
     if not allowed:
-        raise too_many(retry_after, "question sets")
+        raise too_many(retry_after, "questions")
+
+    allowed, retry_after = chat_daily_limiter.allow(user.id)
+
+    if not allowed:
+        raise too_many(retry_after, "messages today")
 
     use_shared_ai()
 
     try:
-        return await chat_client.generate_study_cards(user.id, document_id, body.count, body.today.isoformat())
+        return await chat_client.study_ask(
+            user.id, body.question, _ids(body.document_ids), body.extra, body.only_extra,
+            [(turn.question, turn.answer) for turn in body.earlier[-EARLIER_SENT:]],
+        )
     except ChatServiceError as error:
         if error.code == grpc.StatusCode.NOT_FOUND:
-            raise HTTPException(status_code=404, detail="That document was not found, or it has too little text.") from None
+            raise HTTPException(status_code=404, detail="One of the documents was not found.") from None
         if error.code == grpc.StatusCode.FAILED_PRECONDITION:
-            raise HTTPException(status_code=422, detail="Could not make questions from this document.") from None
+            raise HTTPException(status_code=409, detail="A document is still being prepared. Try again in a moment.") from None
+        if error.code == grpc.StatusCode.INVALID_ARGUMENT:
+            raise HTTPException(status_code=400, detail="That question is not valid.") from None
+
+        raise HTTPException(status_code=503, detail="Your question could not be answered just now. Please try again.") from None
+
+
+@router.post("/generate")
+async def generate(body: GenerateBody, user: User = Depends(study_user)):
+    """Make flashcards from documents. Asks the model several times, so it has a tighter limit."""
+
+    allowed, retry_after = study_generate_limiter.allow(user.id)
+
+    if not allowed:
+        raise too_many(retry_after, "card sets")
+
+    use_shared_ai()
+
+    try:
+        return await chat_client.generate_study_cards(user.id, _ids(body.document_ids), body.count, body.today.isoformat())
+    except ChatServiceError as error:
+        if error.code == grpc.StatusCode.NOT_FOUND:
+            raise HTTPException(status_code=404, detail="Those documents were not found, or have too little text.") from None
+        if error.code == grpc.StatusCode.FAILED_PRECONDITION:
+            raise HTTPException(status_code=422, detail="Could not make flashcards from these notes. Try other documents.") from None
         if error.code == grpc.StatusCode.INVALID_ARGUMENT:
             raise HTTPException(status_code=400, detail="That request is not valid.") from None
 
-        raise HTTPException(status_code=503, detail="Questions could not be made just now. Please try again.") from None
+        raise HTTPException(status_code=503, detail="Flashcards could not be made just now. Please try again.") from None

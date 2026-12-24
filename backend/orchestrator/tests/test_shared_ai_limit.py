@@ -15,7 +15,8 @@ DOCUMENT = str(uuid.uuid4())
 
 ROUTES = [
     ("/api/journal/summary", {"topic": "work"}),
-    (f"/api/study/documents/{DOCUMENT}/generate", {"count": 5, "today": "2026-12-24"}),
+    ("/api/study/generate", {"document_ids": [DOCUMENT], "count": 5, "today": "2026-12-24"}),
+    ("/api/study/ask", {"question": "What is osmosis?", "document_ids": [DOCUMENT]}),
     ("/api/conversations/conv-12345678/continue", None),
 ]
 

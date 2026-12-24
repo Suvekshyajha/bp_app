@@ -664,16 +664,38 @@ async def erase_document(user_id: str, document_id: str) -> int:
     return response.messages
 
 
-async def generate_study_cards(user_id: str, document_id: str, count: int, today: str) -> dict:
-    """Make study questions from one of the user's documents (the retriever asks the model and saves them)."""
+async def generate_study_cards(user_id: str, document_ids: list[str], count: int, today: str) -> dict:
+    """Make flashcards from the user's documents (the retriever asks the model and saves them)."""
 
     response = await _history_call(
         "GenerateStudyCards",
-        chat_pb2.GenerateStudyCardsRequest(user_id=user_id, document_id=document_id, count=count, today=today),
+        chat_pb2.GenerateStudyCardsRequest(user_id=user_id, document_ids=document_ids, count=count, today=today),
         timeout=STUDY_TIMEOUT_SECONDS,
     )
 
-    return {"saved": response.saved, "skipped": response.skipped, "document_name": response.document_name}
+    return {"saved": response.saved, "skipped": response.skipped, "document_names": list(response.document_names)}
+
+
+async def study_ask(
+    user_id: str, question: str, document_ids: list[str], extra: str, only_extra: bool, earlier: list[tuple[str, str]],
+) -> dict:
+    """Answer a question from the user's documents, with a separate web or AI part when `extra` asks for one."""
+
+    response = await _history_call(
+        "StudyAsk",
+        chat_pb2.StudyAskRequest(
+            user_id=user_id, question=question, document_ids=document_ids, extra=extra, only_extra=only_extra,
+            earlier=[chat_pb2.StudyTurn(question=asked, answer=answer) for asked, answer in earlier],
+        ),
+        timeout=STUDY_TIMEOUT_SECONDS,
+    )
+
+    return {
+        "covered": response.covered, "answer": response.answer,
+        "sources": [_result_for_frontend(item) for item in response.sources],
+        "extra": response.extra, "extra_kind": response.extra_kind,
+        "extra_sources": [_result_for_frontend(item) for item in response.extra_sources],
+    }
 
 
 async def close() -> None:

@@ -328,7 +328,7 @@ chat_daily_limiter = SlidingWindowRateLimiter(
 )
 
 # Everything that asks the language model, of everyone together, per day (one key, "all"): chat messages,
-# journal summaries, question sets and continued chats. It caps the cost, whatever each account is allowed.
+# study questions and card sets, journal summaries and continued chats. It caps the cost, whatever each account is allowed.
 # Embeddings (uploads, memory search) are not counted here.
 global_chat_limiter = SlidingWindowRateLimiter(
     max_events=int(os.getenv("GLOBAL_CHAT_DAILY_LIMIT", "2000")), window_seconds=86400
@@ -358,7 +358,12 @@ study_limiter = SlidingWindowRateLimiter(
     max_events=int(os.getenv("STUDY_RATE_LIMIT", "120")), window_seconds=60
 )
 
-# Making study questions asks the model several times: a few runs an hour, per user.
+# Questions asked on the Study page, per user. Each one also counts as one of the day's chat messages.
+study_ask_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("STUDY_ASK_RATE_LIMIT", "20")), window_seconds=60
+)
+
+# Making study cards asks the model several times: a few runs an hour, per user.
 study_generate_limiter = SlidingWindowRateLimiter(
     max_events=int(os.getenv("STUDY_GENERATE_RATE_LIMIT", "10")), window_seconds=3600
 )
