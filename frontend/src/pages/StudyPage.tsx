@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AskPanel } from "../components/study/AskPanel";
-import { GeneratePanel } from "../components/study/GeneratePanel";
+import { CardList } from "../components/study/CardList";
+import { CreatePanel } from "../components/study/CreatePanel";
+import { FlashCard } from "../components/study/FlashCard";
 import { SourcesPanel } from "../components/study/SourcesPanel";
-import { StudyCardView } from "../components/study/StudyCardView";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { useStudyAsk } from "../hooks/useStudyAsk";
 import { useStudySession } from "../hooks/useStudySession";
@@ -10,7 +11,7 @@ import { useStudySources } from "../hooks/useStudySources";
 
 const GRADE_KEYS = { "1": "again", "2": "good", "3": "easy" } as const;
 
-type Tab = "ask" | "review";
+type Tab = "ask" | "review" | "cards";
 
 // Study from your own documents: choose them, ask about them, and learn with flashcards. Answers and cards come
 // from the notes; anything else is made only when asked for and is always labelled (see AskPanel).
@@ -19,7 +20,12 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
   const talk = useStudyAsk(onLogout);
   const session = useStudySession();
   const [tab, setTab] = useState<Tab>("ask");
+  const [version, setVersion] = useState(0); // goes up when cards were made, so the list is read again
   const { current, revealed, reveal, grade, reload } = session;
+  const cardsMade = () => {
+    setVersion((n) => n + 1);
+    void reload();
+  };
   const reviewing = tab === "review";
 
   // The key listener is added once and reads the newest state when a key is pressed. (A listener that is
@@ -58,6 +64,7 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
   const tabs: { id: Tab; label: string }[] = [
     { id: "ask", label: "Ask" },
     { id: "review", label: "Review" + (session.counts.due > 0 ? ` (${session.counts.due})` : "") },
+    { id: "cards", label: "All cards" },
   ];
 
   return (
@@ -90,7 +97,7 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
               </div>
 
               <div id="study-tabpanel" role="tabpanel" aria-labelledby={"study-tab-" + tab}>
-                {tab === "ask" && <AskPanel talk={talk} chosen={sources.chosen} onCardSaved={() => void reload()} />}
+                {tab === "ask" && <AskPanel talk={talk} chosen={sources.chosen} onCardSaved={cardsMade} />}
 
                 {tab === "review" && (
                   <>
@@ -102,16 +109,32 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
                     {session.loading ? (
                       <p className="study-muted">Loading your cards…</p>
                     ) : current ? (
-                      <StudyCardView card={current} revealed={revealed} busy={false} onReveal={reveal} onGrade={(g) => void grade(g)} />
+                      <FlashCard
+                        key={current.id}
+                        card={current}
+                        position={session.position}
+                        total={session.total}
+                        revealed={revealed}
+                        onReveal={reveal}
+                        onGrade={(value) => void grade(value)}
+                      />
                     ) : (
-                      !session.error && <p className="study-muted">Nothing due right now.</p>
+                      !session.error && (
+                        <p className="study-empty">
+                          {session.counts.total === 0
+                            ? "No flashcards yet. Tick your notes under Sources and press Make flashcards."
+                            : "Nothing to review right now. Each card comes back on the day you are likely to forget it."}
+                        </p>
+                      )
                     )}
                   </>
                 )}
+
+                {tab === "cards" && <CardList chosen={sources.chosen} version={version} onChanged={() => void reload()} />}
               </div>
             </section>
 
-            <GeneratePanel onGenerated={() => void reload()} />
+            <CreatePanel chosen={sources.chosen} counts={session.counts} onMade={cardsMade} onReview={() => setTab("review")} />
           </div>
         </div>
       </main>

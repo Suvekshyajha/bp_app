@@ -1,0 +1,144 @@
+import { useRef, useState } from "react";
+import { createCard, generateCards } from "../../api";
+import { localToday } from "../../services/localDay";
+import type { GenerateResult, StudyCounts } from "../../types";
+import { CardForm } from "./CardForm";
+
+const MAX_COUNT = 20;
+const DEFAULT_COUNT = 10;
+
+function clampCount(text: string): number {
+  const n = Math.floor(Number(text));
+  return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_COUNT) : DEFAULT_COUNT;
+}
+
+const cards = (n: number) => (n === 1 ? "1 flashcard" : n + " flashcards");
+
+// What is due today, making flashcards from the ticked documents, and writing one yourself
+export function CreatePanel({
+  chosen,
+  counts,
+  onMade,
+  onReview,
+}: {
+  chosen: string[];
+  counts: StudyCounts;
+  onMade: () => void;
+  onReview: () => void;
+}) {
+  const [count, setCount] = useState(String(DEFAULT_COUNT));
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<GenerateResult | null>(null);
+  const [error, setError] = useState("");
+  const [writing, setWriting] = useState(false);
+  const [written, setWritten] = useState("");
+  const sending = useRef(false);
+
+  const make = async () => {
+    if (sending.current || chosen.length === 0) return;
+    sending.current = true;
+    setRunning(true);
+    setError("");
+    setResult(null);
+
+    try {
+      const made = await generateCards(chosen, clampCount(count), localToday());
+      setResult(made);
+      if (made.saved > 0) onMade();
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : "Flashcards could not be made. Please try again.");
+    } finally {
+      sending.current = false;
+      setRunning(false);
+    }
+  };
+
+  return (
+    <aside className="study-side" aria-label="Flashcards">
+      <section className="study-panel study-today" aria-labelledby="study-today-title">
+        <h2 id="study-today-title">Today</h2>
+        <dl>
+          <div>
+            <dt>To review</dt>
+            <dd>{counts.due}</dd>
+          </div>
+          <div>
+            <dt>Done</dt>
+            <dd>{counts.reviewedToday}</dd>
+          </div>
+        </dl>
+        <button type="button" className="study-button study-button--main study-button--wide" disabled={counts.due === 0} onClick={onReview}>
+          {counts.due === 0 ? "Nothing to review" : "Start review"}
+        </button>
+      </section>
+
+      <section className="study-panel" aria-labelledby="study-make-title">
+        <h2 id="study-make-title">Make flashcards</h2>
+        <p className="study-muted">
+          {chosen.length === 0
+            ? "Tick at least one document under Sources."
+            : "From the " + (chosen.length === 1 ? "document" : chosen.length + " documents") + " you ticked. Only your notes are used."}
+        </p>
+        <label className="study-count">
+          How many
+          <input type="number" min={1} max={MAX_COUNT} value={count} disabled={running} onChange={(e) => setCount(e.target.value)} />
+        </label>
+        <button
+          type="button"
+          className="study-button study-button--main study-button--wide"
+          disabled={running || chosen.length === 0}
+          onClick={() => void make()}
+        >
+          {running ? "Making flashcards…" : "Make flashcards"}
+        </button>
+        {running && <p className="study-muted">Reading your notes. This can take a minute.</p>}
+        {result && (
+          <p className="study-done" role="status">
+            {result.saved === 0
+              ? "No new flashcards: you already have the ones that fit."
+              : cards(result.saved) + " made from " + result.documentNames.join(", ") + "."}
+          </p>
+        )}
+        {error && (
+          <p className="study-error" role="alert">
+            {error}
+          </p>
+        )}
+      </section>
+
+      <section className="study-panel" aria-labelledby="study-write-title">
+        <h2 id="study-write-title">Your own card</h2>
+        {writing ? (
+          <CardForm
+            title="Write a flashcard"
+            onCancel={() => setWriting(false)}
+            onSave={async (card) => {
+              const isNew = await createCard({ ...card, origin: "own" }, localToday());
+              setWriting(false);
+              setWritten(isNew ? "Saved as a flashcard." : "You already have this flashcard.");
+              if (isNew) onMade();
+            }}
+          />
+        ) : (
+          <>
+            <button
+              type="button"
+              className="study-button study-button--wide"
+              onClick={() => {
+                setWritten("");
+                setWriting(true);
+              }}
+            >
+              Write a card
+            </button>
+            {written && (
+              <p className="study-done" role="status">
+                {written}
+              </p>
+            )}
+          </>
+        )}
+      </section>
+    </aside>
+  );
+}

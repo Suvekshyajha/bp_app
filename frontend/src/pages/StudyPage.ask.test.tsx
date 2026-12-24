@@ -67,7 +67,7 @@ describe("choosing sources", () => {
     ask("What is osmosis?");
 
     expect(button("Ask").disabled).toBe(true);
-    expect(screen.getByText(/Tick at least one document/)).toBeTruthy();
+    expect(screen.getByText(/Tick at least one document to ask/)).toBeTruthy();
     expect(api.askNotes).not.toHaveBeenCalled();
   });
 
@@ -172,7 +172,7 @@ describe("asking", () => {
     await screen.findByText("Are you safe right now?");
 
     expect(screen.queryByText("From your notes")).toBeNull();
-    expect(screen.queryByRole("button", { name: /flashcard|web|AI/i })).toBeNull();
+    expect(within(screen.getByRole("article", { name: "Something" })).queryByRole("button")).toBeNull();
   });
 });
 

@@ -1,0 +1,142 @@
+import { useEffect, useState } from "react";
+import { NotFoundError, deleteCard, getCards, updateCard } from "../../api";
+import type { StudyCard } from "../../types";
+import { SafeMarkdown } from "../SafeMarkdown";
+import { CardForm } from "./CardForm";
+import { CardSource } from "./FlashCard";
+
+const MOST = 200; // the server lists at most this many at once
+
+// Every flashcard, or those of the ticked documents: read, edit, delete. `version` changes when cards were made
+// somewhere else on the page, so the list is read again.
+export function CardList({ chosen, version, onChanged }: { chosen: string[]; version: number; onChanged: () => void }) {
+  const [onlyChosen, setOnlyChosen] = useState(false);
+  const [found, setFound] = useState<{ key: string; cards: StudyCard[] } | null>(null);
+  const [error, setError] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
+
+  const narrow = onlyChosen && chosen.length > 0;
+  const key = version + ":" + (narrow ? chosen.join(",") : "");
+
+  useEffect(() => {
+    let live = true;
+    const ids = key.slice(key.indexOf(":") + 1);
+
+    Promise.all((ids ? ids.split(",") : [""]).map((id) => getCards(id))).then(
+      (lists) => {
+        if (!live) return;
+        setFound({ key, cards: lists.flat() });
+        setError("");
+      },
+      () => {
+        if (!live) return;
+        setFound({ key, cards: [] });
+        setError("Your flashcards could not be loaded. Please try again.");
+      },
+    );
+
+    return () => {
+      live = false;
+    };
+  }, [key]);
+
+  const change = (update: (cards: StudyCard[]) => StudyCard[]) => {
+    setFound((current) => current && { ...current, cards: update(current.cards) });
+    onChanged();
+  };
+
+  const remove = async (card: StudyCard) => {
+    if (!window.confirm("Delete this flashcard? This cannot be undone.")) return;
+
+    try {
+      await deleteCard(card.id);
+    } catch (e) {
+      if (!(e instanceof NotFoundError)) {
+        setError("The flashcard could not be deleted. Please try again.");
+        return;
+      }
+    }
+
+    setError("");
+    change((cards) => cards.filter((c) => c.id !== card.id));
+  };
+
+  const loading = found?.key !== key;
+  const cards = loading ? [] : found.cards;
+
+  return (
+    <div className="study-list">
+      <div className="study-row">
+        <fieldset className="study-modes">
+          <legend className="sr-only">Which flashcards</legend>
+          {[
+            { value: false, label: "All cards" },
+            { value: true, label: "From ticked documents" },
+          ].map((item) => (
+            <label key={item.label} className={narrow === item.value ? "is-on" : ""}>
+              <input
+                type="radio"
+                name="study-cards"
+                className="sr-only"
+                checked={narrow === item.value}
+                disabled={item.value && chosen.length === 0}
+                onChange={() => setOnlyChosen(item.value)}
+              />
+              {item.label}
+            </label>
+          ))}
+        </fieldset>
+        {!loading && <span className="study-muted">{cards.length === 1 ? "1 card" : cards.length + " cards"}</span>}
+      </div>
+
+      {error && (
+        <p className="study-error" role="alert">
+          {error}
+        </p>
+      )}
+      {loading && <p className="study-muted">Loading your flashcards…</p>}
+      {!loading && !error && cards.length === 0 && (
+        <p className="study-empty">No flashcards here yet. Make some from your notes, or write your own.</p>
+      )}
+
+      <ul>
+        {cards.map((card) => (
+          <li key={card.id}>
+            {editing === card.id ? (
+              <CardForm
+                title="Edit flashcard"
+                initial={card}
+                onCancel={() => setEditing(null)}
+                onSave={async (text) => {
+                  const after = await updateCard(card.id, text);
+                  change((all) => all.map((c) => (c.id === card.id ? after : c)));
+                  setEditing(null);
+                }}
+              />
+            ) : (
+              <details className="study-item">
+                <summary>
+                  {card.topic && <span className="flash-topic">{card.topic}</span>}
+                  <span className="study-item-question">{card.question}</span>
+                </summary>
+                <SafeMarkdown text={card.answer} />
+                <CardSource card={card} />
+                <div className="study-row">
+                  <button type="button" className="study-button" onClick={() => setEditing(card.id)}>
+                    Edit
+                  </button>
+                  <button type="button" className="study-button study-button--danger" onClick={() => void remove(card)}>
+                    Delete
+                  </button>
+                </div>
+              </details>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!narrow && cards.length >= MOST && (
+        <p className="study-muted">These are your newest {MOST} cards. Tick a document to see all of its cards.</p>
+      )}
+    </div>
+  );
+}

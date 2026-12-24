@@ -19,6 +19,7 @@ export function useStudySession() {
   const [revealed, setRevealed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [done, setDone] = useState(0); // graded since the page was opened, for "3 of 12"
   const sending = useRef(false);
 
   const show = useCallback((found: { cards: StudyCard[]; counts: StudyCounts }) => {
@@ -64,6 +65,7 @@ export function useStudySession() {
         setCards(rest);
         setRevealed(false);
         setError("");
+        setDone((n) => n + 1);
         setCounts((c) => ({ ...c, due: Math.max(c.due - 1, 0), reviewedToday: c.reviewedToday + 1 }));
 
         if (rest.length === 0) await reload(); // the batch is done: see whether more are due
@@ -76,5 +78,8 @@ export function useStudySession() {
     [cards, current, reload, revealed],
   );
 
-  return { current, remaining: cards.length, counts, revealed, reveal, grade, loading, error, reload };
+  return {
+    current, remaining: cards.length, counts, revealed, reveal, grade, loading, error, reload,
+    position: done + 1, total: done + Math.max(counts.due, cards.length),
+  };
 }
