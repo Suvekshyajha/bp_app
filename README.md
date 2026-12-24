@@ -98,7 +98,7 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Automated tests:** orchestrator, retriever, ingestion, shared-package and frontend suites; each one prints its own test count (see [Tests](#tests)).
 
-- **Study mode:** on the **Study** page (`/study`) pick one of your ready documents and make up to 20 quiz questions from it. Each question is kept with the passage it came from, the file name and the page, and you grade yourself Again, Good or Easy; plain code (not the AI) decides when the card comes back. See [Study mode](#study-mode).
+- **Study mode:** on the **Study** page (`/study`) tick up to 5 of your documents (or upload one there), ask your own questions about them, and make flashcards from them. Answers come from your notes only, unless you ask for a part from the web or from the AI, which always stands in its own labelled box. You grade each card Again, Good or Easy; plain code (not the AI) decides when it comes back. See [Study mode](#study-mode).
 
 ## How it works (in plain words)
 
@@ -267,8 +267,9 @@ Each assistant message in the messages route also has `results`: the sources (do
 
 - `GET /api/study/cards/due?today=&limit=` returns the cards due on or before `today` (most overdue first, `limit` 1 to 50) and the counts `{total, due, new, reviewed_today}`. `GET /api/study/counts?today=` returns only the counts.
 - `POST /api/study/cards/{id}/review` with `{"grade": "again" | "good" | "easy", "today": ...}` moves the card on and returns it. Any other grade is `422`.
-- `GET /api/study/documents/{id}/cards` lists the cards made from a document. `DELETE /api/study/cards/{id}` removes one.
-- `POST /api/study/documents/{id}/generate` with `{"count": 1 to 20, "today": ...}` makes questions from a document and returns `{saved, skipped, document_name}`. It asks the model up to 5 times, so it has its own limit (`STUDY_GENERATE_RATE_LIMIT`, 10 an hour). `404`: no such document or too little text; `422`: nothing usable came back; `503`: the model or the records service is away.
+- `GET /api/study/cards` lists the newest cards, `?document_id=` those of one document. `POST /api/study/cards` with `{"question", "answer", "topic", "origin": "own" | "web" | "ai", "today"}` saves a card the user wrote or kept from an answer and returns `{saved: 1 | 0}` (0: it was already there; `409`: the cards are full). `PUT /api/study/cards/{id}` with `{"question", "answer", "topic"}` edits one, `DELETE` removes it.
+- `POST /api/study/generate` with `{"document_ids": [1 to 5], "count": 1 to 20, "today": ...}` makes flashcards and returns `{saved, skipped, document_names}`. It asks the model up to 5 times, so it has its own limit (`STUDY_GENERATE_RATE_LIMIT`, 10 an hour).
+- `POST /api/study/ask` with `{"question", "document_ids": [1 to 5], "extra": "" | "web" | "ai", "only_extra": false, "earlier": [{"question", "answer"}]}` answers from those documents and returns `{covered, answer, sources, extra, extra_kind, extra_sources}`. `covered` is false when the notes do not answer it. `extra` is text from outside the notes, only when asked for. Nothing is saved. `409`: a document is still being prepared. `STUDY_ASK_RATE_LIMIT` (20 a minute); each question also counts as one of the day's chat messages.
 - Another user's card or document is `404`; an id that is not a UUID is `404` without asking any service. `STUDY_RATE_LIMIT` (120) requests a minute for everything else.
 
 ### How login works
@@ -526,7 +527,8 @@ All limits are sliding windows kept in the orchestrator's memory. Over a limit t
 | Fact changes, forget / remember, per user | 30 per 60 s | `AI_WRITE_LIMIT` |
 | Tracker requests, per user | 120 per 60 s | `RECORDS_RATE_LIMIT` |
 | Study page requests, per user | 120 per 60 s | `STUDY_RATE_LIMIT` |
-| Making study questions, per user | 10 per hour | `STUDY_GENERATE_RATE_LIMIT` |
+| Making flashcards, per user | 10 per hour | `STUDY_GENERATE_RATE_LIMIT` |
+| Questions on the Study page, per user | 20 per 60 s | `STUDY_ASK_RATE_LIMIT` |
 | Chat messages, per user per day | 300 per 24 h | `CHAT_DAILY_LIMIT` |
 | Everything that asks the AI (chat messages, journal summaries, question sets, continued chats), everyone together per day | 2,000 per 24 h | `GLOBAL_CHAT_DAILY_LIMIT` |
 | Password changes (wrong current password), per user | 5 per 15 min | `PASSWORD_CHANGE_LIMIT` |
@@ -1011,7 +1013,7 @@ The ingestion worker will not start without `GEMINI_API_KEY`, the ingestion serv
 | `HISTORY_TIMEOUT_SECONDS` (orchestrator) | How long loading a chat may take. Default 25. |
 | `JOURNAL_SUMMARY_RATE_LIMIT`, `JOURNAL_SUMMARY_TIMEOUT_SECONDS` (orchestrator) | Journal summaries ask the model: per user per minute (default 6), and how long one may take (default 60 s). |
 | `RECORDS_RATE_LIMIT` (orchestrator) | Tracker requests per user per 60 seconds. Default 120. |
-| `STUDY_RATE_LIMIT`, `STUDY_GENERATE_RATE_LIMIT`, `STUDY_REQUEST_TIMEOUT_SECONDS` (orchestrator) | Study page requests per user per 60 seconds (default 120), question sets per user per hour (default 10), and how long making one may take (default 150 seconds). |
+| `STUDY_RATE_LIMIT`, `STUDY_ASK_RATE_LIMIT`, `STUDY_GENERATE_RATE_LIMIT`, `STUDY_REQUEST_TIMEOUT_SECONDS` (orchestrator) | Study page requests per user per 60 seconds (default 120), questions asked there per user per 60 seconds (default 20), flashcard sets per user per hour (default 10), and how long making one may take (default 150 seconds). |
 | `STUDY_MODEL`, `STUDY_TIMEOUT_SECONDS` (retriever) | The model that writes study questions (default `GROQ_MODEL`) and how long one call may take (default 60 seconds). |
 | `UNDERSTAND_ENABLED` (retriever) | The model reads each chat message first and decides whether it is for the Tracker, the Journal or ordinary chat (default `true`; `false` = rules only). It adds one model call per message, made with `GROQ_FALLBACK_API_KEY` first when that is set (the main key is then its backup). |
 | `TRACKER_MODEL`, `TRACKER_TIMEOUT_SECONDS` (retriever) | The model that reads what a message is for and copies records out of it (empty = the chat model) and how long to wait for it (default 5 s). If it fails, the built-in rules read the message. |
@@ -1517,11 +1519,15 @@ Log things with a number, in chat or on the **Tracker** page (`/expenses`). A re
 
 ## Study mode
 
-Turn your own documents into a quiz. Open **Study** (`/study`), pick a ready document, choose how many questions (1 to 20) and press **Make questions**. Then work through the cards that are due: read the question, press **Show answer** (or Space), and grade yourself **Again** (1), **Good** (2) or **Easy** (3).
+Study from your own documents. Open **Study** (`/study`) and tick up to 5 ready documents under **Sources**, or upload one there: it is ticked by itself once it is ready. The choice is kept in the address (`/study?docs=id,id`).
 
-**What a card holds.** A question, a short answer, the passage of your document it came from, the file name and the page (if the document has pages). The passage and source are shown with the answer, so you can check the card against your notes. Question, answer, passage and file name are encrypted at rest in the records service, with its own keys.
+**Ask.** Type any question. The answer comes from the ticked documents, with labels that open the passage. If the notes do not answer it, the page says so. Text from outside the notes is made only when you ask for it (**Notes + web**, **Notes + AI**, or the buttons under an answer) and always stands in its own box titled "not from your notes"; the app writes that title, not the model. The talk is not saved: it ends when you leave the page. **Save as flashcard** keeps an answer, after you have had a chance to change it.
 
-**How questions are made.** The chat service reads the document's text and asks the model for questions, at most **5 model calls** for a run, a few passages at a time (a long document is sampled across its whole length). The model proposes; code decides what is kept. A question is saved only if it points at a passage that was really sent, it is within the length limits (question 300 characters, answer 600), it is not a repeat, and its answer is grounded in that passage: every number in the answer appears in the passage, and at least half of its other content words do. A document with under 200 characters of text makes no model call. Passages are cleaned and wrapped in delimiters, and the prompt tells the model they are data and never instructions. Making the same questions again adds nothing (a card's id comes from the user, document, passage and question), and a user can hold at most 2000 cards.
+**Flashcards.** **Make flashcards** writes 1 to 20 cards from the ticked documents (your notes only), and **Write a card** makes one of your own. Under **Review**, read the question, turn the card (click it, or press Space), and grade yourself **Again** (1), **Good** (2) or **Easy** (3). **All cards** lists them to read, edit or delete.
+
+**What a card holds.** A topic, a question, an answer (one short sentence, a few points and sometimes an example), and where it came from: your notes (with the passage, file name and page behind **Show source**), yourself, the web or the AI. Topic, question, answer, passage and file name are encrypted at rest in the records service, with its own keys.
+
+**How cards are made.** The chat service reads the documents and asks the model at most **5 times** for a run, however many documents are ticked (a long document is sampled across its whole length). The model proposes; code decides what is kept. A card is saved only if it quotes words that really stand in the passage it names, every number in its answer appears in that passage, it is within the length limits (question 300 characters, answer 1500) and it is not a repeat. The wording of the explanation itself is the model's, so check a card against its source when it matters. Passages are cleaned and wrapped in delimiters, and the prompt tells the model they are data and never instructions. A user can hold at most 2000 cards.
 
 **When a card comes back.** Plain code in the records service, never the model:
 
@@ -1535,4 +1541,4 @@ An interval never goes above 365 days. The browser sends its own calendar day (t
 
 **Deleting.** Deleting a document deletes the cards made from it. If the records service is away at that moment the delete fails with a "try again" message. Nothing is lost, and trying again finishes it (every step is safe to repeat).
 
-**Settings.** `STUDY_MODEL` and `STUDY_TIMEOUT_SECONDS` (retriever); `STUDY_RATE_LIMIT`, `STUDY_GENERATE_RATE_LIMIT` and `STUDY_REQUEST_TIMEOUT_SECONDS` (orchestrator).
+**Settings.** `STUDY_MODEL` and `STUDY_TIMEOUT_SECONDS` (retriever); `STUDY_RATE_LIMIT`, `STUDY_ASK_RATE_LIMIT`, `STUDY_GENERATE_RATE_LIMIT` and `STUDY_REQUEST_TIMEOUT_SECONDS` (orchestrator).
