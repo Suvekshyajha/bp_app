@@ -23,6 +23,10 @@ service HistoryService {
 
     // Removes a deleted document's excerpts and file name from the user's chats
     rpc EraseDocument (EraseDocumentRequest) returns (EraseDocumentResponse);
+    // Makes study questions from one of the user's ready documents and saves them (see study_gen.py).
+    // NOT_FOUND: no such document or too little text. FAILED_PRECONDITION: the model gave nothing usable.
+    // UNAVAILABLE: the model or the records service could not be used. INVALID_ARGUMENT: a bad day.
+    rpc GenerateStudyCards (GenerateStudyCardsRequest) returns (GenerateStudyCardsResponse);
     // Long-term facts about the user: list, add, edit, delete
     rpc ListFacts (ListFactsRequest) returns (ListFactsResponse);
     rpc CreateFact (CreateFactRequest) returns (FactResponse);
@@ -582,4 +586,19 @@ message ListTrackerListsRequest {
 
 message ListTrackerListsResponse {
     repeated TrackerListItem lists = 1;   // the default first, then oldest first
+}
+
+// ---------- Study mode ----------
+
+message GenerateStudyCardsRequest {
+    string user_id = 1;
+    string document_id = 2;
+    int32 count = 3;      // kept between 1 and 20
+    string today = 4;     // the browser's calendar day, YYYY-MM-DD
+}
+
+message GenerateStudyCardsResponse {
+    int32 saved = 1;
+    int32 skipped = 2;
+    string document_name = 3;
 }

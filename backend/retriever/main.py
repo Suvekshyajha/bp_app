@@ -12,8 +12,10 @@ from google.protobuf.timestamp_pb2 import Timestamp
 
 import chat_pb2
 import chat_pb2_grpc
+import records_client
 import relay_hub
 import relay_pb2_grpc
+import study_gen
 
 import facts
 import facts_repo
@@ -625,6 +627,28 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         doc_summary.forget(request.user_id, request.document_id)
 
         return chat_pb2.EraseDocumentResponse(messages=changed)
+
+    async def GenerateStudyCards(self, request, context):
+        if not request.user_id or not request.document_id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id and document_id are required")
+
+        try:
+            result = await study_gen.generate(request.user_id, request.document_id, request.count, request.today)
+        except study_gen.NoText:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "There is not enough text in this document.")
+        except study_gen.NoCards:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "Could not make questions from this document.")
+        except records_client.RecordsUnavailable:
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "Your study cards could not be saved just now.")
+        except records_client.RecordsError as error:
+            await context.abort(error.code, str(error))
+        except Exception as error:  # the model: a stopped or limited service must not look like a bug
+            logger.warning("Study questions could not be made (%s)", type(error).__name__)
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "Questions could not be made just now.")
+
+        return chat_pb2.GenerateStudyCardsResponse(
+            saved=result["saved"], skipped=result["skipped"], document_name=result["document_name"],
+        )
 
     async def SetMessageForgotten(self, request, context):
         if not request.user_id or not request.conversation_id or not request.message_id:
