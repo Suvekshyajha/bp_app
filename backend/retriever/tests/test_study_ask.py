@@ -104,6 +104,19 @@ def test_a_source_that_does_not_exist_is_taken_out_of_a_good_answer(world):
     assert ask()["answer"] == "One [C1]. Two [C2]. Three."
 
 
+def test_more_on_a_follow_up_searches_with_the_question_before_it_not_with_itself(world):
+    ask("How does it work?", extra="web", only_extra=True,
+        earlier=[("What is osmosis?", "Water moves."), ("How does it work?", "Through a membrane.")])
+
+    assert world.web == [("u1", "What is osmosis? How does it work?")]
+
+
+def test_a_long_question_before_never_pushes_the_new_one_out_of_the_web_query(world):
+    ask("How does it work?", extra="web", only_extra=True, earlier=[("Tell me about osmosis " * 30, "")])
+
+    assert world.web[0][1].startswith("Tell me about") and world.web[0][1].endswith("How does it work?")
+
+
 def test_no_excerpt_at_all_is_not_covered_and_asks_no_model(world):
     world.items = []
 

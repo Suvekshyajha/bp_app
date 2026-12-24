@@ -50,14 +50,57 @@ def test_prose_or_broken_json_gives_no_cards():
         assert study_gen.parse_cards(raw, group_of(PLANTS)) == [], raw
 
 
+@pytest.mark.parametrize("wrap", ["%s", '{"cards": %s}', "```json\n%s\n```"])
+def test_one_card_in_broken_json_does_not_lose_the_others(wrap):
+    # What the real model does now and then: it forgets an opening quotation mark in one card
+    cards = [reply(question=f"Question {n}?") for n in range(4)]
+    raw = json.dumps(cards, indent=2).replace('"question": "Question 1?"', '"question": Question 1?"')
+
+    with pytest.raises(ValueError):
+        json.loads(raw)
+
+    found = study_gen.parse_cards(wrap % raw, group_of(PLANTS))
+
+    assert [c["question"] for c in found] == ["Question 0?", "Question 2?", "Question 3?"]
+
+
+def test_a_reply_that_was_cut_off_keeps_the_cards_that_are_whole():
+    raw = json.dumps([reply(question=f"Question {n}?") for n in range(3)])[:-40]
+
+    assert [c["question"] for c in study_gen.parse_cards(raw, group_of(PLANTS))] == ["Question 0?", "Question 1?"]
+
+
 def test_code_writes_the_answer_as_a_summary_points_and_an_example():
-    card = reply(points=["Light gives the energy", "Water comes from the roots"], example="A leaf in the sun")
+    card = reply(points=["They make sugar from light", "They do this in 2 stages"], example="Leaves in light")
 
     assert parse([card])[0]["answer"] == (
-        "**Sugar.**\n\n- Light gives the energy\n- Water comes from the roots\n\n**Example:** A leaf in the sun"
+        "**Sugar.**\n\n- They make sugar from light\n- They do this in 2 stages\n\n**Example:** Leaves in light"
     )
     assert parse([reply()])[0]["answer"] == "**Sugar.**"
     assert parse([reply(points=["a", "b", "c", "d", "e"])])[0]["answer"].count("\n- ") == 4
+
+
+def test_a_point_or_example_that_is_not_in_the_passage_is_left_out():
+    # Points the real model added from its own knowledge, on a card that says "from your notes"
+    passage = ("The Calvin cycle takes place in the stroma. It uses ATP and NADPH to turn carbon dioxide into sugar. "
+               "The enzyme that fixes carbon dioxide is called rubisco.")
+    card = reply(
+        quote="The enzyme that fixes carbon dioxide is called rubisco.", summary="Rubisco fixes carbon dioxide.",
+        points=["Rubisco catalyzes the attachment to RuBP", "The stroma is the fluid surrounding thylakoids",
+                "The cycle turns carbon dioxide into sugar", "It uses ATP and NADPH"],
+        example="Cactus plants open their pores at night",
+    )
+
+    assert parse([card], passage)[0]["answer"] == (
+        "**Rubisco fixes carbon dioxide.**\n\n- The cycle turns carbon dioxide into sugar\n- It uses ATP and NADPH"
+    )
+
+
+def test_a_point_in_nepali_is_compared_too():
+    passage = "प्रकाश संश्लेषण पातमा हुन्छ र चिनी बन्छ।"
+    card = reply(quote=passage, points=["चिनी पातमा बन्छ", "रुबिस्को इन्जाइम चाहिन्छ"])
+
+    assert parse([card], passage)[0]["answer"].count("\n- ") == 1
 
 
 def test_a_card_keeps_its_topic_page_and_chunk_index():
@@ -90,7 +133,7 @@ def test_an_answer_in_other_words_is_kept_but_a_new_number_drops_the_card():
 
     assert len(parse([own_words])) == 1
     assert len(parse([reply(summary="It has 2 stages.")])) == 1
-    for more in ({"summary": "It has 5 stages."}, {"points": ["In 1815"]}, {"example": "A 40 cm leaf"}):
+    for more in ({"summary": "It has 5 stages."}, {"points": ["Plants make sugar in 5 stages"]}, {"example": "7 leaves"}):
         assert parse([reply(**more)]) == [], more
 
 
@@ -112,11 +155,24 @@ def test_notes_in_nepali_give_a_card():
     ]
 
 
-def test_markdown_html_and_links_in_a_field_become_plain_text():
-    card = reply(summary="**Sugar** <b>and</b> [air](http://x.example/a)", points=["# Big `code`", "- *one*"],
-                 topic="## Plants", question="What do <i>plants</i> **make**?")
+def test_code_and_sums_are_shown_as_they_were_written():
+    text = "The <img> tag shows a picture. Then 5*3*2 is 30. Python calls __init__ and my_name first."
+    card = reply(quote="The <img> tag shows a picture.", question="What does the <img> tag do?",
+                 summary="The <img> tag shows a picture.", points=["5*3*2 is 30", "Python calls __init__ and my_name"])
 
-    found = parse([card])[0]
+    found = parse([card], text)[0]
+
+    assert found["question"] == "What does the <img> tag do?"
+    assert found["answer"] == (
+        "**The <img> tag shows a picture.**\n\n- 5\\*3\\*2 is 30\n- Python calls \\_\\_init\\_\\_ and my_name"
+    )
+
+
+def test_markdown_and_links_in_a_field_become_plain_text():
+    card = reply(summary="**Sugar** and [air](http://x.example/a)", points=["# Big `code`", "- *one*"],
+                 topic="## Plants", question="What do plants **make**?")
+
+    found = parse([card], PLANTS + " Big code.")[0]
 
     assert found["answer"] == "**Sugar and air**\n\n- Big code\n- one"
     assert (found["topic"], found["question"]) == ("Plants", "What do plants make?")
@@ -158,6 +214,16 @@ def test_a_long_document_is_sampled_across_its_length_in_at_most_five_groups():
     assert len(groups) == study_gen.MAX_GROUPS == 5
     assert groups[0][0]["payload"]["chunk_index"] == 0
     assert groups[-1][-1]["payload"]["chunk_index"] == 49
+
+
+@pytest.mark.parametrize("most", [1, 2])
+def test_one_or_two_groups_of_a_long_document_are_spread_over_it(most):
+    items = [chunk(i, "a" * 2000) for i in range(30)]
+    groups = study_gen.build_groups(items, most)
+    picked = [c["payload"]["chunk_index"] for g in groups for c in g]
+
+    assert len(groups) == most and all(sum(len(c["payload"]["content"]) for c in g) <= 6000 for g in groups)
+    assert picked == sorted(set(picked)) and picked[0] > 0 and picked[-1] >= 25
 
 
 # ---- the whole run, with fakes ----

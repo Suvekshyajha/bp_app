@@ -39,7 +39,7 @@ SAFETY_TEXT = (
 )
 
 _STYLE = (
-    "Start with the direct answer in one or two sentences. Then explain it so that a student understands: use "
+    "Start with the direct answer in one or two sentences, without a label such as \"Answer:\". Then explain it so that a student understands: use "
     "short \"### \" headings when there is more than one part, bullet points for lists and steps, **bold** for key "
     "terms, and simple words. Keep it as short as the question allows, at most about 250 words. Write in the "
     "language of the question.\n"
@@ -119,12 +119,17 @@ _POINTS_BACK = re.compile(
 
 
 def _search_text(question: str, earlier: list[tuple[str, str]]) -> str:
-    """What to search for. A follow-up is joined to the question before it."""
+    """What to search for. A follow-up is joined to the question before it (not to itself: when the page asks
+    for more on a question, that question is the last of `earlier` too), cut so that a web query, which has a
+    limit, always holds all of the question that is asked now."""
 
-    if earlier and (_POINTS_BACK.search(question) or len(question.split()) < 4):
-        return f"{earlier[-1][0][:MAX_QUESTION_CHARS]} {question}"
+    if not (_POINTS_BACK.search(question) or len(question.split()) < 4):
+        return question
 
-    return question
+    before = next((asked for asked, _answer in reversed(earlier) if asked.casefold() != question.casefold()), "")
+    room = max(decide.MAX_QUERY_CHARS - len(question) - 1, 0)
+
+    return f"{before[:room]} {question}".strip()
 
 
 async def _call(step: str, system: str, user: str) -> str:

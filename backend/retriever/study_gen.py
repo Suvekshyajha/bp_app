@@ -55,15 +55,16 @@ PROMPT = (
     "Each card is about ONE idea from ONE passage. Ask for understanding: what something is, why it happens, how "
     "it works, how two things differ. The question must make sense on its own, so never write \"in the passage\" "
     "or \"in the notes\".\n"
-    "Explain in simple, clear words of your own. Use only what the passage says: no outside facts, and no number "
-    "that is not in it. Write in the language of the passage.\n"
+    "Use simple, clear words, but only facts that the passage itself states. You may know more about the subject: "
+    "leave that out, even when it is true, and use no number that is not in the passage. Keep the passage's own "
+    "terms. Write in the language of the passage.\n"
     "Reply with JSON only, no other text: a list of objects with these fields:\n"
     "- \"chunk\": the passage's n\n"
     "- \"topic\": the subject, 1 to 5 words\n"
     "- \"question\": one clear question, at most 25 words\n"
     "- \"summary\": the direct answer in one sentence, at most 25 words\n"
-    "- \"points\": 2 to 4 short key points that explain it, at most 20 words each, not repeating the summary "
-    "([] if there is nothing to add)\n"
+    "- \"points\": up to 4 short key points that explain it, at most 20 words each, each one stated in the "
+    "passage and not repeating the summary. If the passage says nothing more, give []\n"
     "- \"example\": an example given in the passage, \"\" if there is none\n"
     "- \"quote\": the words of the passage that prove the answer, copied exactly, 5 to 30 words\n"
     "Write plain text in every field, without Markdown."
@@ -140,17 +141,38 @@ def _plain(value) -> str:
     if not isinstance(value, str):
         return ""
 
-    text = re.sub(r"</?[a-zA-Z][^>]*>", "", value)
-    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"\*\*|__|`", "", text)
+    # Tags stay: the page shows them as text, and "what does <img> do" is a fair question
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", value)
+    text = re.sub(r"\*\*|`", "", text)
     text = re.sub(r"(?<!\w)\*(\S(?:[^*]*\S)?)\*(?!\w)", r"\1", text)
     text = " ".join(text.split())
 
     return re.sub(r"^(?:[#>•*+-]+\s+)+", "", text)
 
 
-def _answer_of(given: dict) -> str | None:
-    """The answer as Markdown: the summary in bold, the key points, the example. None without a usable summary."""
+def _shown(text: str) -> str:
+    """Plain text that Markdown shows as it is: 5*3*2 and __init__ keep their signs."""
+
+    return re.sub(r"[\\*~]|(?<![^\W_])_|_(?![^\W_])", r"\\\g<0>", text)
+
+
+MIN_SUPPORT = 0.6
+
+
+def _supported(text: str, passage: str) -> bool:
+    """Whether most of the longer words of a point stand in the passage (by their first letters, so "reflected"
+    finds "reflects"). It is a check on words, not on meaning: it stops facts the model adds from its own
+    knowledge, which must not be on a card that says it is from the notes."""
+
+    words = [word for word in (_letters(part)[0] for part in text.split()) if len(word) >= 4]
+    known = _letters(passage)[0]
+
+    return not words or sum(word[:5] in known for word in words) >= MIN_SUPPORT * len(words)
+
+
+def _answer_of(given: dict, passage: str) -> str | None:
+    """The answer as Markdown: the summary in bold, then the key points and the example that the passage
+    supports. None without a usable summary."""
 
     summary = _plain(given.get("summary"))
 
@@ -159,13 +181,15 @@ def _answer_of(given: dict) -> str | None:
 
     points = given.get("points")
     points = [_plain(point) for point in points] if isinstance(points, list) else []
-    points = [point for point in points if 1 <= len(point) <= MAX_POINT_CHARS][:MAX_POINTS]
+    points = [point for point in points if 1 <= len(point) <= MAX_POINT_CHARS and _supported(point, passage)]
+    points = points[:MAX_POINTS]
     example = _plain(given.get("example"))
+    example = example if _supported(example, passage) else ""
 
     def written() -> str:
-        parts = [f"**{summary}**"]
-        parts += ["\n".join(f"- {point}" for point in points)] if points else []
-        parts += [f"**Example:** {example}"] if example else []
+        parts = [f"**{_shown(summary)}**"]
+        parts += ["\n".join(f"- {_shown(point)}" for point in points)] if points else []
+        parts += [f"**Example:** {_shown(example)}"] if example else []
 
         return "\n\n".join(parts)
 
@@ -194,7 +218,27 @@ def _json_of(raw: str):
         except ValueError:
             continue
 
-    return None
+    return _whole_objects(text)
+
+
+def _whole_objects(text: str) -> list:
+    """The JSON objects that can be read in a reply that is broken somewhere, so one card with a missing
+    quotation mark (the model does this now and then) or a cut-off end does not lose the others."""
+
+    decoder = json.JSONDecoder()
+    found = []
+    place = text.find("{")
+
+    while place >= 0:
+        try:
+            value, end = decoder.raw_decode(text, place)
+            found.append(value)
+        except ValueError:
+            end = place + 1
+
+        place = text.find("{", end)
+
+    return found
 
 
 def parse_cards(raw: str, group: list[dict]) -> list[dict]:
@@ -222,14 +266,14 @@ def parse_cards(raw: str, group: list[dict]) -> list[dict]:
         if not isinstance(label, int) or isinstance(label, bool) or not 1 <= label <= len(group):
             continue
 
-        question, answer = _plain(given.get("question")), _answer_of(given)
+        item = group[label - 1]
+        text = item["payload"]["content"]
+        question, answer = _plain(given.get("question")), _answer_of(given, text)
         topic, quote = _plain(given.get("topic")), given.get("quote")
 
         if not 1 <= len(question) <= MAX_QUESTION_CHARS or question.casefold() in seen or answer is None:
             continue
 
-        item = group[label - 1]
-        text = item["payload"]["content"]
         passage = source_text(quote, text) if isinstance(quote, str) else None
 
         if not passage or not _numbers(answer) <= _numbers(text):
@@ -265,7 +309,8 @@ def _clean(text: str) -> str:
 
 def build_groups(items: list[dict], most: int = MAX_GROUPS) -> list[list[dict]]:
     """Consecutive chunks, each group at most GROUP_CHARS (a longer single chunk is a group of its own).
-    More than `most` groups are sampled evenly, first and last included (the first alone when `most` is 1)."""
+    More than `most` groups are sampled evenly, first and last included. One or two groups of a long document
+    are made of single chunks spread over it: its first pages alone are often a title and a contents list."""
 
     groups: list[list[dict]] = []
     size = 0
@@ -283,7 +328,14 @@ def build_groups(items: list[dict], most: int = MAX_GROUPS) -> list[list[dict]]:
     if len(groups) <= most:
         return groups
 
-    return [groups[round(i * (len(groups) - 1) / max(most - 1, 1))] for i in range(most)]
+    if most <= 2:
+        fit = max(GROUP_CHARS * len(items) // max(sum(len(item["payload"]["content"]) for item in items), 1), 1)
+        total = fit * most
+        picked = [items[int((i + 0.5) * len(items) / total)] for i in range(total)]
+
+        return [picked[i * fit:(i + 1) * fit] for i in range(most)]
+
+    return [groups[round(i * (len(groups) - 1) / (most - 1))] for i in range(most)]
 
 
 def _share_groups(documents: list[dict]) -> list[list[list[dict]]]:
