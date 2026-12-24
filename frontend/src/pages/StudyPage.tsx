@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useStudySession } from "../hooks/useStudySession";
 import { GeneratePanel } from "../components/study/GeneratePanel";
 import { StudyCardView } from "../components/study/StudyCardView";
@@ -12,6 +12,15 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
   const session = useStudySession();
   const { current, revealed, reveal, grade, reload } = session;
 
+  // The key listener is added once and reads the newest state when a key is pressed. (A listener that is
+  // re-added after every render has a short gap in which the page already shows the new card but the old
+  // listener, which still believes no card is open, is the one attached: a quick key press was ignored.)
+  // The layout effect runs inside the same commit that updates the screen, so the two never disagree.
+  const latest = useRef({ current, reveal, grade });
+  useLayoutEffect(() => {
+    latest.current = { current, reveal, grade };
+  });
+
   // Space shows the answer; 1, 2, 3 grade. Not while typing, and not on a button that space would also press.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -19,20 +28,21 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
       const target = event.target instanceof HTMLElement ? event.target : null;
       if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
 
-      if (!current) return;
+      const now = latest.current;
+      if (!now.current) return;
 
       if (event.key === " ") {
         if (target?.tagName === "BUTTON") return;
         event.preventDefault();
-        reveal();
+        now.reveal();
       } else if (event.key in GRADE_KEYS) {
-        void grade(GRADE_KEYS[event.key as keyof typeof GRADE_KEYS]);
+        void now.grade(GRADE_KEYS[event.key as keyof typeof GRADE_KEYS]);
       }
     };
 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [current, reveal, grade]);
+  }, []);
 
   return (
     <WorkspaceShell current="study" title="Study" displayName={displayName} onLogout={onLogout}>

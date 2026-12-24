@@ -99,6 +99,25 @@ describe("the Study page", () => {
     await waitFor(() => expect(api.reviewCard).toHaveBeenCalledWith("a", "easy", "2026-12-24"));
   });
 
+  it("adds its key listener once, so no key press can land on a stale one", async () => {
+    // A listener that is taken off and put back after every render leaves a gap in which the screen already shows
+    // the new card but the attached listener still believes there is none: a quick key press is ignored (this
+    // failed now and then on a slow CI runner). One listener that reads the newest state has no such gap.
+    const add = vi.spyOn(window, "addEventListener");
+    const keydowns = () => add.mock.calls.filter(([type]) => type === "keydown").length;
+    vi.mocked(api.reviewCard).mockResolvedValue(card("a"));
+    open([card("a"), card("b")]);
+    await screen.findByText(/\(a\)/);
+    const first = keydowns();
+
+    click(screen.getByRole("button", { name: "Show answer" }));
+    click(screen.getByRole("button", { name: /^Good/ }));
+    await screen.findByText(/\(b\)/);
+
+    expect(first).toBeGreaterThan(0);
+    expect(keydowns()).toBe(first);
+  });
+
   it("does not take the keys while typing in a field", async () => {
     open([card("a")]);
     await screen.findByText(/\(a\)/);
