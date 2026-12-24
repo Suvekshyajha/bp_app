@@ -4,9 +4,17 @@ import type { StudyExtra } from "../../types";
 import { SafeMarkdown } from "../SafeMarkdown";
 import { WebSources } from "../WebSourceList";
 import { webSources } from "../webSources";
+import { AnswerSources } from "./AnswerSources";
 import { KeepAsCard } from "./KeepAsCard";
+import { ErrorNote, WaitingNote } from "./StudyNotes";
 
 const MAX_QUESTION = 1000;
+
+const EXAMPLES = [
+  "Explain the main ideas in simple words",
+  "What are the most important terms, and what do they mean?",
+  "What should I remember for the exam?",
+];
 
 const MODES: { value: StudyExtra; label: string; hint: string }[] = [
   { value: "", label: "My notes", hint: "Answers only from the documents you chose." },
@@ -14,13 +22,13 @@ const MODES: { value: StudyExtra; label: string; hint: string }[] = [
   { value: "ai", label: "Notes + AI", hint: "Adds a separate part from the AI's own knowledge." },
 ];
 
-const OUTSIDE: Record<OutsideKind, { title: string; empty: string; ask: string; running: string }> = {
+const OUTSIDE: Record<OutsideKind, { title: string; from: string; empty: string; ask: string; running: string }> = {
   web: {
-    title: "From the web, not from your notes", empty: "Nothing was found on the web, or web search is not available right now.",
+    title: "Not from your notes", from: "From the web", empty: "Nothing was found on the web, or web search is not available right now.",
     ask: "Search the web", running: "Searching the web…",
   },
   ai: {
-    title: "From the AI, not from your notes", empty: "The AI could not write this part. Try again in a moment.",
+    title: "Not from your notes", from: "From the AI", empty: "The AI could not write this part. Try again in a moment.",
     ask: "Ask the AI", running: "Asking the AI…",
   },
 };
@@ -41,6 +49,7 @@ function Turn({ turn, talk, onCardSaved }: { turn: StudyTurn; talk: StudyTalk; o
         <div className="study-reply">
           {!fixed && <p className="study-kicker">From your notes</p>}
           <SafeMarkdown text={turn.answer} sources={turn.sources} />
+          <AnswerSources text={turn.answer} sources={turn.sources} />
           {!fixed && <KeepAsCard question={turn.question} text={turn.answer} origin="own" onSaved={onCardSaved} />}
         </div>
       ) : (
@@ -54,8 +63,10 @@ function Turn({ turn, talk, onCardSaved }: { turn: StudyTurn; talk: StudyTalk; o
         if (!part) return null;
 
         return (
-          <section key={kind} className="study-outside" aria-label={OUTSIDE[kind].title}>
-            <p className="study-kicker">{OUTSIDE[kind].title}</p>
+          <section key={kind} className="study-outside" aria-label={OUTSIDE[kind].from + ", not from your notes"}>
+            <p className="study-kicker">
+              <strong className="study-badge">{OUTSIDE[kind].title}</strong> {OUTSIDE[kind].from}
+            </p>
             {part.text ? (
               <>
                 <SafeMarkdown text={part.text} sources={part.sources} />
@@ -93,6 +104,7 @@ function Turn({ turn, talk, onCardSaved }: { turn: StudyTurn; talk: StudyTalk; o
 export function AskPanel({ talk, chosen, onCardSaved }: { talk: StudyTalk; chosen: string[]; onCardSaved: () => void }) {
   const [mode, setMode] = useState<StudyExtra>("");
   const talkBox = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
   const { turns, draft, waiting, error } = talk;
   const asked = waiting && "question" in waiting ? waiting.question : null;
   const seen = turns.length + (asked ? 1 : 0);
@@ -119,10 +131,20 @@ export function AskPanel({ talk, chosen, onCardSaved }: { talk: StudyTalk; chose
             Choose documents under Sources, then ask in your own words. The answer comes from your notes and shows where
             each part is written.
           </p>
-          <ul>
-            <li>Explain this chapter in simple words</li>
-            <li>What is the difference between … and …?</li>
-            <li>What should I remember for the exam?</li>
+          <ul className="study-examples" aria-label="Example questions">
+            {EXAMPLES.map((example) => (
+              <li key={example}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    talk.setDraft(example);
+                    field.current?.focus();
+                  }}
+                >
+                  {example}
+                </button>
+              </li>
+            ))}
           </ul>
         </div>
       )}
@@ -134,9 +156,7 @@ export function AskPanel({ talk, chosen, onCardSaved }: { talk: StudyTalk; chose
       {asked && (
         <article className="study-turn">
           <p className="study-asked">{asked}</p>
-          <p className="study-reply study-waiting" role="status">
-            Reading your notes…
-          </p>
+          <WaitingNote title="Reading your notes…" />
         </article>
       )}
 
@@ -147,12 +167,9 @@ export function AskPanel({ talk, chosen, onCardSaved }: { talk: StudyTalk; chose
           send();
         }}
       >
-        {error && (
-          <p className="study-error" role="alert">
-            {error}
-          </p>
-        )}
+        {error && <ErrorNote text={error} />}
         <textarea
+          ref={field}
           aria-label="Your question"
           name="study-question"
           rows={2}

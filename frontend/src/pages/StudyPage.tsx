@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { CheckIcon, StudyIcon } from "../components/Icons";
 import { AskPanel } from "../components/study/AskPanel";
 import { CardList } from "../components/study/CardList";
 import { CreatePanel } from "../components/study/CreatePanel";
@@ -7,6 +8,7 @@ import { GuidePanel } from "../components/study/GuidePanel";
 import { QuizPanel } from "../components/study/QuizPanel";
 import { SignedOutContext } from "../components/study/signedOut";
 import { SourcesPanel } from "../components/study/SourcesPanel";
+import { EmptyState, ErrorNote } from "../components/study/StudyNotes";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { useStudyAsk } from "../hooks/useStudyAsk";
 import { useStudySession } from "../hooks/useStudySession";
@@ -31,6 +33,10 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
     void reload();
   };
   const reviewing = tab === "review";
+  const show = (id: Tab) => {
+    setTab(id);
+    setOpened((now) => (now.includes(id) ? now : [...now, id]));
+  };
 
   // The key listener is added once and reads the newest state when a key is pressed. (A listener that is
   // re-added after every render has a short gap in which the page already shows the new card but the old
@@ -48,6 +54,7 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
       if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
+      if (target?.closest("dialog")) return; // a window is open over the card
 
       const now = latest.current;
       if (!now.current || !now.reviewing) return;
@@ -96,9 +103,16 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
                       id={"study-tab-" + item.id}
                       aria-selected={tab === item.id}
                       aria-controls="study-tabpanel"
-                      onClick={() => {
-                        setTab(item.id);
-                        setOpened((now) => (now.includes(item.id) ? now : [...now, item.id]));
+                      tabIndex={tab === item.id ? 0 : -1}
+                      onClick={() => show(item.id)}
+                      onKeyDown={(event) => {
+                        // The arrow keys go from tab to tab
+                        const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+                        if (!step) return;
+                        event.preventDefault();
+                        const next = tabs[(tabs.indexOf(item) + step + tabs.length) % tabs.length];
+                        show(next.id);
+                        document.getElementById("study-tab-" + next.id)?.focus();
                       }}
                     >
                       {item.label}
@@ -116,9 +130,7 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
                   {tab === "review" && (
                     <>
                       {session.error && !session.loading && (
-                        <p className="study-error" role="alert">
-                          {session.error}
-                        </p>
+                        <ErrorNote text={session.error} onRetry={current ? undefined : () => void reload()} />
                       )}
                       {session.loading ? (
                         <p className="study-muted">Loading your cards…</p>
@@ -134,11 +146,24 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
                         />
                       ) : (
                         !session.error && (
-                          <p className="study-empty">
+                          <EmptyState
+                            icon={session.counts.total === 0 ? <StudyIcon /> : <CheckIcon />}
+                            title={session.counts.total === 0 ? "No flashcards yet" : "You're done for today"}
+                            actions={
+                              <>
+                                <button type="button" className="study-button" onClick={() => show("ask")}>
+                                  Ask your notes
+                                </button>
+                                <button type="button" className="study-button" onClick={() => show("quiz")}>
+                                  Take a quiz
+                                </button>
+                              </>
+                            }
+                          >
                             {session.counts.total === 0
-                              ? "No flashcards yet. Tick your notes under Sources and press Make flashcards."
-                              : "Nothing to review right now. Each card comes back on the day you are likely to forget it."}
-                          </p>
+                              ? "Tick your notes under Sources and press Make flashcards."
+                              : "No cards are due. Each one comes back on the day you are likely to forget it."}
+                          </EmptyState>
                         )
                       )}
                     </>

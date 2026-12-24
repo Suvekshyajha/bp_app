@@ -37,9 +37,7 @@ export function FlashCard({
   return (
     <div className="flash-area">
       <div className="flash-progress">
-        <span className="study-muted">
-          {position} of {total}
-        </span>
+        <span className="study-muted" aria-label={`Card ${position} of ${total}`}>{`${position} / ${total}`}</span>
         <progress value={position - 1} max={total} aria-label="Cards done" />
       </div>
 
@@ -71,7 +69,9 @@ export function FlashCard({
           ))}
         </div>
       ) : (
-        <p className="study-muted flash-hint">Think of the answer first, then turn the card: click it or press Space.</p>
+        <p className="study-muted flash-hint">
+          Think of the answer first, then turn the card: click it or press <kbd>Space</kbd>.
+        </p>
       )}
     </div>
   );

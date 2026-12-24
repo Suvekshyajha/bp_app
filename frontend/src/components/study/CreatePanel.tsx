@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { UnauthorizedError, createCard, generateCards } from "../../api";
+import { UnauthorizedError, generateCards } from "../../api";
 import { localToday } from "../../services/localDay";
 import type { GenerateResult, StudyCounts } from "../../types";
-import { CardForm } from "./CardForm";
 import { MAKE_HASH } from "./makeLink";
-import { ALREADY_SAVED, useSignedOut } from "./signedOut";
+import { useSignedOut } from "./signedOut";
+import { ErrorNote, WaitingNote } from "./StudyNotes";
+import { WriteCardDialog } from "./WriteCardDialog";
 
 const MAX_COUNT = 20;
 const DEFAULT_COUNT = 10;
@@ -34,6 +35,7 @@ export function CreatePanel({
   const [result, setResult] = useState<GenerateResult | null>(null);
   const [error, setError] = useState("");
   const [writing, setWriting] = useState(false);
+  const [form, setForm] = useState(false); // the form is made when it is first opened, and then keeps its text
   const [written, setWritten] = useState(false);
   const signedOut = useSignedOut();
   const sending = useRef(false);
@@ -78,7 +80,7 @@ export function CreatePanel({
             <dd>{counts.due}</dd>
           </div>
           <div>
-            <dt>Done</dt>
+            <dt>Done today</dt>
             <dd>{counts.reviewedToday}</dd>
           </div>
         </dl>
@@ -96,7 +98,7 @@ export function CreatePanel({
         </p>
         <label className="study-count">
           How many
-          <input type="number" min={1} max={MAX_COUNT} value={count} disabled={running} onChange={(e) => setCount(e.target.value)} />
+          <input type="number" min={1} max={MAX_COUNT} value={count} disabled={running} onChange={(e) => setCount(e.target.value)} onBlur={() => setCount(String(clampCount(count)))} />
         </label>
         <button
           type="button"
@@ -106,52 +108,46 @@ export function CreatePanel({
         >
           {running ? "Making flashcards…" : "Make flashcards"}
         </button>
-        {running && <p className="study-muted">Reading your notes. This can take a minute.</p>}
+        {running && <WaitingNote title="Reading your notes…" />}
         {result && (
           <p className="study-done" role="status">
             {result.saved === 0
               ? "No new flashcards: you already have the ones that fit."
-              : cards(result.saved) + " made from " + result.documentNames.join(", ") + "."}
+              : cards(result.saved) + " made from " + result.documentNames.join(", ") + "." +
+                (result.skipped > 0 ? ` ${result.skipped} skipped: you already have ${result.skipped === 1 ? "it" : "them"}.` : "")}
           </p>
         )}
-        {error && (
-          <p className="study-error" role="alert">
-            {error}
-          </p>
-        )}
+        {error && !running && <ErrorNote text={error} onRetry={chosen.length > 0 ? () => void make() : undefined} />}
       </section>
 
       <section className="study-panel" aria-labelledby="study-write-title">
         <h2 id="study-write-title">Your own card</h2>
-        {writing ? (
-          <CardForm
-            title="Write a flashcard"
-            onCancel={() => setWriting(false)}
-            onSave={async (card) => {
-              if (!(await createCard({ ...card, origin: "own" }, localToday()))) throw new Error(ALREADY_SAVED);
-              setWriting(false);
+        <p className="study-muted">Write a question and answer in your own words.</p>
+        <button
+          type="button"
+          className="study-button study-button--wide"
+          onClick={() => {
+            setWritten(false);
+            setForm(true);
+            setWriting(true);
+          }}
+        >
+          Write a card
+        </button>
+        {written && (
+          <p className="study-done" role="status">
+            Saved as a flashcard.
+          </p>
+        )}
+        {form && (
+          <WriteCardDialog
+            open={writing}
+            onClose={() => setWriting(false)}
+            onSaved={() => {
               setWritten(true);
               onMade();
             }}
           />
-        ) : (
-          <>
-            <button
-              type="button"
-              className="study-button study-button--wide"
-              onClick={() => {
-                setWritten(false);
-                setWriting(true);
-              }}
-            >
-              Write a card
-            </button>
-            {written && (
-              <p className="study-done" role="status">
-                Saved as a flashcard.
-              </p>
-            )}
-          </>
         )}
       </section>
     </aside>

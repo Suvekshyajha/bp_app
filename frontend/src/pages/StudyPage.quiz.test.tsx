@@ -56,7 +56,7 @@ describe("the quiz", () => {
   it("is made from the ticked documents with the chosen number of questions", async () => {
     vi.mocked(api.makeQuiz).mockResolvedValue([question(1)]);
     await open(/Quiz/);
-    fireEvent.change(screen.getByLabelText("How many questions"), { target: { value: "5" } });
+    fireEvent.click(within(screen.getByRole("group", { name: "How many questions" })).getByRole("radio", { name: "5" }));
     press("Make a quiz");
     await screen.findByText("Question 1 of 1");
 
@@ -98,7 +98,9 @@ describe("the quiz", () => {
     expect(screen.getByRole("heading", { name: "You got 1 of 2 right" })).toBeTruthy();
     expect(screen.getByText("Question 1?")).toBeTruthy();
     expect(screen.queryByText("Question 2?")).toBeNull();
-    press("Practise the missed one");
+    expect(screen.getByText("Correct").parentElement?.textContent).toBe("Correct1");
+    expect(screen.getByText("Incorrect").parentElement?.textContent).toBe("Incorrect1");
+    press("Practise missed questions");
     expect(screen.getByRole("heading", { name: "Question 1?" })).toBeTruthy();
     expect(screen.getByText("Question 1 of 1")).toBeTruthy();
   });
@@ -135,6 +137,10 @@ describe("the quiz", () => {
     await open(/Quiz/);
     press("Make a quiz");
     expect((await screen.findByRole("alert")).textContent).toBe("Could not make a quiz from these notes.");
+
+    vi.mocked(api.makeQuiz).mockResolvedValue([question(1)]);
+    press("Try again");
+    expect(await screen.findByRole("heading", { name: "Question 1?" })).toBeTruthy();
   });
 
   it("logs out when the login has ended", async () => {
@@ -159,6 +165,7 @@ describe("the study guide", () => {
 
     expect(within(guide).getByRole("heading", { name: "Plants" })).toBeTruthy();
     expect(within(guide).getByRole("button", { name: /1/ })).toBeTruthy();
+    expect(within(guide).getByText("bio.pdf · page 3").closest("details")?.textContent).toContain("Plants make sugar.");
     expect(within(guide).getByText(/From bio\.pdf/)).toBeTruthy();
     expect(screen.queryByText(/does not cover all/)).toBeNull();
     expect(vi.mocked(api.makeGuide).mock.calls).toEqual([[["bio"]]]);
@@ -168,7 +175,7 @@ describe("the study guide", () => {
     vi.mocked(api.makeGuide).mockResolvedValueOnce({ guide: "### Plants", sources: [], documentNames: ["bio.pdf"], partial: true });
     await open(/Study guide/);
     press("Make a study guide");
-    expect(await screen.findByText(/does not cover all of your notes/)).toBeTruthy();
+    expect(await screen.findByText(/covers a part, but not all, of your notes/)).toBeTruthy();
 
     vi.mocked(api.makeGuide).mockRejectedValueOnce(new Error("The study guide could not be made just now."));
     press("Make it again");

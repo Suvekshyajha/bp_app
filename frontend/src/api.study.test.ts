@@ -132,6 +132,12 @@ describe("Study api", () => {
     expect(found).toEqual({ covered: true, answer: "A [C1].", sources: [source], extra: "More.", extraKind: "ai", extraSources: [] });
   });
 
+  it("tells the hourly limit in minutes", async () => {
+    mockFetch(429, { detail: "Too many sets of flashcards, quizzes and guides. Please wait 3120 seconds and try again." });
+
+    await expect(makeQuiz(["d1"], 5)).rejects.toThrow(/hourly limit.*about 52 minutes\./);
+  });
+
   it("makes a quiz and a study guide and maps them", async () => {
     const question = { topic: "", question: "Q?", options: ["a", "b", "c", "d"], correct: 2, reason: "", passage: "P.", page: null };
     const quizMock = mockFetch(200, { questions: [{ ...question, document_name: "Notes.pdf" }] });

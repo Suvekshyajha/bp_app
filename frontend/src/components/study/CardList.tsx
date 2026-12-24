@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 import { NotFoundError, UnauthorizedError, deleteCard, getCards, updateCard } from "../../api";
+import { CARD_SORTS, arrangeCards, dueText, type CardSort } from "../../services/cardList";
+import { localToday } from "../../services/localDay";
 import type { StudyCard } from "../../types";
+import { StudyIcon } from "../Icons";
 import { SafeMarkdown } from "../SafeMarkdown";
 import { CardForm } from "./CardForm";
 import { CardSource } from "./FlashCard";
 import { useSignedOut } from "./signedOut";
+import { EmptyState, ErrorNote } from "./StudyNotes";
 
 const MOST = 200; // the server lists at most this many at once
 const filterOf = (key: string) => key.slice(key.indexOf(":") + 1);
@@ -16,6 +20,9 @@ export function CardList({ chosen, version, onChanged }: { chosen: string[]; ver
   const [found, setFound] = useState<{ key: string; cards: StudyCard[] } | null>(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<CardSort>("newest");
+  const [again, setAgain] = useState(0); // goes up when the user asks to load the list once more
   const signedOut = useSignedOut();
 
   const narrow = onlyChosen && chosen.length > 0;
@@ -42,7 +49,7 @@ export function CardList({ chosen, version, onChanged }: { chosen: string[]; ver
     return () => {
       live = false;
     };
-  }, [key, signedOut]);
+  }, [key, signedOut, again]);
 
   const change = (update: (cards: StudyCard[]) => StudyCard[]) => {
     setFound((current) => current && { ...current, cards: update(current.cards) });
@@ -69,6 +76,8 @@ export function CardList({ chosen, version, onChanged }: { chosen: string[]; ver
   // While the same list is read again the old one stays, so a card that is being edited keeps what was typed
   const loading = !found || filterOf(found.key) !== filterOf(key);
   const cards = loading ? [] : found.cards;
+  const shown = arrangeCards(cards, search, sort, editing);
+  const today = localToday();
 
   return (
     <div className="study-list">
@@ -92,21 +101,52 @@ export function CardList({ chosen, version, onChanged }: { chosen: string[]; ver
             </label>
           ))}
         </fieldset>
-        {!loading && <span className="study-muted">{cards.length === 1 ? "1 card" : cards.length + " cards"}</span>}
+        {!loading && <span className="study-muted">{(shown.length < cards.length ? shown.length + " of " : "") + (cards.length === 1 ? "1 card" : cards.length + " cards")}</span>}
       </div>
 
-      {error && (
-        <p className="study-error" role="alert">
-          {error}
-        </p>
+      {cards.length > 0 && (
+        <div className="study-find">
+          <input
+            type="search"
+            name="card-search"
+            aria-label="Search your cards"
+            placeholder="Search your cards"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          <select name="card-sort" aria-label="Sort cards" value={sort} onChange={(event) => setSort(event.target.value as CardSort)}>
+            {CARD_SORTS.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </div>
       )}
+
+      {error && <ErrorNote text={error} onRetry={() => setAgain((n) => n + 1)} />}
       {loading && <p className="study-muted">Loading your flashcards…</p>}
       {!loading && !error && cards.length === 0 && (
-        <p className="study-empty">No flashcards here yet. Make some from your notes, or write your own.</p>
+        <EmptyState icon={<StudyIcon />} title="No flashcards here yet">
+          Tick a document and press Make flashcards, or write your own card.
+        </EmptyState>
+      )}
+      {cards.length > 0 && shown.length === 0 && (
+        <EmptyState
+          icon={<StudyIcon />}
+          title="No card matches"
+          actions={
+            <button type="button" className="study-button" onClick={() => setSearch("")}>
+              Clear the search
+            </button>
+          }
+        >
+          Try fewer or other words.
+        </EmptyState>
       )}
 
       <ul>
-        {cards.map((card) => (
+        {shown.map((card) => (
           <li key={card.id}>
             {editing === card.id ? (
               <CardForm
@@ -120,14 +160,17 @@ export function CardList({ chosen, version, onChanged }: { chosen: string[]; ver
                 }}
               />
             ) : (
-              <details className="study-item">
-                <summary>
-                  {card.topic && <span className="flash-topic">{card.topic}</span>}
-                  <span className="study-item-question">{card.question}</span>
-                </summary>
-                <SafeMarkdown text={card.answer} />
-                <CardSource card={card} />
-                <div className="study-row">
+              <article className="study-item">
+                <details>
+                  <summary>
+                    {card.topic && <span className="flash-topic">{card.topic}</span>}
+                    <span className="study-item-question">{card.question}</span>
+                  </summary>
+                  <SafeMarkdown text={card.answer} />
+                  <CardSource card={card} />
+                </details>
+                <div className="study-item-foot">
+                  <span className={"study-due" + (card.dueOn <= today ? " is-due" : "")}>{dueText(card.dueOn, today)}</span>
                   <button type="button" className="study-button" onClick={() => setEditing(card.id)}>
                     Edit
                   </button>
@@ -135,7 +178,7 @@ export function CardList({ chosen, version, onChanged }: { chosen: string[]; ver
                     Delete
                   </button>
                 </div>
-              </details>
+              </article>
             )}
           </li>
         ))}

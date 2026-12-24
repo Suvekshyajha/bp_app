@@ -4,6 +4,7 @@ import { useStudyMake } from "../../hooks/useStudyMake";
 import type { QuizQuestion } from "../../types";
 import { KeepAsCard } from "./KeepAsCard";
 import { Passage } from "./Passage";
+import { ErrorNote, WaitingNote } from "./StudyNotes";
 
 const COUNTS = [5, 10, 15, 20];
 
@@ -50,6 +51,7 @@ function Question({ item, position, total, picked, onPick, onNext }: {
                 if (!answered) onPick(index);
               }}
             >
+              <i aria-hidden="true">{"ABCD"[index]}</i>
               <span>{option}</span>
               {note(index) && <strong>{note(index)}</strong>}
             </button>
@@ -58,7 +60,7 @@ function Question({ item, position, total, picked, onPick, onNext }: {
       </ul>
       <div role="status">
         {answered && (
-          <div className="quiz-reason">
+          <div className={"quiz-reason " + (picked === item.correct ? "is-right" : "is-wrong")}>
             <p>
               <strong>{picked === item.correct ? "Right!" : "Not quite."}</strong>
             </p>
@@ -94,6 +96,16 @@ function Result({ questions, picks, onAgain, onNew, onCardSaved }: {
       <h2 ref={heading} tabIndex={-1} className="quiz-question">
         {`You got ${questions.length - missed.length} of ${questions.length} right`}
       </h2>
+      <dl className="quiz-score">
+        <div className="is-right">
+          <dt>Correct</dt>
+          <dd>{questions.length - missed.length}</dd>
+        </div>
+        <div className="is-wrong">
+          <dt>Incorrect</dt>
+          <dd>{missed.length}</dd>
+        </div>
+      </dl>
       <p className="study-muted">
         {missed.length === 0
           ? "You know these notes well."
@@ -102,7 +114,7 @@ function Result({ questions, picks, onAgain, onNew, onCardSaved }: {
       <div className="study-row">
         {missed.length > 0 && (
           <button type="button" className="study-button study-button--main" onClick={() => onAgain(missed)}>
-            {missed.length === 1 ? "Practise the missed one" : `Practise the ${missed.length} missed ones`}
+            Practise missed questions
           </button>
         )}
         <button type="button" className="study-button" onClick={onNew}>
@@ -167,6 +179,7 @@ export function QuizPanel({ chosen, onCardSaved }: { chosen: string[]; onCardSav
   }
 
   const none = chosen.length === 0;
+  const run = () => void make(() => makeQuiz(chosen, count));
 
   return (
     <div className="study-hello">
@@ -176,34 +189,34 @@ export function QuizPanel({ chosen, onCardSaved }: { chosen: string[]; onCardSav
         is written.
       </p>
       <div className="study-row study-start">
-        <label className="study-choice">
-          How many questions
-          <select name="quiz-count" value={count} disabled={running} onChange={(event) => setCount(Number(event.target.value))}>
-            {COUNTS.map((n) => (
-              <option key={n}>{n}</option>
-            ))}
-          </select>
-        </label>
+        <fieldset className="study-modes">
+          <legend>How many questions</legend>
+          {COUNTS.map((n) => (
+            <label key={n} className={count === n ? "is-on" : ""}>
+              <input
+                type="radio"
+                name="quiz-count"
+                className="sr-only"
+                checked={count === n}
+                disabled={running}
+                onChange={() => setCount(n)}
+              />
+              {n}
+            </label>
+          ))}
+        </fieldset>
         <button
           type="button"
           className="study-button study-button--main"
           disabled={none || running}
-          onClick={() => void make(() => makeQuiz(chosen, count))}
+          onClick={run}
         >
           {running ? "Making your quiz…" : "Make a quiz"}
         </button>
       </div>
       {none && <p className="study-muted">Tick at least one document first.</p>}
-      {running && (
-        <p className="study-muted" role="status">
-          Reading your notes. This can take a minute.
-        </p>
-      )}
-      {error && (
-        <p className="study-error" role="alert">
-          {error}
-        </p>
-      )}
+      {running && <WaitingNote title="Reading your notes…" />}
+      {error && !running && <ErrorNote text={error} onRetry={none ? undefined : run} />}
     </div>
   );
 }

@@ -2,6 +2,8 @@ import { makeGuide } from "../../api";
 import { useStudyMake } from "../../hooks/useStudyMake";
 import type { StudyGuide } from "../../types";
 import { SafeMarkdown } from "../SafeMarkdown";
+import { AnswerSources } from "./AnswerSources";
+import { ErrorNote, WaitingNote } from "./StudyNotes";
 
 // A summary of the ticked documents: key points with their sources, key terms and questions. It lives as long as
 // the page.
@@ -10,6 +12,7 @@ export function GuidePanel({ chosen }: { chosen: string[] }) {
     "The study guide could not be made. Please try again.",
   );
   const none = chosen.length === 0;
+  const run = () => void make(() => makeGuide(chosen));
 
   return (
     <div className="study-guide">
@@ -18,10 +21,11 @@ export function GuidePanel({ chosen }: { chosen: string[] }) {
           <p className="study-kicker">From {guide.documentNames.join(", ")}</p>
           {guide.partial && (
             <p className="study-uncovered">
-              This guide does not cover all of your notes. For a long document, use Ask for the parts that are missing.
+              This study guide covers a part, but not all, of your notes. Use Ask for what is missing.
             </p>
           )}
           <SafeMarkdown text={guide.guide} sources={guide.sources} />
+          <AnswerSources text={guide.guide} sources={guide.sources} />
         </article>
       ) : (
         <div className="study-hello">
@@ -37,22 +41,14 @@ export function GuidePanel({ chosen }: { chosen: string[] }) {
           type="button"
           className={"study-button" + (guide ? "" : " study-button--main")}
           disabled={none || running}
-          onClick={() => void make(() => makeGuide(chosen))}
+          onClick={run}
         >
           {running ? "Writing your study guide…" : guide ? "Make it again" : "Make a study guide"}
         </button>
       </div>
       {none && <p className="study-muted">Tick at least one document first.</p>}
-      {running && (
-        <p className="study-muted" role="status">
-          Reading your notes. This can take a minute.
-        </p>
-      )}
-      {error && (
-        <p className="study-error" role="alert">
-          {error}
-        </p>
-      )}
+      {running && <WaitingNote title="Reading your notes…" />}
+      {error && !running && <ErrorNote text={error} onRetry={none ? undefined : run} />}
     </div>
   );
 }

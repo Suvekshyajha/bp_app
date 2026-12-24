@@ -108,14 +108,14 @@ describe("reviewing", () => {
   it("grades, moves to the next card with its answer hidden, and counts", async () => {
     vi.mocked(api.reviewCard).mockResolvedValue(card("a"));
     await review([card("a"), card("b")]);
-    expect(screen.getByText("1 of 2")).toBeTruthy();
+    expect(screen.getByText("1 / 2")).toBeTruthy();
     click(button("Show answer"));
     click(button("Show source"));
     click(button(/^Good/));
 
     expect(await screen.findByText(/\(b\)/)).toBeTruthy();
     expect(api.reviewCard).toHaveBeenCalledWith("a", "good", "2026-12-24");
-    expect(screen.getByText("2 of 2")).toBeTruthy();
+    expect(screen.getByText("2 / 2")).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/Sugar|Biology/);
   });
 
@@ -142,6 +142,14 @@ describe("reviewing", () => {
     fireEvent.keyDown(window, { key: " " });
     tab(/Review/);
     expect(screen.queryByText("Sugar.")).toBeNull();
+  });
+
+  it("does not grade the card behind an open window", async () => {
+    await review([card("a")]);
+    click(button("Show answer"));
+    click(button("Write a card"));
+    fireEvent.keyDown(button("Cancel"), { key: "3" });
+    expect(api.reviewCard).not.toHaveBeenCalled();
   });
 
   it("adds its key listener once, so no key press can land on a stale one", async () => {
@@ -216,7 +224,7 @@ describe("making flashcards", () => {
     vi.mocked(api.getDueCards).mockResolvedValue({ cards: [card("n")], counts: { total: 1, due: 1, new: 1, reviewedToday: 0 } });
     finish({ saved: 4, skipped: 2, documentNames: ["bio.pdf", "chem.pdf"] });
 
-    expect(await screen.findByText("4 flashcards made from bio.pdf, chem.pdf.")).toBeTruthy();
+    expect(await screen.findByText("4 flashcards made from bio.pdf, chem.pdf. 2 skipped: you already have them.")).toBeTruthy();
     await waitFor(() => expect(button("Start review").disabled).toBe(false));
     click(button("Start review"));
     expect(await screen.findByText(/\(n\)/)).toBeTruthy();
@@ -263,6 +271,63 @@ describe("making flashcards", () => {
   });
 });
 
+describe("finding the way", () => {
+  it("keeps what was typed in a new card when its window is closed with Esc, and Cancel throws it away", async () => {
+    open([]);
+    click(button("Write a card"));
+    const typed = () => screen.getByLabelText("Question (front)", { selector: "textarea" }) as HTMLTextAreaElement;
+    fireEvent.change(typed(), { target: { value: "Half" } });
+    fireEvent(screen.getByRole("dialog"), new Event("close"));
+    click(button("Write a card"));
+    expect(typed().value).toBe("Half");
+    click(button("Cancel"));
+    click(button("Write a card"));
+    expect(typed().value).toBe("");
+  });
+
+  it("goes from tab to tab with the arrow keys", async () => {
+    open([]);
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Ask" }), { key: "ArrowRight" });
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Review", selected: true }));
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "All cards", selected: true }));
+  });
+
+  it("offers other ways to study when nothing is due", async () => {
+    vi.mocked(api.getDueCards).mockResolvedValue({ cards: [], counts: { total: 3, due: 0, new: 0, reviewedToday: 3 } });
+    vi.mocked(api.getDocuments).mockResolvedValue([]);
+    render(<MemoryRouter initialEntries={["/study"]}><StudyPage displayName="Asha" onLogout={logout} /></MemoryRouter>);
+    tab(/Review/);
+    expect(await screen.findByText("You're done for today")).toBeTruthy();
+    click(button("Take a quiz"));
+    expect(screen.getByRole("tab", { name: "Quiz", selected: true })).toBeTruthy();
+    expect(screen.getByText("No documents yet")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Sources" })).getByRole("link", { name: "Library" })).toBeTruthy();
+  });
+
+  it("puts an example question in the box, to change before asking", async () => {
+    open([], "/study?docs=bio");
+    click(button("What should I remember for the exam?"));
+
+    const box = screen.getByLabelText("Your question") as HTMLTextAreaElement;
+    expect(box.value).toBe("What should I remember for the exam?");
+    expect(document.activeElement).toBe(box);
+  });
+
+  it("tells ready, unfinished and failed documents apart in words", async () => {
+    vi.mocked(api.getDueCards).mockResolvedValue({ cards: [], counts: { total: 0, due: 0, new: 0, reviewedToday: 0 } });
+    vi.mocked(api.getDocuments).mockResolvedValue([doc("a"), { ...doc("b"), status: "processing" }, { ...doc("c"), status: "failed" }] as DocumentInfo[]);
+    render(<MemoryRouter initialEntries={["/study"]}><StudyPage displayName="Asha" onLogout={logout} /></MemoryRouter>);
+
+    const box = async (name: RegExp) => (await screen.findByRole("checkbox", { name })) as HTMLInputElement;
+    expect((await box(/a\.pdf.*Ready/)).disabled).toBe(false);
+    expect((await box(/b\.pdf.*Processing/)).disabled).toBe(true);
+    expect((await box(/c\.pdf.*Could not be read/)).disabled).toBe(true);
+    expect(screen.getByText("Processing your document…")).toBeTruthy();
+  });
+});
+
 describe("all cards", () => {
   async function list(cards: StudyCard[], address?: string) {
     vi.mocked(api.getCards).mockImplementation((id = "") => Promise.resolve(id ? cards.filter((c) => c.documentId === id) : cards));
@@ -306,6 +371,40 @@ describe("all cards", () => {
 
     await waitFor(() => expect(api.getCards).toHaveBeenCalledTimes(2));
     expect((screen.getByLabelText("Question (front)") as HTMLTextAreaElement).value).toBe("Half typed");
+  });
+
+  it("finds and sorts cards, and says when each comes back", async () => {
+    await list([
+      card("a", { topic: "Roots", dueOn: "2026-12-28" }), card("b", { topic: "Cells", dueOn: "2026-12-24", answer: "Osmosis moves water." }),
+      card("c", { topic: "", dueOn: "2026-12-26" }),
+    ]);
+    const order = () => [...document.querySelectorAll(".study-item-question")].map((e) => e.textContent?.slice(-2, -1)).join("");
+    const sort = (value: string) => fireEvent.change(screen.getByLabelText("Sort cards"), { target: { value } });
+    expect(screen.getByText("Due now")).toBeTruthy();
+    expect(screen.getAllByText(/^Next review /)).toHaveLength(2);
+    expect(order()).toBe("abc");
+    sort("due");
+    expect(order()).toBe("bca");
+    sort("topic");
+    expect(order()).toBe("bac");
+
+    fireEvent.change(screen.getByLabelText("Search your cards"), { target: { value: "water OSMOSIS" } });
+    expect(order()).toBe("b");
+    expect(screen.getByText("1 of 3 cards")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Search your cards"), { target: { value: "nothing" } });
+    click(button("Clear the search"));
+    expect(order()).toBe("bac");
+  });
+
+  it("loads the list again after a failure", async () => {
+    vi.mocked(api.getCards).mockRejectedValueOnce(new Error("down")).mockResolvedValue([card("a")]);
+    open([]);
+    tab(/All cards/);
+    await screen.findByRole("alert");
+    click(button("Try again"));
+
+    expect(await screen.findByText("1 card")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("deletes only after a yes", async () => {

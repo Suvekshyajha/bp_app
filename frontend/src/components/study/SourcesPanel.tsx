@@ -2,7 +2,11 @@ import { useRef, useState } from "react";
 import type { StudySources } from "../../hooks/useStudySources";
 import { ACCEPTED_EXTENSIONS, LIMITS_TEXT, MAX_SELECTED_DOCUMENTS } from "../../services/documentLimits";
 import { describeProgress, isBusy } from "../documentStatus";
-import { UploadIcon } from "../Icons";
+import { Link } from "react-router-dom";
+import { FileIcon, UploadIcon } from "../Icons";
+import { EmptyState, WaitingNote } from "./StudyNotes";
+
+const kindOf = (filename: string) => (filename.split(".").pop() ?? "").toUpperCase().replace("JPEG", "JPG").slice(0, 4);
 
 // The user's documents, with a tick for each one to study from. Files can be added here too.
 export function SourcesPanel({ sources }: { sources: StudySources }) {
@@ -69,7 +73,10 @@ export function SourcesPanel({ sources }: { sources: StudySources }) {
           </p>
         )}
         {status === "ready" && documents.length === 0 && (
-          <p className="study-muted">No documents yet. Upload your notes to start: PDF, Word, text or a picture.</p>
+          <EmptyState icon={<FileIcon />} title="No documents yet">
+            Upload a file from your computer (PDF, Word, text or a picture), or go to your{" "}
+            <Link to="/library">Library</Link>.
+          </EmptyState>
         )}
 
         <ul className="study-documents">
@@ -87,16 +94,25 @@ export function SourcesPanel({ sources }: { sources: StudySources }) {
                     disabled={busy || failed || (full && !ticked)}
                     onChange={() => sources.toggle(item.id)}
                   />
-                  <span>
+                  <span className="study-doc">
                     <span className="study-file">{item.filename}</span>
-                    {busy && <small>{describeProgress(item.status, item.stage).label}…</small>}
-                    {failed && <small>Could not be read</small>}
+                    <small className={"study-status is-" + (busy ? "busy" : failed ? "failed" : "ready")}>
+                      <i className="study-kind" aria-hidden="true">{kindOf(item.filename)}</i>
+                      <span className={busy ? "study-spinner" : "study-dot"} aria-hidden="true" />
+                      {busy ? describeProgress(item.status, item.stage).label + "…" : failed ? "Could not be read" : "Ready"}
+                    </small>
                   </span>
                 </label>
               </li>
             );
           })}
         </ul>
+        {documents.some((item) => isBusy(item.status)) && (
+          <WaitingNote title="Processing your document…" />
+        )}
+        {documents.some((item) => !isBusy(item.status) && item.status.toLowerCase() === "failed") && (
+          <p className="study-muted">A file that could not be read can be uploaded again, or deleted in your Library.</p>
+        )}
         {full && <p className="study-muted">That is the most at once. Untick one to choose another.</p>}
       </div>
     </section>

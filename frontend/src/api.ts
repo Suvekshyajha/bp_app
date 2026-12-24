@@ -799,7 +799,15 @@ async function sendStudy<T>(method: string, path: string, body: unknown, failed:
     } catch {
       // not JSON
     }
-    throw new Error(detail || failed + " (HTTP " + response.status + ")");
+    // "wait 3120 seconds" says little: the hourly limit is told in minutes
+    const wait = response.status === 429 ? /sets of flashcards.* (\d+) seconds/.exec(detail) : null;
+    if (wait) {
+      const minutes = Math.ceil(Number(wait[1]) / 60);
+      detail =
+        "You have reached the hourly limit for flashcards, quizzes and study guides. Try again in about " +
+        (minutes === 1 ? "1 minute." : minutes + " minutes.");
+    }
+    throw new Error(detail || failed + " Please try again.");
   }
 
   return (await response.json()) as T;
