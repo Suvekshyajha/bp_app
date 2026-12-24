@@ -16,6 +16,7 @@ import study_gen
 from main import HistoryServicer
 
 TEXT = "Photosynthesis turns light, water and carbon dioxide into sugar inside the leaves of green plants. " * 4
+QUOTE = "turns light, water and carbon dioxide into sugar"
 
 
 def today():
@@ -46,15 +47,15 @@ def world(monkeypatch):
     state = SimpleNamespace(documents={"doc1": [item(0), item(1)]})
 
     def read(user_id, ids, max_chars):
-        items = state.documents.get((user_id, ids[0])) or (state.documents.get(ids[0]) if user_id == "u1" else None)
+        found = {i: state.documents[i] for i in ids if user_id == "u1" and i in state.documents}
 
-        return [{"document_id": ids[0], "items": items, "total_chunks": len(items), "complete": True}] if items else []
+        return [{"document_id": i, "items": items, "total_chunks": len(items), "complete": True} for i, items in found.items()]
 
     monkeypatch.setattr(study_gen.doc_retrieval, "read_document_chunks", read)
     state.use = lambda reply: monkeypatch.setattr(study_gen.llm, "async_client", FakeModel(reply))
     state.use(json.dumps([
-        {"chunk": 1, "question": "What does photosynthesis make?", "answer": "Sugar from light, water and carbon dioxide."},
-        {"chunk": 2, "question": "Where does it happen?", "answer": "Inside the leaves of green plants."},
+        {"chunk": 1, "question": "What does photosynthesis make?", "summary": "Sugar.", "topic": "Plants", "quote": QUOTE},
+        {"chunk": 2, "question": "Where does it happen?", "summary": "In the leaves.", "quote": QUOTE},
     ]))
 
     return state
@@ -100,7 +101,25 @@ def test_cards_are_made_saved_and_come_back_with_their_source(world):
     assert (reply.saved, reply.skipped, reply.document_name) == (2, 0, "Biology.pdf")
     first = stored()[0]
     assert (first.document_id, first.source_name, first.chunk_index, first.page) == ("doc1", "Biology.pdf", 0, 1)
-    assert first.passage.startswith("Photosynthesis turns light") and first.question == "What does photosynthesis make?"
+    assert first.passage == TEXT.split(". ")[0] + "." and first.question == "What does photosynthesis make?"
+    assert (first.answer, first.topic, first.origin) == ("**Sugar.**", "Plants", "notes")
+
+
+def test_several_documents_are_used_and_named(world):
+    world.documents["doc2"] = [item(0)]
+
+    reply = call(lambda stub: stub.GenerateStudyCards(chat_pb2.GenerateStudyCardsRequest(
+        user_id="u1", document_ids=["doc1", "doc2", "doc1"], count=4, today=today())))
+
+    assert list(reply.document_names) == ["Biology.pdf", "Biology.pdf"]
+    assert {c.document_id for c in stored()} == {"doc1", "doc2"}
+
+
+def test_more_than_five_documents_are_refused(world):
+    code, _ = call(lambda stub: refused(stub.GenerateStudyCards(chat_pb2.GenerateStudyCardsRequest(
+        user_id="u1", document_ids=list("abcdef"), count=4, today=today()))))
+
+    assert code == grpc.StatusCode.INVALID_ARGUMENT
 
 
 def test_generating_again_adds_no_duplicates(world):
@@ -131,7 +150,7 @@ def test_a_model_that_writes_prose_is_a_plain_failed_precondition_and_nothing_is
 
     code, details = call(lambda stub: refused(generate(stub)))
 
-    assert code == grpc.StatusCode.FAILED_PRECONDITION and details == "Could not make questions from this document."
+    assert code == grpc.StatusCode.FAILED_PRECONDITION and details == "Could not make flashcards from these notes."
     assert stored() == []
 
 
@@ -159,7 +178,7 @@ def test_a_day_far_from_now_is_invalid_and_missing_fields_are_refused(world):
 
 
 def test_the_count_is_kept_between_1_and_20(world):
-    world.use(json.dumps([{"chunk": 1, "question": f"Question number {i} about it?", "answer": "Sugar from light and water."}
+    world.use(json.dumps([{"chunk": 1, "question": f"Question number {i} about it?", "summary": "Sugar.", "quote": QUOTE}
                           for i in range(30)]))
 
     reply = call(lambda stub: generate(stub, count=500))

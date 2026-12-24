@@ -641,25 +641,28 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         return chat_pb2.EraseDocumentResponse(messages=changed)
 
     async def GenerateStudyCards(self, request, context):
-        if not request.user_id or not request.document_id:
-            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id and document_id are required")
+        ids = list(dict.fromkeys(i for i in (request.document_ids or [request.document_id]) if i))
+
+        if not request.user_id or not 1 <= len(ids) <= MAX_DOCUMENT_IDS:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id and 1 to 5 documents are required")
 
         try:
-            result = await study_gen.generate(request.user_id, request.document_id, request.count, request.today)
+            result = await study_gen.generate(request.user_id, ids, request.count, request.today)
         except study_gen.NoText:
-            await context.abort(grpc.StatusCode.NOT_FOUND, "There is not enough text in this document.")
+            await context.abort(grpc.StatusCode.NOT_FOUND, "There is not enough text in these documents.")
         except study_gen.NoCards:
-            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "Could not make questions from this document.")
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "Could not make flashcards from these notes.")
         except records_client.RecordsUnavailable:
             await context.abort(grpc.StatusCode.UNAVAILABLE, "Your study cards could not be saved just now.")
         except records_client.RecordsError as error:
             await context.abort(error.code, str(error))
         except Exception as error:  # the model: a stopped or limited service must not look like a bug
-            logger.warning("Study questions could not be made (%s)", type(error).__name__)
-            await context.abort(grpc.StatusCode.UNAVAILABLE, "Questions could not be made just now.")
+            logger.warning("Study cards could not be made (%s)", type(error).__name__)
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "Flashcards could not be made just now.")
 
         return chat_pb2.GenerateStudyCardsResponse(
-            saved=result["saved"], skipped=result["skipped"], document_name=result["document_name"],
+            saved=result["saved"], skipped=result["skipped"],
+            document_name=result["document_names"][0], document_names=result["document_names"],
         )
 
     async def SetMessageForgotten(self, request, context):

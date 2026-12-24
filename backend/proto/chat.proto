@@ -592,13 +592,15 @@ message ListTrackerListsResponse {
 
 message GenerateStudyCardsRequest {
     string user_id = 1;
-    string document_id = 2;
+    string document_id = 2;   // one document; used when document_ids is empty
     int32 count = 3;      // kept between 1 and 20
     string today = 4;     // the browser's calendar day, YYYY-MM-DD
+    repeated string document_ids = 5;   // at most 5
 }
 
 message GenerateStudyCardsResponse {
     int32 saved = 1;
     int32 skipped = 2;
-    string document_name = 3;
+    string document_name = 3;             // the first of document_names
+    repeated string document_names = 4;   // the documents cards were made from
 }
