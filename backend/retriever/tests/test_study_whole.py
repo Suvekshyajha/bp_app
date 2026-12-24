@@ -89,6 +89,54 @@ def test_named_pages_are_read_and_only_those(world, question, pages):
     assert shown == pages and world.searches == 0
 
 
+def book(titles):
+    return [{**chunk(n, n + 1), "payload": {**chunk(n, n + 1)["payload"], "section_title": title}} for n, title in enumerate(titles)]
+
+
+BOOK = ["Contents", "Chapter 1 Cells", "Chapter 1 Cells > 1.1 Membranes", "Chapter 2 Transport > 2.1 Osmosis", "2.1 Osmosis > Examples",
+        "Chapter 2 Transport > 2.2 Diffusion"]
+
+
+@pytest.mark.parametrize("question, facts", [
+    ("Summarize chapter 2", {3, 4, 5}), ("explain chapter one", {1, 2}), ("What does chapter 2 say about plants?", {3, 4, 5}),
+    ("summary of section 2.1", {3, 4}), ("Summarize osmosis", {3, 4}), ("give me the key points of the diffusion", {5}),
+    ("summerize the membranes part in simple words", {2}),
+    ("Summarize this quickly for my friend please", {0, 1, 2, 3, 4, 5}), ("Summarize the whole document in 100 words", {0, 1, 2, 3, 4, 5}),
+])
+def test_a_named_part_is_read_and_a_bare_summary_reads_everything(world, question, facts):
+    world.items = book(BOOK)
+    ask(question)
+
+    assert {n for n in range(6) if f"Fact {n} " in world.calls[-1].user} == facts and world.searches == 0
+
+
+def test_a_chapter_is_found_in_the_text_when_there_are_no_headings_and_a_contents_list_is_not_it(world):
+    world.items = [chunk(0, 1, "Fact 0\nChapter 1\nChapter 2\nChapter 3"), chunk(1, 2, "Fact 1\nChapter 1\nCells"),
+                   chunk(2, 3, "Fact 2\nChapter 2\nWater"), chunk(3, 4, "Fact 3"), chunk(4, 5, "Fact 4\nChapter 3\nEnergy")]
+    ask("Summarize chapter 2")
+
+    assert {n for n in range(5) if f"Fact {n}" in world.calls[-1].user} == {2, 3}
+
+
+def test_a_chapter_that_is_not_there_is_said_so_but_a_question_about_it_is_searched(world):
+    assert "could not find chapter 9" in ask("Summarize chapter 9")["answer"] and world.calls == []
+
+    ask("What does section 9 say about plants?")
+    assert world.searches == 1
+
+
+def test_a_topic_without_a_heading_is_searched(world):
+    ask("Summarize plants")
+
+    assert world.searches == 1 and world.calls[-1].system == study_ask.NOTES_PROMPT
+
+
+def test_a_follow_up_stays_on_the_part_that_was_asked_about(world):
+    ask("Make it shorter", earlier=[("Summarize page 2", "Fact."), ("Make it simpler", "Fact.")])
+
+    assert "Fact 1 " in world.calls[-1].user and "Fact 2 " not in world.calls[-1].user
+
+
 def test_a_page_that_starts_in_the_middle_of_a_passage_is_found(world):
     world.items = [chunk(0, 1), chunk(1, 2, "Runs over to page three."), chunk(2, 4)]
     ask("Summarize page 3")
