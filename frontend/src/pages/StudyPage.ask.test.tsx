@@ -83,7 +83,7 @@ describe("choosing sources", () => {
     await open();
     fireEvent.change(screen.getByLabelText("Upload a file to study"), { target: { files: [new File(["x"], "new.pdf")] } });
 
-    expect(((await screen.findByRole("checkbox", { name: /new\.pdf/ })) as HTMLInputElement).checked).toBe(true);
+    await waitFor(() => expect((screen.getByRole("checkbox", { name: /new\.pdf/ }) as HTMLInputElement).checked).toBe(true));
   });
 });
 
