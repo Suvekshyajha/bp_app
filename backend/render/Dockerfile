@@ -19,10 +19,12 @@ COPY backend/orchestrator/requirements.txt /tmp/requirements/orchestrator.txt
 COPY backend/retriever/requirements.txt /tmp/requirements/retriever.txt
 COPY backend/ingestion/requirements.txt /tmp/requirements/ingestion.txt
 COPY backend/records/requirements.txt /tmp/requirements/records.txt
+COPY backend/llm/requirements.txt /tmp/requirements/llm.txt
 RUN pip install -r /tmp/requirements/orchestrator.txt \
         -r /tmp/requirements/retriever.txt \
         -r /tmp/requirements/ingestion.txt \
         -r /tmp/requirements/records.txt \
+        -r /tmp/requirements/llm.txt \
     && rm -rf /tmp/requirements
 
 COPY backend/shared_common /tmp/shared_common
@@ -36,11 +38,12 @@ COPY backend/orchestrator ./orchestrator
 COPY backend/retriever ./retriever
 COPY backend/ingestion ./ingestion
 COPY backend/records ./records
+COPY backend/llm ./llm
 COPY backend/render/start.sh ./start.sh
 COPY backend/proto /tmp/proto
 # The gRPC code is not stored in Git, so it is generated here.
 # The sed removes Windows line endings, which would stop the script.
-RUN for pair in orchestrator:chat retriever:chat orchestrator:ingest ingestion:ingest retriever:records records:records; do \
+RUN for pair in orchestrator:chat retriever:chat orchestrator:ingest ingestion:ingest retriever:records records:records llm:llm retriever:llm; do \
         service=${pair%:*}; \
         python -m grpc_tools.protoc -I /tmp/proto \
             --python_out=$service --grpc_python_out=$service /tmp/proto/${pair#*:}.proto || exit 1; \

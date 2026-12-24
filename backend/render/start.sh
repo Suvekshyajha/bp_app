@@ -24,6 +24,7 @@ new_token() { python -c "import secrets; print(secrets.token_urlsafe(32))"; }
 export CHAT_SERVICE_TOKEN="${CHAT_SERVICE_TOKEN:-$(new_token)}"
 export INGEST_SERVICE_TOKEN="${INGEST_SERVICE_TOKEN:-$(new_token)}"
 export RECORDS_SERVICE_TOKEN="${RECORDS_SERVICE_TOKEN:-$(new_token)}"
+export LLM_SERVICE_TOKEN="${LLM_SERVICE_TOKEN:-$(new_token)}"
 
 # gRPC logs only real errors. Its info lines include a "Handshake failed ...
 # HTTP_REQUEST" every second: Render probing the internal TLS ports with plain
@@ -31,7 +32,7 @@ export RECORDS_SERVICE_TOKEN="${RECORDS_SERVICE_TOKEN:-$(new_token)}"
 export GRPC_VERBOSITY=ERROR
 
 # Each service starts its own metrics page on its own default port (retriever 9101, ingestion
-# worker 9102, records 9103). Do not set one METRICS_PORT for the whole container: they would collide.
+# worker 9102, records 9103, llm 9104). Do not set one METRICS_PORT for the whole container: they would collide.
 
 # The services talk over this machine only
 export CHAT_BIND_HOST=127.0.0.1
@@ -43,6 +44,9 @@ export INGEST_SERVICE_ADDRESS=127.0.0.1:8100
 export RECORDS_BIND_HOST=127.0.0.1
 export RECORDS_SERVICE_PORT=50052
 export RECORDS_SERVICE_ADDRESS=127.0.0.1:50052
+export LLM_BIND_HOST=127.0.0.1
+export LLM_SERVICE_PORT=50053
+export LLM_SERVICE_ADDRESS=127.0.0.1:50053
 
 # TLS between the services. A new self-signed pair at every start, like the
 # tokens above: it exists only inside this container, is never committed and
@@ -66,12 +70,19 @@ if [ -z "${CHAT_TLS_CERT:-}" ]; then
     export RECORDS_TLS_CERT="$CHAT_TLS_CERT"
     export RECORDS_TLS_KEY="$CHAT_TLS_KEY"
     export RECORDS_TLS_CA="$CHAT_TLS_CERT"
+    export LLM_TLS_CERT="$CHAT_TLS_CERT"
+    export LLM_TLS_KEY="$CHAT_TLS_KEY"
+    export LLM_TLS_CA="$CHAT_TLS_CERT"
 fi
 
 pids=()
 
 # The records service first: the retriever calls it for journals and trackers
 (cd /app/records && exec python main.py) &
+pids+=($!)
+
+# The LLM service next: the only process that holds the model keys (GROQ_API_KEY and the others)
+(cd /app/llm && exec python main.py) &
 pids+=($!)
 
 (cd /app/retriever && exec python main.py) &

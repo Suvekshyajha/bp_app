@@ -277,7 +277,7 @@ def test_a_port_in_use_turns_it_off_without_stopping_the_service(monkeypatch):
 def test_the_footer_lists_every_service_and_leaves_out_the_page_itself():
     page = metrics.DASHBOARD.read_text(encoding="utf-8")
 
-    for name, port in (("retriever", 9101), ("ingestion worker", 9102), ("records", 9103)):
+    for name, port in (("retriever", 9101), ("ingestion worker", 9102), ("records", 9103), ("llm", 9104)):
         assert f'["{name}", {port}]' in page
 
     assert "String(port) !== location.port" in page   # the service you are looking at is not linked to itself
@@ -293,3 +293,12 @@ def test_records_and_records_served_keep_one_colour_and_the_others_keep_theirs()
     assert names == ["groq", "gemini", "cohere", "exa", "tavily", "wikipedia", "duckduckgo", "records"]
     assert len(names) <= 8   # the page has eight colours; a ninth would be grey
     assert '.replace(/ \\(served\\)$/, "")' in page   # "records (served)" is the same colour as "records"
+
+
+def test_the_llm_service_reuses_the_colours_of_series_that_never_share_its_page():
+    page = metrics.DASHBOARD.read_text(encoding="utf-8")
+
+    # the retriever's page shows "llm" and no longer "groq"; the LLM service's page shows "groq" and "llm (served)"
+    # but never "records": so the palette still has eight colours and nothing shares one on a page
+    assert 'const ALIAS = { "llm": "groq", "llm (served)": "records" };' in page
+    assert "ALIAS[name] ||" in page

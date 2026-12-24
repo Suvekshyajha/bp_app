@@ -8,14 +8,15 @@
 # It starts, in this order (each one waits for the previous one):
 #     1. Qdrant            (Docker, port 6333)
 #     2. Records service   (gRPC, port 50052)   - new window
-#     3. Retriever         (gRPC, port 50051)   - new window
-#     4. Ingestion service (gRPC, port 8100)    - new window
-#     5. Ingestion worker  (no port)            - new window, BelowNormal priority
-#     6. Orchestrator      (FastAPI, port 8000) - new window
-#     7. Frontend          (Vite, port 5173)    - new window
+#     3. LLM service       (gRPC, port 50053)   - new window (the only process with model keys)
+#     4. Retriever         (gRPC, port 50051)   - new window
+#     5. Ingestion service (gRPC, port 8100)    - new window
+#     6. Ingestion worker  (no port)            - new window, BelowNormal priority
+#     7. Orchestrator      (FastAPI, port 8000) - new window
+#     8. Frontend          (Vite, port 5173)    - new window
 # Then it opens http://localhost:5173 in your browser.
 #
-# To stop: close the six windows (or press Ctrl+C in each), then run:
+# To stop: close the seven windows (or press Ctrl+C in each), then run:
 #     docker compose down
 
 $ErrorActionPreference = "Stop"
@@ -24,6 +25,7 @@ $Root         = $PSScriptRoot
 $Backend      = Join-Path $Root "backend"
 $Retriever    = Join-Path $Backend "retriever"
 $Records      = Join-Path $Backend "records"
+$Llm          = Join-Path $Backend "llm"
 $Orchestrator = Join-Path $Backend "orchestrator"
 $Ingestion    = Join-Path $Backend "ingestion"
 $Frontend     = Join-Path $Root "frontend"
@@ -134,11 +136,16 @@ if (-not (Test-Path (Join-Path $Records ".env"))) {
     Fail "Missing backend\records\.env (copy .env.example. It needs RECORDS_ENCRYPTION_KEYS and RECORDS_SERVICE_TOKEN, and the retriever's .env needs the same RECORDS_SERVICE_TOKEN)."
 }
 
+if (-not (Test-Path (Join-Path $Llm ".env"))) {
+    Fail "Missing backend\llm\.env (copy .env.example. It needs GROQ_API_KEY and LLM_SERVICE_TOKEN, and the retriever's .env needs the same LLM_SERVICE_TOKEN)."
+}
+
 if (-not (Test-Path (Join-Path $Ingestion ".env"))) {
     Fail "Missing backend\ingestion\.env (copy .env.example. It needs INGEST_SERVICE_TOKEN, the same value as in the orchestrator, and the same CHAT_ENCRYPTION_KEYS as the retriever)."
 }
 
 $RecordsPython      = Get-VenvPython $Records
+$LlmPython          = Get-VenvPython $Llm
 $RetrieverPython    = Get-VenvPython $Retriever
 $OrchestratorPython = Get-VenvPython $Orchestrator
 $IngestionPython    = Get-VenvPython $Ingestion
@@ -163,7 +170,14 @@ Start-InWindow "Records service (gRPC :50052)" $Records "& '$RecordsPython' main
 Wait-ForPort 50052 "Records service" 60
 
 
-# ---------- 3. Retriever ----------
+# ---------- 3. LLM service ----------
+Write-Step "Starting LLM service (gRPC)"
+Start-InWindow "LLM service (gRPC :50053)" $Llm "& '$LlmPython' main.py"
+
+Wait-ForPort 50053 "LLM service" 60
+
+
+# ---------- 4. Retriever ----------
 Write-Step "Starting Retriever (gRPC) - the first start is slow, it loads the embedding models"
 Start-InWindow "Retriever (gRPC :50051)" $Retriever "& '$RetrieverPython' main.py"
 
@@ -216,9 +230,10 @@ Write-Host "    API docs:     off (set API_DOCS=true in backend\orchestrator\.en
 Write-Host "    API health:   http://localhost:8000/api/health"
 Write-Host "    Ingestion:    localhost:8100 (gRPC)"
 Write-Host "    Records:      localhost:50052 (gRPC)"
+Write-Host "    LLM service:  localhost:50053 (gRPC)"
 Write-Host "    Qdrant:       http://localhost:6333/dashboard"
 Write-Host ""
-Write-Host "    To stop: close the 6 windows, then run: docker compose down"
+Write-Host "    To stop: close the 7 windows, then run: docker compose down"
 Write-Host ""
 
 Start-Process "http://localhost:5173"

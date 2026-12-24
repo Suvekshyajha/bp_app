@@ -214,9 +214,13 @@ th { color: var(--ink2); font-weight: 500; font-size: 12px; }
   // "records" is the calls the chat makes to the records service; "records (served)" is the calls that service
   // receives. They never share a page, so they share a colour: the entity, not the side of the call.
   const ORDER = ["groq", "gemini", "cohere", "exa", "tavily", "wikipedia", "duckduckgo", "records"];
+  // The page has eight colours. The LLM service stands where Groq stood: the retriever's page shows "llm" and no
+  // longer "groq", so "llm" takes Groq's colour; the LLM service's own page shows "groq" and "llm (served)" but never
+  // "records", so the calls it receives take that colour. A colour is only shared by series that never share a page.
+  const ALIAS = { "llm": "groq", "llm (served)": "records" };
   const slots = [...ORDER]; // a provider keeps its colour: the entity, never its rank
   function colour(name) {
-    const entity = name.replace(/ \(served\)$/, "");
+    const entity = ALIAS[name] || name.replace(/ \(served\)$/, "");
     let place = slots.indexOf(entity);
     if (place < 0) { slots.push(entity); place = slots.length - 1; }
     return place < 8 ? `var(--s${place + 1})` : "var(--neutral)";
@@ -696,7 +700,7 @@ th { color: var(--ink2); font-weight: 500; font-size: 12px; }
   }
 
   // Every service has its own page on its own port. This one is left out of the list.
-  const SERVICES = [["retriever", 9101], ["ingestion worker", 9102], ["records", 9103]];
+  const SERVICES = [["retriever", 9101], ["ingestion worker", 9102], ["records", 9103], ["llm", 9104]];
 
   function peers() {
     const others = SERVICES.filter(([, port]) => String(port) !== location.port);

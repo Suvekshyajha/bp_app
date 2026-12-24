@@ -683,12 +683,12 @@ Limits of the free plans:
 
 **Keeping context apart.** Messages from your other chats reach an answer only when they match closely, at most three, and without the assistant's old answers. With documents selected, other chats are left out. Asking about earlier talk ("what did you suggest last time?") brings both back; this check knows English phrasing only. The prompt tells the model which source wins and which documents are selected.
 
-**When a limit runs out.** With `GROQ_FALLBACK_API_KEY` or `GROQ_FALLBACK_MODELS` in `backend/retriever/.env`, a chat call that gets HTTP 429 is tried with the backup key and the same model, then with each backup model. The limited key and model rest for the time Groq asks. A stream never switches once text has appeared. Keys of one Groq organization share its limits, so the second key helps only if it has its own quota. Embeddings, document analysis and picture captions have no backup.
+**When a limit runs out.** With `GROQ_FALLBACK_API_KEY` or `GROQ_FALLBACK_MODELS` in `backend/llm/.env`, a chat call that gets HTTP 429 is tried with the backup key and the same model, then with each backup model. The limited key and model rest for the time Groq asks. A stream never switches once text has appeared. Keys of one Groq organization share its limits, so the second key helps only if it has its own quota. Embeddings, document analysis and picture captions have no backup.
 
 
 ### Watching and protecting the outside calls
 
-Every call to Groq, Gemini, Cohere and the web search services is counted, timed, limited and cut off while the service keeps failing. The numbers are shown on a dashboard on each service: the retriever at `http://127.0.0.1:9101/`, the ingestion worker at `http://127.0.0.1:9102/` and the records service at `http://127.0.0.1:9103/` (each page links to the others). The retriever's page counts the calls it makes to the records service (`records`); the records page counts the calls it receives, by method and outcome (`records (served)`, with no limit or breaker). Both show only method names, outcomes and times. It updates every 2 seconds, has a light and a dark theme, a time window (1, 5 or 15 minutes) and a filter by provider, and a table behind every chart. Prometheus can read the same numbers at `/metrics` (text) and `/metrics.json`. They show, per service and operation, the calls by outcome, how long they took, the calls running now, the limit and whether the breaker is open. The model token totals and the cache hit rates are on the same page. The trend lines start when you open the page, so they fill in while it stays open. Each call also writes one log line with the outcome and the milliseconds. Nothing a user wrote is ever in either.
+Every call to Groq, Gemini, Cohere and the web search services is counted, timed, limited and cut off while the service keeps failing. The numbers are shown on a dashboard on each service: the retriever at `http://127.0.0.1:9101/`, the ingestion worker at `http://127.0.0.1:9102/`, the records service at `http://127.0.0.1:9103/` and the LLM service at `http://127.0.0.1:9104/` (each page links to the others). The retriever's page counts the calls it makes to the records service (`records`); the records page counts the calls it receives, by method and outcome (`records (served)`, with no limit or breaker). Both show only method names, outcomes and times. It updates every 2 seconds, has a light and a dark theme, a time window (1, 5 or 15 minutes) and a filter by provider, and a table behind every chart. Prometheus can read the same numbers at `/metrics` (text) and `/metrics.json`. They show, per service and operation, the calls by outcome, how long they took, the calls running now, the limit and whether the breaker is open. The model token totals and the cache hit rates are on the same page. The trend lines start when you open the page, so they fill in while it stays open. Each call also writes one log line with the outcome and the milliseconds. Nothing a user wrote is ever in either.
 
 | Variable | What it does |
 |---|---|
@@ -887,24 +887,33 @@ The settings other than the token have the defaults shown above. The orchestrato
 
 > `SECRET_KEY` is no longer used. Login used to be a signed JWT, but it is now a server-side session, so you can remove `SECRET_KEY` from your `.env` and `.env.example` (and `PyJWT` from `requirements.txt`).
 
+`backend/llm/.env` (the only place model keys live; copy `backend/llm/.env.example`)
+
+```env
+GROQ_API_KEY=your_key_here
+LLM_SERVICE_TOKEN=the_token_you_made_for_the_llm_service
+```
+
+`GROQ_API_KEY` and `LLM_SERVICE_TOKEN` are required. `GROQ_FALLBACK_API_KEY`, `GROQ_FALLBACK_MODELS` and `CARE_GROQ_API_KEY` moved here from the retriever. The service stores nothing, logs no text and knows no user. Port `LLM_SERVICE_PORT` (default 50053) must stay on an internal network, like the others.
+
 `backend/retriever/.env`
 
 ```env
 QDRANT_URL=http://localhost:6333
 QDRANT_API_KEY=
 GEMINI_API_KEY=your_key_here
-GROQ_API_KEY=your_key_here
 GROQ_MODEL=openai/gpt-oss-120b
+LLM_SERVICE_TOKEN=the_token_you_made_for_the_llm_service
 CHAT_ENCRYPTION_KEYS=your_generated_key_here
 CHAT_SERVICE_TOKEN=the_token_you_made_for_the_chat_service
 ```
 
-`QDRANT_URL`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `CHAT_ENCRYPTION_KEYS` and `CHAT_SERVICE_TOKEN` are required. The service will not start without them.
+`QDRANT_URL`, `GEMINI_API_KEY`, `LLM_SERVICE_TOKEN`, `CHAT_ENCRYPTION_KEYS` and `CHAT_SERVICE_TOKEN` are required. The service will not start without them.
 
 | Setting | What it does |
 |---|---|
 | `GEMINI_API_KEY` | Required. Used to make the search vectors. The same key goes in the ingestion service. |
-| `GROQ_API_KEY`, `GROQ_MODEL` | Moved here from the orchestrator. The retriever is the only part that calls the AI. |
+| `GROQ_MODEL`, `LLM_SERVICE_ADDRESS`, `LLM_SERVICE_TOKEN` | The retriever holds no model key. It asks the LLM service (`backend/llm`, port 50053) for every model call, with the same `LLM_SERVICE_TOKEN` as that service. `GROQ_MODEL` only names the model it asks for. |
 | `CHAT_ENCRYPTION_KEYS` | The key that encrypts stored messages and titles. Generate it with the command in [Encryption at rest](#encryption-at-rest). Back it up; never commit it. |
 | `SEARCH_HASH_KEY` | Optional, same value in the retriever and ingestion. Hashes the keyword search vectors so stored words cannot be looked up with a word list. At least 16 characters. After setting it for existing data, stop the app and run `python rekey_search_index.py` in `backend/retriever` once. It does not change the meaning (dense) vectors, and word frequencies still show. |
 | `CHAT_SERVICE_TOKEN` | Required, and the same value in the orchestrator. `CHAT_ALLOW_NO_AUTH=true` skips it for local development only. |
@@ -977,7 +986,7 @@ The ingestion worker will not start without `GEMINI_API_KEY`, the ingestion serv
 | `TRACKER_MODEL`, `TRACKER_TIMEOUT_SECONDS` (retriever) | The model that reads what a message is for and copies records out of it (empty = the chat model) and how long to wait for it (default 5 s). If it fails, the built-in rules read the message. |
 | `DOC_UPLOAD_RATE_LIMIT` (orchestrator) | Uploads per user per 60 seconds. Default 5. |
 
-Ports: Qdrant 6333, retriever 50051, orchestrator 8000, frontend 5173, **ingestion 8100**.
+Ports: Qdrant 6333, LLM service 50053, retriever 50051, orchestrator 8000, frontend 5173, **ingestion 8100**.
 
 `.env` in the project root (next to `docker-compose.yml`, only needed if Qdrant should require an API key)
 
@@ -1014,13 +1023,16 @@ From the project root:
 .\run-all.ps1
 ```
 
-This starts Qdrant (Docker) and opens separate windows for the retriever, the ingestion API, the ingestion worker (at low priority), the orchestrator and the frontend. The first retriever start downloads the small keyword (BM25) model. Wait for `Chat service running on port 50051` before chatting.
+This starts Qdrant (Docker) and opens separate windows for the LLM service, the retriever, the ingestion API, the ingestion worker (at low priority), the orchestrator and the frontend. The first retriever start downloads the small keyword (BM25) model. Wait for `Chat service running on port 50051` before chatting.
 
 ### Option B: manually
 
 ```powershell
 # 1. Qdrant
 docker compose up -d
+
+# 2a. LLM service (in backend\llm, venv active)
+python main.py
 
 # 2. Retriever (in backend\retriever, venv active)
 python main.py
@@ -1186,7 +1198,7 @@ Optional settings: `WEB_SEARCH_ENABLED` (`false` turns it off), `WEB_SEARCHES_PE
 
 - The retriever is probably not running or not reachable at `CHAT_SERVICE_ADDRESS`. Start it and try again. The orchestrator reconnects by itself on the next message.
 
-- If the retriever is running but the answer fails, check its window for the error. A missing `GROQ_API_KEY` in `backend/retriever/.env` is a common cause now that the key lives there.
+- If the retriever is running but the answer fails, check its window for the error. A missing `GROQ_API_KEY` in `backend/llm/.env`, or an `LLM_SERVICE_TOKEN` that differs between `backend/llm/.env` and `backend/retriever/.env`, is a common cause: the model key lives only in the LLM service.
 
 - If you just turned on the token or TLS, check that `CHAT_SERVICE_TOKEN` is identical in both `.env` files and that `CHAT_TLS_CA` points to the certificate that signed the retriever's one. A mismatch looks the same as "service unavailable" or "unauthenticated" in the logs.
 

@@ -86,7 +86,7 @@ jobs:
       # If one service fails, still let the others finish so you see all results.
       fail-fast: false
       matrix:
-        service: [orchestrator, retriever, ingestion, records]
+        service: [orchestrator, retriever, ingestion, records, llm]
         # The retriever has by far the most tests, so it runs as two jobs side by side: pytest-split gives
         # each half of the tests (see the Test step). The others have one job.
         shard: [1, 2]
@@ -94,6 +94,7 @@ jobs:
           - {service: orchestrator, shard: 2}
           - {service: ingestion, shard: 2}
           - {service: records, shard: 2}
+          - {service: llm, shard: 2}
     defaults:
       run:
         working-directory: backend/${{ matrix.service }}
@@ -132,16 +133,18 @@ jobs:
       # The gRPC files are generated from backend/proto and are not stored in
       # Git. chat.proto: orchestrator and retriever. ingest.proto:
       # orchestrator and ingestion. records.proto: the records service and the
-      # retriever (whose tests start a real records service).
+      # retriever (whose tests start a real records service). llm.proto: the LLM
+      # service and the retriever (which calls it).
       # This step runs from the repository root, not from the service folder.
       - name: Generate gRPC code
         working-directory: ${{ github.workspace }}
         run: |
           case "${{ matrix.service }}" in
             orchestrator) protos="chat ingest" ;;
-            retriever)    protos="chat records" ;;
+            retriever)    protos="chat records llm" ;;
             ingestion)    protos="ingest" ;;
             records)      protos="records" ;;
+            llm)          protos="llm" ;;
           esac
           for name in $protos; do
             python -m grpc_tools.protoc -I backend/proto \
