@@ -528,7 +528,7 @@ All limits are sliding windows kept in the orchestrator's memory. Over a limit t
 | Study page requests, per user | 120 per 60 s | `STUDY_RATE_LIMIT` |
 | Making study questions, per user | 10 per hour | `STUDY_GENERATE_RATE_LIMIT` |
 | Chat messages, per user per day | 300 per 24 h | `CHAT_DAILY_LIMIT` |
-| Chat messages, everyone together per day | 2,000 per 24 h | `GLOBAL_CHAT_DAILY_LIMIT` |
+| Everything that asks the AI (chat messages, journal summaries, question sets, continued chats), everyone together per day | 2,000 per 24 h | `GLOBAL_CHAT_DAILY_LIMIT` |
 | Password changes (wrong current password), per user | 5 per 15 min | `PASSWORD_CHANGE_LIMIT` |
 | "Forgot password" mails, per address | 3 per hour | `FORGOT_EMAIL_LIMIT`, `FORGOT_EMAIL_WINDOW_SECONDS` |
 | "Forgot password" requests, per IP | 5 per hour | `FORGOT_IP_LIMIT`, `FORGOT_IP_WINDOW_SECONDS` |
@@ -1328,7 +1328,7 @@ Optional settings: `WEB_SEARCH_ENABLED` (`false` turns it off), `WEB_SEARCHES_PE
 
 - **Search quality is not measured yet.** The similarity cutoffs are not tuned for the current embedding model, and the keyword search (BM25) and the default reranker are English models, so Nepali or mixed-language questions find less. A fixed evaluation set of real questions is the next step.
 
-- **No password reset, email verification or account deletion yet.** For the same reason sign-up still says when an email is already registered.
+- **No email verification or account deletion yet.** For the same reason sign-up still says when an email is already registered, unless an invite code (`SIGNUP_CODE`) is set.
 
 - **Encryption covers text at rest only.** Ids, roles, timestamps and the search vectors are not encrypted, and neither are user names and emails in the orchestrator's database. Use a locked-down Qdrant (API key, internal network) and disk encryption for the rest. The encryption key sits in a `.env` file; in production use a secrets manager.
 

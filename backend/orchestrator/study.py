@@ -16,7 +16,7 @@ import records_pb2
 from auth import get_current_user
 from chat_client import ChatServiceError
 from models import User
-from rate_limit import study_generate_limiter, study_limiter, too_many
+from rate_limit import study_generate_limiter, study_limiter, too_many, use_shared_ai
 
 router = APIRouter(prefix="/study", tags=["study"])
 
@@ -139,6 +139,8 @@ async def generate(document_id: str, body: GenerateBody, user: User = Depends(st
 
     if not allowed:
         raise too_many(retry_after, "question sets")
+
+    use_shared_ai()
 
     try:
         return await chat_client.generate_study_cards(user.id, document_id, body.count, body.today.isoformat())

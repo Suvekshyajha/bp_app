@@ -16,7 +16,7 @@ import chat_client
 from auth import get_current_user
 from chat_client import ChatServiceError
 from models import User
-from rate_limit import ai_write_limiter, memory_search_limiter, too_many
+from rate_limit import ai_write_limiter, memory_search_limiter, too_many, use_shared_ai
 import logging
 
 logger = logging.getLogger(__name__)
@@ -132,6 +132,8 @@ async def continue_conversation(
 
     if not CONVERSATION_ID_PATTERN.match(conversation_id):
         raise HTTPException(status_code=404, detail="Conversation not found.")
+
+    use_shared_ai()
 
     try:
         return await chat_client.continue_conversation(user.id, conversation_id)

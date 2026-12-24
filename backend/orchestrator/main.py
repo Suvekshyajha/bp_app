@@ -5,7 +5,9 @@ import os
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.encoders import jsonable_encoder
 from fastapi.exception_handlers import http_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from history import router as history_router
@@ -165,6 +167,16 @@ async def log_http_error(request: Request, error: StarletteHTTPException):
         getattr(request.state, "user_id", "-"), error.detail,
     )
     return await http_exception_handler(request, error)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, error: RequestValidationError):
+    """What is wrong with a request, without repeating what was sent: it can hold a password, or text
+    that cannot be encoded in the answer."""
+
+    problems = [{"type": item["type"], "loc": item["loc"], "msg": item["msg"]} for item in error.errors()]
+
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(problems)})
 
 
 @app.middleware("http")

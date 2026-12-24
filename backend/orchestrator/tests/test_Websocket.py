@@ -499,3 +499,36 @@ def test_a_message_over_your_own_limit_does_not_use_the_shared_one(logged_in, mo
         assert "error" in ask(ws)
 
     assert shared.count("all") == 1
+
+
+@pytest.mark.parametrize("payload", [
+    {"query": "", "conversation_id": CHAT},
+    {"query": "hello", "conversation_id": CHAT, "user_message_id": "nope"},
+    {"query": "hello", "conversation_id": CHAT, "document_ids": ["nope"]},
+    {"query": "hello", "conversation_id": CHAT, "web_mode": "nope"},
+])
+def test_a_message_that_is_never_answered_does_not_use_the_shared_limit(logged_in, monkeypatch, payload):
+    shared = SlidingWindowRateLimiter(10, 86400)
+    monkeypatch.setattr(websocket, "global_chat_limiter", shared)
+
+    with logged_in.websocket_connect("/ws/chat") as ws:
+        ws.send_json(payload)
+        assert "error" in ws.receive_json()
+
+    assert shared.count("all") == 0
+
+
+@pytest.mark.parametrize("send", [
+    lambda ws: ws.send_bytes(b"\x00\x01"),
+    lambda ws: ws.send_text("[" * 60000),
+], ids=["binary", "deeply nested"])
+def test_unreadable_messages_are_answered_and_limited(logged_in, monkeypatch, send):
+    monkeypatch.setattr(websocket, "ws_frame_limiter", SlidingWindowRateLimiter(2, 60))
+
+    with logged_in.websocket_connect("/ws/chat") as ws:
+        for _ in range(2):
+            send(ws)
+            assert ws.receive_json() == {"error": "Invalid JSON."}
+
+        send(ws)
+        assert closed_code(ws) == websocket.WS_TOO_MANY

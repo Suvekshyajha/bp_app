@@ -250,6 +250,22 @@ RESET_TRY_WINDOW_SECONDS = float(os.getenv("RESET_TRY_WINDOW_SECONDS", "900"))
 reset_try_limiter = SlidingWindowRateLimiter(max_events=RESET_TRY_LIMIT, window_seconds=RESET_TRY_WINDOW_SECONDS)
 
 
+def use_shared_ai() -> None:
+    """Count one request that asks the language model towards the app's day, or refuse it with a 429.
+    Call it last, when the request is really going to be made."""
+
+    from fastapi import HTTPException
+
+    allowed, retry_after = global_chat_limiter.allow("all")
+
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="The app has reached today's AI limit. Please try again tomorrow.",
+            headers={"Retry-After": str(max(1, math.ceil(retry_after)))},
+        )
+
+
 def too_many(retry_after: float, what: str):
     """The 429 the frontend shows, with Retry-After in whole seconds."""
 
@@ -311,8 +327,9 @@ chat_daily_limiter = SlidingWindowRateLimiter(
     max_events=int(os.getenv("CHAT_DAILY_LIMIT", "300")), window_seconds=86400
 )
 
-# Chat messages of everyone together per day (one key, "all"): many new accounts cannot use up the
-# AI quotas, whatever each of them is allowed
+# Everything that asks the language model, of everyone together, per day (one key, "all"): chat messages,
+# journal summaries, question sets and continued chats. It caps the cost, whatever each account is allowed.
+# Embeddings (uploads, memory search) are not counted here.
 global_chat_limiter = SlidingWindowRateLimiter(
     max_events=int(os.getenv("GLOBAL_CHAT_DAILY_LIMIT", "2000")), window_seconds=86400
 )

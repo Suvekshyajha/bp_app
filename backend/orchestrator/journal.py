@@ -15,7 +15,7 @@ import chat_client
 from auth import get_current_user
 from chat_client import ChatServiceError
 from models import User
-from rate_limit import journal_limiter, journal_summary_limiter, memory_search_limiter, too_many
+from rate_limit import journal_limiter, journal_summary_limiter, memory_search_limiter, too_many, use_shared_ai
 
 router = APIRouter(prefix="/journal", tags=["journal"])
 
@@ -117,6 +117,8 @@ async def summarize(request: SummaryRequest, user: User = Depends(journal_user))
 
     if not allowed:
         raise too_many(retry_after, "journal summaries")
+
+    use_shared_ai()
 
     try:
         return await chat_client.summarize_journal(

@@ -403,7 +403,8 @@ async def chat(websocket: WebSocket):
                 data = await websocket.receive_json()
                 valid = True
 
-            except ValueError:
+            # A binary message has no text (KeyError); deeply nested JSON is a RecursionError
+            except (ValueError, KeyError, RecursionError):
                 valid = False
 
             if not ws_frame_limiter.allow(user_id)[0]:
@@ -497,19 +498,6 @@ async def chat(websocket: WebSocket):
                 })
                 continue
 
-            # ...and one for everyone together, counted only for messages the user may still send
-            allowed, retry_after = global_chat_limiter.allow("all")
-
-            if not allowed:
-                logger.warning("Daily message limit of the whole app reached.")
-
-                await send({
-                    "error": "The app has reached today's message limit. Please try again tomorrow.",
-                    "conversation_id": conversation_id,
-                    "retry_after": max(1, math.ceil(retry_after)),
-                })
-                continue
-
             # Logging out (or an expired session) ends the chat immediately
             if await asyncio.to_thread(session_user) != user_id:
                 await websocket.close(
@@ -586,6 +574,20 @@ async def chat(websocket: WebSocket):
                 await send({
                     "error": "Too many chats are answering at once. Wait for one to finish.",
                     "conversation_id": conversation_id,
+                })
+                continue
+
+            # The daily limit of everyone together comes last: only a question that is really going to
+            # be answered counts, so nobody can use it up with messages that cost nothing
+            allowed, retry_after = global_chat_limiter.allow("all")
+
+            if not allowed:
+                logger.warning("Daily message limit of the whole app reached.")
+
+                await send({
+                    "error": "The app has reached today's message limit. Please try again tomorrow.",
+                    "conversation_id": conversation_id,
+                    "retry_after": max(1, math.ceil(retry_after)),
                 })
                 continue
 

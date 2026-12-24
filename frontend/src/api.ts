@@ -158,7 +158,7 @@ export async function resetPassword(token: string, newPassword: string): Promise
   return body?.message ?? "";
 }
 
-// ---------- Administrator (accounts listed in ADMIN_EMAILS; anyone else gets a 404) ----------
+// ---------- Administrator (accounts granted with make_admin.py; anyone else gets a 404) ----------
 
 interface ServerAdminUser {
   id: string;
