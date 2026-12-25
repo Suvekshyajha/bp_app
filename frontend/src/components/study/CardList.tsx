@@ -7,6 +7,7 @@ import { StudyIcon } from "../Icons";
 import { SafeMarkdown } from "../SafeMarkdown";
 import { CardForm } from "./CardForm";
 import { CardSource } from "./FlashCard";
+import { RateIt } from "./RateIt";
 import { useSignedOut } from "./signedOut";
 import { EmptyState, ErrorNote } from "./StudyNotes";
 
@@ -168,6 +169,7 @@ export function CardList({ chosen, version, onChanged }: { chosen: string[]; ver
                   </summary>
                   <SafeMarkdown text={card.answer} />
                   <CardSource card={card} />
+                  {card.origin === "notes" && <RateIt kind="card" id={card.id} />}
                 </details>
                 <div className="study-item-foot">
                   <span className={"study-due" + (card.dueOn <= today ? " is-due" : "")}>{dueText(card.dueOn, today)}</span>

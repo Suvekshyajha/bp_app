@@ -1,6 +1,7 @@
 import type { StudyCard, StudyGrade } from "../../types";
 import { SafeMarkdown } from "../SafeMarkdown";
 import { Passage } from "./Passage";
+import { RateIt } from "./RateIt";
 
 const GRADES: { grade: StudyGrade; label: string; key: string; hint: string }[] = [
   { grade: "again", label: "Again", key: "1", hint: "I did not know it" },
@@ -49,6 +50,7 @@ export function FlashCard({
           <div className="flash-back">
             <SafeMarkdown text={card.answer} />
             <CardSource card={card} />
+            {card.origin === "notes" && <RateIt kind="card" id={card.id} />}
           </div>
         ) : (
           <button type="button" className="study-button study-button--main flash-turn">

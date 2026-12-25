@@ -6,6 +6,7 @@ export type OutsideKind = Exclude<StudyExtra, "">;
 
 export interface StudyTurn {
   id: number;
+  rateId: string; // names this answer when it is rated; the server never learns what it said
   question: string;
   documentIds: string[]; // the documents it was asked about
   covered: boolean;
@@ -70,7 +71,7 @@ export function useStudyAsk(onAuthError?: () => void) {
           setTurns((current) => [
             ...current,
             {
-              id: nextId.current++, question, documentIds,
+              id: nextId.current++, rateId: crypto.randomUUID(), question, documentIds,
               covered: found.covered, answer: found.answer, sources: found.sources,
               outside: found.extraKind ? { [found.extraKind]: { text: found.extra, sources: found.extraSources } } : {},
             },

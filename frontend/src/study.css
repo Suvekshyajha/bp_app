@@ -269,3 +269,12 @@
   .study-tabs button { padding: 0 10px; font-size: 15px; }
   .study-asked { max-width: 95%; }
 }
+
+/* Thumbs up and down, and why */
+.study-rate { display: grid; gap: 8px; }
+.study-rate-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.study-rate button { min-width: 44px; min-height: 44px; padding: 0 14px; border: 1px solid var(--control-border); border-radius: 99px; background: var(--surface); color: var(--text); font: inherit; font-size: 15px; cursor: pointer; }
+.study-rate button:hover { border-color: var(--primary); }
+.study-rate button[aria-pressed="true"] { border-color: var(--primary); background: var(--lavender); font-weight: 700; }
+.study-rate p { margin: 0; }
+.study-rate p:empty { display: none; }

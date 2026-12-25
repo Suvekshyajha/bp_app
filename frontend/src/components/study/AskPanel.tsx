@@ -6,6 +6,7 @@ import { WebSources } from "../WebSourceList";
 import { webSources } from "../webSources";
 import { AnswerSources } from "./AnswerSources";
 import { KeepAsCard } from "./KeepAsCard";
+import { RateIt } from "./RateIt";
 import { ErrorNote, WaitingNote } from "./StudyNotes";
 
 const MAX_QUESTION = 1000;
@@ -51,6 +52,7 @@ function Turn({ turn, talk, onCardSaved }: { turn: StudyTurn; talk: StudyTalk; o
           <SafeMarkdown text={turn.answer} sources={turn.sources} />
           <AnswerSources text={turn.answer} sources={turn.sources} />
           {!fixed && <KeepAsCard question={turn.question} text={turn.answer} origin="own" onSaved={onCardSaved} />}
+          {!fixed && <RateIt kind="answer" id={turn.rateId} />}
         </div>
       ) : (
         <p className="study-reply study-uncovered">

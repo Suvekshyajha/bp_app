@@ -1,3 +1,4 @@
+import type { RatedKind, Rating, RatingReason } from "./services/studyRating";
 import type { ServiceAnswer } from "./services/systemMetrics";
 import { API_BASE_URL } from "./config";
 import type {
@@ -868,6 +869,11 @@ export async function generateCards(documentIds: string[], count: number, today:
     "POST", "/generate", { document_ids: documentIds, count, today }, "Flashcards could not be made.",
   );
   return { saved: body.saved, skipped: body.skipped, documentNames: body.document_names };
+}
+
+// Rates a flashcard or an answer; rating "" takes it back
+export async function rateStudy(input: { kind: RatedKind; id: string; rating: Rating; reason: RatingReason | "" }): Promise<void> {
+  await sendJson<null>("POST", "/api/study/feedback", input);
 }
 
 // A multiple-choice quiz from up to 5 documents. Nothing is saved.
