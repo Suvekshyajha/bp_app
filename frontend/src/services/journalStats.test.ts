@@ -53,6 +53,7 @@ describe("streaks", () => {
 describe("mood", () => {
   it("finds the nearest mood to an average", () => {
     expect(moodFor(3.6)?.label).toBe("Good");
+    expect([1.5, 2.5, 3.5, 4.5].map((value) => moodFor(value)?.label)).toEqual(["Low", "Okay", "Good", "Great"]);
     expect(moodFor(null)).toBeNull();
     expect(moodFor(0)).toBeNull();
   });

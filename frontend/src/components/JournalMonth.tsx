@@ -1,15 +1,15 @@
 import type { JournalDay } from "../types";
 import { readableDate } from "../services/journalText";
 import {
-  averageMood, monthGrid, moodFor, rhythmSentence, shiftMonth, streaks, type Month,
+  monthGrid, moodFor, rhythmSentence, shiftMonth, streaks, type Month,
 } from "../services/journalStats";
+import { MoodChart } from "./MoodChart";
 
 type Status = "loading" | "ready" | "error";
 
 const WEEKDAYS = Array.from({ length: 7 }, (_, i) =>
   new Date(2024, 0, 1 + i).toLocaleDateString(undefined, { weekday: "short" }),
 );
-const MOOD_FACES = ["", "😞", "🙁", "😐", "🙂", "😄"];
 
 // A month at a glance: a dot on each day that has entries, how the days felt,
 // and a gentle count of days in a row. Nothing here asks the user to write.
@@ -30,11 +30,7 @@ export function JournalMonth({
   const title = new Date(shown.year, shown.month, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
   const isThisMonth = today.startsWith(`${shown.year}-${String(shown.month + 1).padStart(2, "0")}`);
   const entries = days.reduce((sum, d) => sum + d.count, 0);
-  const average = averageMood(days);
-  const averageFace = moodFor(average);
   const rhythm = streakDays ? streaks(streakDays, today) : null;
-  const lastDay = new Date(shown.year, shown.month + 1, 0).getDate();
-  const moodDays = days.filter((d) => d.mood);
 
   return (
     <section className="journal-card journal-month" aria-labelledby="journal-month-title">
@@ -102,38 +98,7 @@ export function JournalMonth({
             </span>
           </div>
 
-          {status === "ready" && moodDays.length > 0 && (
-            <div className="mood-chart-wrap">
-              <h3>How you felt</h3>
-              <>
-                <svg
-                  className="mood-chart"
-                  viewBox={`0 0 ${lastDay * 10} 60`}
-                  role="img"
-                  aria-label={`Mood on each day of ${title}. Average: ${averageFace?.label ?? "none"}.`}
-                  preserveAspectRatio="none"
-                >
-                  {moodDays.map((d) => {
-                    const high = Math.round(d.mood ?? 0);
-                    return (
-                      <rect
-                        key={d.date}
-                        className={"mood-bar mood-" + high}
-                        x={(Number(d.date.slice(8)) - 1) * 10 + 1}
-                        y={60 - high * 11}
-                        width={8}
-                        height={high * 11}
-                        rx={2}
-                      />
-                    );
-                  })}
-                </svg>
-                <p className="doc-hint">
-                  Average {averageFace ? MOOD_FACES[averageFace.value] + " " + averageFace.label : ""} · {moodDays.length === 1 ? "1 day" : moodDays.length + " days"} with a mood
-                </p>
-              </>
-            </div>
-          )}
+          {status === "ready" && <MoodChart shown={shown} title={title} days={days} selectedDay={selectedDay} />}
         </div>
       </div>
     </section>

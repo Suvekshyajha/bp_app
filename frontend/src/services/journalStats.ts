@@ -12,10 +12,10 @@ export const MOODS: { value: number; emoji: string; label: string }[] = [
   { value: 5, emoji: "😄", label: "Great" },
 ];
 
-// The mood nearest to an average such as 3.6
+// The mood nearest to an average such as 3.6. Halfway goes up, for every page alike.
 export function moodFor(value: number | null | undefined) {
   if (!value) return null;
-  return MOODS.reduce((best, mood) => (Math.abs(mood.value - value) < Math.abs(best.value - value) ? mood : best));
+  return MOODS[Math.min(5, Math.max(1, Math.round(value))) - 1];
 }
 
 const parts = (day: string) => day.split("-").map(Number) as [number, number, number];
@@ -46,6 +46,9 @@ export function monthBounds(shown: Month): { from: string; to: string } {
     to: localDate(new Date(shown.year, shown.month + 1, 0)),
   };
 }
+
+// Every day of the month, in order
+export const monthDays = (shown: Month): string[] => monthGrid(shown).flat().filter((day) => day !== null);
 
 // The month as weeks that start on Monday; days outside the month are null
 export function monthGrid(shown: Month): (string | null)[][] {

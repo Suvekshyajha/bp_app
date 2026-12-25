@@ -216,8 +216,45 @@ describe("JournalPage: the month", () => {
     ]);
     open();
 
-    expect(await screen.findByRole("img", { name: /Mood on each day/ })).toBeTruthy();
-    expect(screen.getByText(/Average .*Okay|Average .*Good/)).toBeTruthy();
+    const chart = await screen.findByRole("list", { name: /Mood on each day/ });
+
+    expect(within(chart).getAllByRole("listitem").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Average: (Okay|Good) \(/)).toBeTruthy();
+  });
+
+  it("draws a day between two moods at its own height, in the colour the calendar gives it", async () => {
+    vi.mocked(api.getJournalDays).mockResolvedValue([{ date: TODAY, count: 2, mood: 3.5 }]);
+    open();
+
+    const bar = within(await screen.findByRole("listitem", { name: /Good, 3.5 of 5 on average/ }));
+
+    expect(bar.queryByText("Okay")).toBeNull();
+    const drawn = document.querySelector<HTMLElement>(".mood-bar")!;
+    expect(drawn.style.height).toBe("70%");
+    expect(drawn.className).toContain("mood-4");
+    expect(screen.getByRole("button", { name: /2 entries, mood good/ }).className).toContain("mood-4");
+    expect(screen.getByText(/several entries shows their average/)).toBeTruthy();
+  });
+
+  it("keeps the chart in place while the month is read again after a save", async () => {
+    vi.mocked(api.getJournalDays).mockResolvedValue([{ date: TODAY, count: 1, mood: 2 }]);
+    open();
+    await screen.findByText("How you felt");
+    vi.mocked(api.getJournalDays).mockReturnValue(new Promise(() => {}));
+
+    write("Another");
+    fireEvent.click(screen.getByRole("button", { name: /save entry/i }));
+    await screen.findByText("Saved");
+
+    expect(screen.getByText("How you felt")).toBeTruthy();
+  });
+
+  it("says why a mood alone cannot be saved", async () => {
+    open();
+    await screen.findByText(/write your first entry/i);
+    fireEvent.click(editorMood("Good"));
+
+    expect(screen.getByText("Write a few words to save your mood")).toBeTruthy();
   });
 
   it("leaves the mood chart out when no entry has a mood", async () => {

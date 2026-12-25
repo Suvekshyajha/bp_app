@@ -10,6 +10,7 @@ import { useJournalSummary } from "../hooks/useJournalSummary";
 import { EntryEditor } from "../components/EntryEditor";
 import { JournalFilters } from "../components/JournalFilters";
 import { JournalSummaryPanel } from "../components/JournalSummaryPanel";
+import { MoodFace } from "../components/MoodFace";
 import { PageHead } from "../components/PageHead";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { plainText } from "../services/richText";
@@ -71,7 +72,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   const [tagFilter, setTagFilter] = useState("");
   const [selectedDay, setSelectedDay] = useState<string | null>(null); // chosen on the calendar
   const [shownMonth, setShownMonth] = useState<Month>(() => monthOf(localDate(new Date())));
-  const [monthResult, setMonthResult] = useState<{ key: string; days: JournalDay[]; failed: boolean } | null>(null);
+  const [monthResult, setMonthResult] = useState<{ view: string; days: JournalDay[]; failed: boolean } | null>(null);
   const [streakDays, setStreakDays] = useState<ReadonlySet<string> | null>(null);
 
   // Tags of older entries, fetched only when asked for
@@ -151,22 +152,22 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   }, [search, mode, filter, showAll, moodFilter, tagFilter, selectedDay, active, version, signedOut]);
 
   // The days of the month on the calendar (dates and moods only, never text)
-  const monthKey = shownMonth.year + "-" + shownMonth.month + "-" + version + "-" + (active ?? "");
+  const monthView = shownMonth.year + "-" + shownMonth.month + "-" + (active ?? "");
 
   useEffect(() => {
     let current = true;
     const { from, to } = monthBounds(shownMonth);
 
     (active ? getJournalDays(from, to, active) : getJournalDays(from, to))
-      .then((days) => current && setMonthResult({ key: monthKey, days, failed: false }))
+      .then((days) => current && setMonthResult({ view: monthView, days, failed: false }))
       .catch((failure: unknown) => {
-        if (current && !signedOut(failure)) setMonthResult({ key: monthKey, days: [], failed: true });
+        if (current && !signedOut(failure)) setMonthResult({ view: monthView, days: [], failed: true });
       });
 
     return () => {
       current = false;
     };
-  }, [shownMonth, monthKey, active, signedOut]);
+  }, [shownMonth, monthView, version, active, signedOut]);
 
   // Every day with an entry in the past year, for the count of days in a row
   useEffect(() => {
@@ -410,7 +411,8 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
 
   const narrowed = Boolean(typed) || filter !== "all" || Boolean(moodFilter || tagFilter || selectedDay);
   const tagsSeen = [...new Set([...(list?.items ?? []).flatMap((item) => item.tags ?? []), ...olderTags, ...(tagFilter ? [tagFilter] : [])])];
-  const month = monthResult && monthResult.key === monthKey ? monthResult : null;
+  // After a save the month stays as it is until its new days are here
+  const month = monthResult && monthResult.view === monthView ? monthResult : null;
 
   return (
     <WorkspaceShell current="journal" title="Journal" displayName={displayName} onLogout={onLogout} canLeave={mayDiscard}>
@@ -530,7 +532,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                       <button type="button" aria-current={item.id === draft.id ? "true" : undefined} onClick={() => void openEntry(item)}>
                         <strong>
                           {item.title || "Untitled"}
-                          {moodFor(item.mood) && <span className="journal-item-mood" aria-label={"Mood " + moodFor(item.mood)?.label}>{moodFor(item.mood)?.emoji}</span>}
+                          {moodFor(item.mood) && <span className="journal-item-mood" role="img" aria-label={"Mood " + moodFor(item.mood)?.label}><MoodFace value={moodFor(item.mood)!.value} /></span>}
                         </strong>
                         <time dateTime={item.entryDate}>{readableDate(item.entryDate)}</time>
                         <span>{sending?.item.id === item.id ? "Saving…" : item.preview}</span>

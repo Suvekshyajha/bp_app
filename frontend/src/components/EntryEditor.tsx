@@ -76,7 +76,7 @@ export function EntryEditor({
       {problem && <p className="doc-error" role="alert"><span>{problem}</span></p>}
       <div className="journal-foot">
         <span role="status">
-          {opening ? "Opening…" : saved ? "Saved" : dirty && hasText ? (draftKept ? "Not saved yet · draft kept on this device" : "Not saved yet") : ""}
+          {opening ? "Opening…" : saved ? "Saved" : dirty && hasText ? (draftKept ? "Not saved yet · draft kept on this device" : "Not saved yet") : draft.mood && !hasText ? "Write a few words to save your mood" : ""}
         </span>
         {draft.stored && !dirty && (
           <button
