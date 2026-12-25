@@ -107,8 +107,10 @@ def get_or_create_conversation(
     user_id: str,
     conversation_id: str,
     first_query: str,
+    space_id: str = "",
 ) -> bool:
-    """Make sure the chat exists. False if it belongs to another user."""
+    """Make sure the chat exists. False if it belongs to another user.
+    `space_id` is for a chat made now; one that exists keeps its own."""
 
     with SessionLocal() as db:
         conversation = db.get(Conversation, conversation_id)
@@ -120,6 +122,7 @@ def get_or_create_conversation(
             id=conversation_id,
             user_id=user_id,
             title=unique_title(db, user_id, " ".join(first_query.split())[:TITLE_CHARS]),
+            space_id=space_id or None,
         ))
 
         try:
@@ -131,6 +134,41 @@ def get_or_create_conversation(
             db.rollback()
             conversation = db.get(Conversation, conversation_id)
             return conversation is not None and conversation.user_id == user_id
+
+
+def conversation_space(user_id: str, conversation_id: str) -> str | None:
+    """The space the chat is in ("" = none), or None when it is missing or not the user's."""
+
+    with SessionLocal() as db:
+        row = (
+            db.query(Conversation.space_id)
+            .filter(Conversation.id == conversation_id, Conversation.user_id == user_id)
+            .first()
+        )
+
+        return None if row is None else row.space_id or ""
+
+
+def set_conversation_space(user_id: str, conversation_id: str, space_id: str) -> bool:
+    """False when the chat is missing or not the user's. Only the row: see chat_spaces.py."""
+
+    with SessionLocal() as db:
+        changed = (
+            db.query(Conversation)
+            .filter(Conversation.id == conversation_id, Conversation.user_id == user_id)
+            .update({Conversation.space_id: space_id or None}, synchronize_session=False)
+        )
+        db.commit()
+
+        return changed > 0
+
+
+def clear_space(user_id: str, space_id: str) -> None:
+    with SessionLocal() as db:
+        db.query(Conversation).filter(
+            Conversation.user_id == user_id, Conversation.space_id == space_id
+        ).update({Conversation.space_id: None}, synchronize_session=False)
+        db.commit()
 
 
 def title_state(user_id: str, conversation_id: str) -> tuple[str, list[str]] | None:
@@ -784,8 +822,9 @@ def list_conversations(
     user_id: str,
     limit: int,
     cursor: str | None,
+    space_id: str = "",
 ) -> tuple[list[dict], str | None]:
-    """The user's chats, most recently active first, one page at a time."""
+    """The user's chats (or those of one space), most recently active first, one page at a time."""
 
     with SessionLocal() as db:
         # When was each of this user's chats last used?
@@ -817,6 +856,9 @@ def list_conversations(
             .filter(Conversation.user_id == user_id)
         )
 
+        if space_id:
+            query = query.filter(Conversation.space_id == space_id)
+
         if cursor:
             cursor_time, cursor_id = decode_cursor(cursor)
 
@@ -843,6 +885,7 @@ def list_conversations(
                 "updated_at": row.activity,
                 "continued_from": row.Conversation.continued_from or "",
                 "continued_to": row.Conversation.continued_to or "",
+                "space_id": row.Conversation.space_id or "",
             }
             for row in rows
         ]
@@ -1228,6 +1271,7 @@ def continue_conversation(
             continued_from=old.id,
             carried_summary=summary,
             carried_version=1,
+            space_id=old.space_id,
         ))
         db.flush()
 

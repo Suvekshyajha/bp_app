@@ -151,6 +151,16 @@ async def fake_erase_document(user_id, document_id):
 
 
 fake_chat_client.erase_document = fake_erase_document
+
+
+async def fake_clear_chat_space(user_id, space_id):
+    service.calls.append(("clear_space", user_id, space_id))
+
+    if service.error:
+        raise service.error
+
+
+fake_chat_client.clear_space = fake_clear_chat_space
 fake_chat_client.close = fake_close
 sys.modules["chat_client"] = fake_chat_client
 

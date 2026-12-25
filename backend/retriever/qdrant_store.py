@@ -32,11 +32,24 @@ def check_connection() -> bool:
         return False
 
 
+def _index_space() -> None:
+    client.create_payload_index(
+        collection_name=COLLECTION_NAME,
+        field_name="space_id",
+        field_schema=models.PayloadSchemaType.KEYWORD,
+    )
+
+
 def create_collection() -> None:
     """Create the chat messages collection if it doesn't exist."""
 
     if client.collection_exists(COLLECTION_NAME):
         print(f"Collection '{COLLECTION_NAME}' already exists.")
+
+        # Added after the first release: a collection from before it has no index for it
+        if "space_id" not in (client.get_collection(COLLECTION_NAME).payload_schema or {}):
+            _index_space()
+
         return
 
     client.create_collection(
@@ -71,6 +84,8 @@ def create_collection() -> None:
         field_schema=models.PayloadSchemaType.KEYWORD,
     )
 
+    _index_space()
+
     print(f"Collection '{COLLECTION_NAME}' created successfully.")
 
 
@@ -81,11 +96,13 @@ def store_message(
     content: str,
     message_id: str | None = None,
     timestamp: datetime | None = None,
+    space_id: str = "",
 ) -> str:
     """Generate embeddings and store a chat message in Qdrant.
 
     Pass the id the message has in SQLite, so both stores use the same id.
-    `timestamp` is when it was written (default: now).
+    `timestamp` is when it was written (default: now). `space_id` is the
+    space its chat is in ("" = none: the key is left out).
     """
 
     message_id = message_id or str(uuid.uuid4())
@@ -112,6 +129,7 @@ def store_message(
                     "role": role,
                     "content": encrypt(content),
                     "timestamp": (timestamp or datetime.now(timezone.utc)).isoformat(),
+                    **({"space_id": space_id} if space_id else {}),
                 },
             )
         ],
@@ -132,6 +150,34 @@ def delete_message_points(message_ids: list[str]) -> None:
         wait=True,
     )
     
+def _match(**values: str) -> models.Filter:
+    return models.Filter(must=[
+        models.FieldCondition(key=key, match=models.MatchValue(value=value)) for key, value in values.items()
+    ])
+
+
+def set_conversation_space(user_id: str, conversation_id: str, space_id: str) -> None:
+    """Write a space on every indexed message of one chat, or with "" take it off."""
+
+    messages = _match(user_id=user_id, conversation_id=conversation_id)
+
+    if space_id:
+        client.set_payload(
+            collection_name=COLLECTION_NAME, payload={"space_id": space_id}, points=messages, wait=True,
+        )
+    else:
+        client.delete_payload(collection_name=COLLECTION_NAME, keys=["space_id"], points=messages, wait=True)
+
+
+def clear_space(user_id: str, space_id: str) -> None:
+    """Take a space off every indexed message of the user that carries it."""
+
+    client.delete_payload(
+        collection_name=COLLECTION_NAME, keys=["space_id"],
+        points=_match(user_id=user_id, space_id=space_id), wait=True,
+    )
+
+
 def delete_conversation_points(user_id: str, conversation_id: str) -> None:
     """Remove every indexed message of one chat. Safe to run twice."""
 

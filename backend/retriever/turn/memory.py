@@ -9,6 +9,7 @@ import asyncio
 import logging
 from datetime import timezone
 
+import chat_spaces
 import facts_repo
 import repository
 import summary
@@ -19,6 +20,20 @@ from turn.jobs import _jobs, _spawn
 from turn.shared import MessageNotFound, TurnState, _logged
 
 logger = logging.getLogger("turn")
+
+def _store(user_id: str, conversation_id: str, **message) -> None:
+    """Put a message in the index with the space its chat is in. The chat may be moved while the text is
+    embedded, before this message is there to be tagged: then its space is written again."""
+
+    space_id = repository.conversation_space(user_id, conversation_id)
+    store_message(
+        user_id=user_id, conversation_id=conversation_id, **message,
+        **({"space_id": space_id} if space_id else {}),
+    )
+
+    if repository.conversation_space(user_id, conversation_id) != space_id:
+        chat_spaces.sync(user_id, conversation_id)
+
 
 async def _index(
     user_id: str,
@@ -43,7 +58,7 @@ async def _index(
                 return
 
             await asyncio.to_thread(
-                store_message,
+                _store,
                 user_id=user_id,
                 conversation_id=conversation_id,
                 role=role,
@@ -63,13 +78,17 @@ async def _retrieve(
     user_id: str,
     limit: int,
     vectors: dict | None = None,
+    space_id: str = "",
 ) -> list[dict]:
-    """Related older messages from all of the user's chats. If the search is
+    """Related older messages from all of the user's chats, or those of one space. If the search is
     down the chat still works from its history, just without the extra
     context."""
 
     # Only passed when the question was already embedded for the document search
     shared = {"vectors": vectors} if vectors is not None else {}
+
+    if space_id:
+        shared["space_id"] = space_id
 
     try:
         async with _jobs:
@@ -150,7 +169,7 @@ async def set_message_forgotten(
 
         async with _jobs:
             await asyncio.to_thread(
-                store_message,
+                _store,
                 user_id=user_id,
                 conversation_id=conversation_id,
                 role=message["role"],

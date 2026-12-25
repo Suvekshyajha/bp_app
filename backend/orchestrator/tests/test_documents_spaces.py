@@ -7,7 +7,7 @@ import documents
 import records_client
 import records_pb2
 import spaces
-from conftest import IngestError
+from conftest import ChatServiceError, IngestError
 from rate_limit import SlidingWindowRateLimiter
 
 DOC = "11111111-1111-4111-8111-111111111111"
@@ -92,10 +92,10 @@ def test_moving_needs_a_session(client, fake_ingest):
     assert fake_ingest.calls == []
 
 
-def test_deleting_a_space_first_takes_its_documents_out(logged_in, user, fake_ingest, records):
+def test_deleting_a_space_first_takes_its_documents_and_chats_out(logged_in, user, fake_ingest, fake_service, records):
     assert logged_in.delete(f"/api/spaces/{MINE}").status_code == 204
 
-    assert fake_ingest.calls == [("clear_space", user.id, MINE)]
+    assert fake_ingest.calls == fake_service.calls == [("clear_space", user.id, MINE)]
     assert [method for method, *_ in records] == ["GetSpace", "DeleteSpace"]
 
 
@@ -107,6 +107,14 @@ def test_a_space_stays_when_its_documents_could_not_be_taken_out(logged_in, fake
     assert "DeleteSpace" not in [method for method, *_ in records]
 
 
-def test_another_users_space_is_not_cleared(logged_in, fake_ingest):
+def test_a_space_stays_when_its_chats_could_not_be_taken_out(logged_in, fake_service, records):
+    fake_service.error = ChatServiceError(grpc.StatusCode.UNAVAILABLE)
+    reply = logged_in.delete(f"/api/spaces/{MINE}")
+
+    assert (reply.status_code, reply.json()["detail"]) == (503, "Spaces are unavailable. Please try again.")
+    assert "DeleteSpace" not in [method for method, *_ in records]
+
+
+def test_another_users_space_is_not_cleared(logged_in, fake_ingest, fake_service):
     assert logged_in.delete(f"/api/spaces/{THEIRS}").status_code == 404
-    assert fake_ingest.calls == []
+    assert fake_ingest.calls == fake_service.calls == []

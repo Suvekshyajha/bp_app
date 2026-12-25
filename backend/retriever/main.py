@@ -27,6 +27,7 @@ import llm_client
 import journal_repo
 import tracker_budget
 import tracker_lists
+import chat_spaces
 import tracker_parse
 import tracker_repo
 import tracker_tick
@@ -163,6 +164,16 @@ def add_port(server: grpc.aio.Server) -> None:
     grpc_server.add_port(server, BIND_HOST, PORT, TLS_CERT, TLS_KEY, TLS_CLIENT_CA, "CHAT")
 
 
+async def checked_space(value: str, context) -> str:
+    """A space's id, or "" for none. Whether it is the user's is checked by the orchestrator; here a wrong
+    one can only ever match the user's own rows."""
+
+    try:
+        return str(uuid.UUID(value)) if value else ""
+    except ValueError:
+        await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "space_id must be a UUID")
+
+
 def saved_context(items: list[dict]) -> list[dict]:
     """Saved related messages, in the shape to_retrieved_message reads."""
 
@@ -266,6 +277,9 @@ class ChatServicer(chat_pb2_grpc.ChatServiceServicer):
 
         if request.time_zone:
             extra["time_zone"] = request.time_zone[:64]
+
+        if request.space_id:
+            extra["space_id"] = await checked_space(request.space_id, context)
 
         try:
             async with aclosing(
@@ -389,12 +403,15 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         if not request.user_id:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required")
 
+        space_id = await checked_space(request.space_id, context)
+
         try:
             items, next_cursor = await asyncio.to_thread(
                 repository.list_conversations,
                 request.user_id,
                 request.page_size or 20,
                 request.page_token or None,
+                space_id,
             )
 
         except InvalidCursor:
@@ -409,6 +426,7 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
                     updated_at=to_timestamp(item["updated_at"]),
                     continued_from=item.get("continued_from", ""),
                     continued_to=item.get("continued_to", ""),
+                    space_id=item["space_id"],
                 )
                 for item in items
             ],
@@ -517,6 +535,41 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             await context.abort(grpc.StatusCode.NOT_FOUND, "Conversation not found.")
 
         return chat_pb2.ContinueReply(conversation_id=existing[0], title=existing[1])
+
+    async def MoveConversation(self, request, context):
+        if not request.user_id or not request.conversation_id:
+            await context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT, "user_id and conversation_id are required"
+            )
+
+        space_id = await checked_space(request.space_id, context)
+
+        try:
+            moved = await asyncio.to_thread(
+                chat_spaces.move, request.user_id, request.conversation_id, space_id
+            )
+        except Exception:
+            logger.exception("Could not move a chat to a space")
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "Could not reach the search index.")
+
+        if not moved:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Conversation not found.")
+
+        return chat_pb2.MoveConversationResponse()
+
+    async def ClearSpace(self, request, context):
+        if not request.user_id or not request.space_id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id and space_id are required")
+
+        space_id = await checked_space(request.space_id, context)
+
+        try:
+            await asyncio.to_thread(chat_spaces.clear, request.user_id, space_id)
+        except Exception:
+            logger.exception("Could not take the chats out of a space")
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "Could not reach the search index.")
+
+        return chat_pb2.ClearSpaceResponse()
 
     async def DeleteConversation(self, request, context):
         if not request.user_id or not request.conversation_id:

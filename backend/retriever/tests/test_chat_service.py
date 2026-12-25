@@ -85,7 +85,7 @@ def _fake_modules():
 
 def _import_service():
     # doc_summary imports llm and doc_retrieval, so it must not keep the fakes
-    names = ["qdrant_store", "retrieval", "llm", "doc_retrieval", "doc_summary", "embeddings", "chat_title", "journal_update", "understand", "study_gen", "study_scope", "study_ask", "study_quiz", "study_guide", "turn", "main"]
+    names = ["qdrant_store", "chat_spaces", "retrieval", "llm", "doc_retrieval", "doc_summary", "embeddings", "chat_title", "journal_update", "understand", "study_gen", "study_scope", "study_ask", "study_quiz", "study_guide", "turn", "main"]
     # turn is a package: its modules (turn.answer, ...) must be fresh copies too
     names += [n for n in sys.modules if n.startswith("turn.")]
     saved = {n: sys.modules.get(n) for n in names}
@@ -156,10 +156,12 @@ async def ask(chat, auth, user, conversation, query):
 
 
 async def settle():
-    """Let the background indexing tasks finish."""
-    for _ in range(5):
-        await asyncio.sleep(0)
-    await asyncio.sleep(0.05)
+    """Wait for the service's background tasks (indexing), however long they take."""
+    background = service.turn_module.jobs._background
+
+    while background:
+        await asyncio.gather(*list(background), return_exceptions=True)
+        await asyncio.sleep(0)  # let the finished ones leave the set
 
 
 def related(message_id="old-1", content="we talked about cats"):

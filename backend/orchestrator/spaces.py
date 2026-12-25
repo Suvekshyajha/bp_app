@@ -10,6 +10,7 @@ import grpc
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, StringConstraints
 
+import chat_client
 import ingest_client
 import records_client
 import records_pb2
@@ -115,7 +116,8 @@ async def delete_space(space_id: str, user: User = Depends(spaces_user)):
 
     try:
         await ingest_client.clear_space(user.id, space_id)
-    except ingest_client.IngestError:
+        await chat_client.clear_space(user.id, space_id)
+    except (ingest_client.IngestError, chat_client.ChatServiceError):
         raise HTTPException(status_code=503, detail=UNAVAILABLE) from None
 
     found = await _ask("DeleteSpace", records_pb2.SpaceIdRequest(id=space_id), user.id)

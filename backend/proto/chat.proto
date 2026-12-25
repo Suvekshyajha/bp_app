@@ -16,6 +16,10 @@ service HistoryService {
     rpc DeleteConversation (DeleteConversationRequest) returns (DeleteConversationResponse);
     // Start a new chat from a summary of a long one; asking again returns the same chat
     rpc ContinueConversation (ContinueRequest) returns (ContinueReply);
+    // Put a chat in a space ("" = in none). UNAVAILABLE: the search index was not changed, call again
+    rpc MoveConversation (MoveConversationRequest) returns (MoveConversationResponse);
+    // Take every chat of the user out of a space that is being deleted; the chats stay. Safe to repeat
+    rpc ClearSpace (ClearSpaceRequest) returns (ClearSpaceResponse);
     // Makes the assistant forget (or remember again) a question and its answer
     rpc SetMessageForgotten (SetMessageForgottenRequest) returns (SetMessageForgottenResponse);
     // The user's questions from all chats: what the assistant can remember
@@ -99,6 +103,9 @@ message ChatRequest {
     // The browser's time zone name (for example "Asia/Kathmandu"): journal
     // entries offered from this message are dated in it. Empty = UTC.
     string time_zone = 8;
+
+    // The space a NEW chat is made in ("" = none). Ignored for a chat that exists.
+    string space_id = 9;
 }
 
 message ChatEvent {
@@ -246,6 +253,7 @@ message ListConversationsRequest {
     string user_id = 1;
     int32 page_size = 2;
     string page_token = 3;
+    string space_id = 4;         // "" = every chat
 }
 
 message Conversation {
@@ -255,6 +263,7 @@ message Conversation {
     google.protobuf.Timestamp updated_at = 4;
     string continued_from = 5;   // the chat this one continues ("" = none)
     string continued_to = 6;     // the chat that continues this one ("" = none)
+    string space_id = 7;         // "" = in no space
 }
 
 message ListConversationsResponse {
@@ -309,6 +318,21 @@ message DeleteConversationRequest {
 }
 
 message DeleteConversationResponse {}
+
+message MoveConversationRequest {
+    string user_id = 1;
+    string conversation_id = 2;
+    string space_id = 3;
+}
+
+message MoveConversationResponse {}
+
+message ClearSpaceRequest {
+    string user_id = 1;
+    string space_id = 2;
+}
+
+message ClearSpaceResponse {}
 
 message SetMessageForgottenRequest {
     string user_id = 1;

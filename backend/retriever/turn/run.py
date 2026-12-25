@@ -103,6 +103,7 @@ async def run_turn(
     document_ids=(),
     web_mode: str = "",
     time_zone: str = "",
+    space_id: str = "",
 ):
     """Yield Context, then Token (many), then Done. Raise on failure.
 
@@ -111,6 +112,9 @@ async def run_turn(
     or DocumentNotReady (still processing) is raised before anything is
     claimed, saved or sent to the model. When it is empty, ALL the user's
     finished documents are searched instead (nobody else's, ever).
+
+    `space_id` is the space a new chat is made in; a chat that exists keeps
+    its own.
 
     `user_message_id` is the idempotency key: the id the browser chose for
     this question. Sending the same question with the same id again is safe:
@@ -130,6 +134,7 @@ async def run_turn(
         user_id,
         conversation_id,
         query,
+        space_id,
     )
 
     if not allowed:

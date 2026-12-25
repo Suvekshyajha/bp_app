@@ -48,6 +48,11 @@ class Conversation(Base):
     continued_to = Column(String, nullable=True)
     carried_summary = Column(EncryptedText, nullable=True)
     carried_version = Column(Integer, nullable=True)
+
+    # The user's space (the records service keeps the names); NULL = in none.
+    # The indexed messages carry a copy, see chat_spaces.py
+    space_id = Column(String, nullable=True)
+
     created_at = Column(
         UTCDateTime,
         default=lambda: datetime.now(timezone.utc),

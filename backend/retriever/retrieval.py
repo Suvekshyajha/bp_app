@@ -57,6 +57,7 @@ def retrieve_messages(
     limit: int = 5,
     min_similarity: float | None = None,
     vectors: dict | None = None,
+    space_id: str = "",
 ) -> list[dict]:
     """Retrieve relevant messages from ALL chats of ONE user (hybrid search).
 
@@ -70,6 +71,8 @@ def retrieve_messages(
     `vectors` is the question already embedded (the result of embed_query).
     Pass it when another search needs the same vectors, so the question is
     embedded only once. Without it the question is embedded here.
+
+    `space_id` keeps the search inside the chats of one of their spaces.
     """
 
     # Without the user id the search would cover everybody: refuse instead of leaking
@@ -98,6 +101,11 @@ def retrieve_messages(
             ),
         ]
     )
+
+    if space_id:
+        query_filter.must.append(
+            models.FieldCondition(key="space_id", match=models.MatchValue(value=space_id))
+        )
 
     results = client.query_points(
         collection_name=COLLECTION_NAME,

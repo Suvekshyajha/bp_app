@@ -46,7 +46,7 @@ MOVES = (
     (
         ("chat_messages_v2", "chat_messages"),
         MESSAGES_COLLECTION,
-        ("user_id", "conversation_id"),
+        ("user_id", "conversation_id", "space_id"),
         _message_text,
     ),
     (

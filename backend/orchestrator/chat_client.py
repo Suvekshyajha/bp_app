@@ -664,6 +664,12 @@ async def erase_document(user_id: str, document_id: str) -> int:
     return response.messages
 
 
+async def clear_space(user_id: str, space_id: str) -> None:
+    """Take every chat out of a space that is about to be deleted."""
+
+    await _history_call("ClearSpace", chat_pb2.ClearSpaceRequest(user_id=user_id, space_id=space_id))
+
+
 async def generate_study_cards(user_id: str, document_ids: list[str], count: int, today: str) -> dict:
     """Make flashcards from the user's documents (the retriever asks the model and saves them)."""
 
