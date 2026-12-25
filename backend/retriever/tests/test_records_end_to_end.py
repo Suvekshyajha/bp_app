@@ -143,7 +143,10 @@ def test_the_user_the_retriever_writes_is_replaced_by_the_tickets(chain, monkeyp
 
 
 def test_a_forged_or_empty_ticket_reaches_nothing(chain, monkeypatch):
-    for ticket in ("forged-ticket-value", "x" * 43, chain["real"][:-1] + "A"):
+    real = chain["real"]
+    one_letter_off = real[:-1] + ("A" if real[-1] != "A" else "E")  # never the real ticket itself
+
+    for ticket in ("forged-ticket-value", "x" * 43, one_letter_off):
         as_ticket(monkeypatch, ticket)
 
         with pytest.raises(records_client.RecordsUnavailable):
