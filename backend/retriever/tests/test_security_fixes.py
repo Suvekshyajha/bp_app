@@ -125,7 +125,7 @@ def test_erasing_drops_the_cached_summaries_of_that_users_document():
 async def test_one_user_cannot_queue_more_summary_calls_than_one_question_allows(monkeypatch):
     release = asyncio.Event()
 
-    async def held(key, filename, group, words):
+    async def held(key, filename, group, words, client=None):
         await release.wait()
         return "s"
 

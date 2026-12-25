@@ -31,14 +31,15 @@ def item(n=0):
 
 class FakeModel:
     def __init__(self, reply):
-        self.reply, self.calls = reply, 0
+        self.reply, self.calls, self.create_reply = reply, 0, None
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
     async def create(self, **kwargs):
         self.calls += 1
+        reply = self.create_reply(self.calls) if self.create_reply else self.reply
         if isinstance(self.reply, Exception):
             raise self.reply
-        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self.reply))],
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=reply))],
                                model=kwargs["model"], usage=None)
 
 
@@ -107,6 +108,10 @@ def test_cards_are_made_saved_and_come_back_with_their_source(world):
 
 def test_several_documents_are_used_and_named(world):
     world.documents["doc2"] = [item(0)]
+    model = study_gen.llm.async_client
+    first = json.loads(model.reply)
+    model.create_reply = lambda n: json.dumps([{**card, "question": card["question"] if n == 1 else f"How do plants {word} sunlight?"}
+                                               for card, word in zip(first, ("capture", "store"))])
 
     reply = call(lambda stub: stub.GenerateStudyCards(chat_pb2.GenerateStudyCardsRequest(
         user_id="u1", document_ids=["doc1", "doc2", "doc1"], count=4, today=today())))

@@ -96,9 +96,9 @@ def test_a_quiz_asks_for_spare_questions_and_gives_no_more_than_wanted(monkeypat
         {"document_id": "d1", "items": [{**GROUP[0], "payload": {**GROUP[0]["payload"], "content": TEXT * 3}}], "total_chunks": 1, "complete": True}])
     orders = []
 
-    async def ask_all(asked, system, step):
+    async def ask_all(asked, system, step, temperature):
         orders.extend(order for _group, order in asked)
-        return [json.dumps([one(question=f"Question {n}?") for n in range(20)]) for _ in asked]
+        return [json.dumps([one(question=f"Why does thing{n} need light{n}?") for n in range(20)]) for _ in asked]
 
     monkeypatch.setattr(study_gen, "ask_all", ask_all)
 

@@ -7,6 +7,7 @@ import pytest
 
 import chat_pb2
 import study_gen
+import study_guide
 from test_study_generate_rpc import QUOTE, call, item, refused, world  # noqa: F401  (world is a fixture)
 
 QUIZ = json.dumps([{
@@ -51,7 +52,7 @@ def test_a_guide_says_when_not_all_of_the_notes_were_read(world):  # noqa: F811
     world.documents["doc1"] = [item(n) for n in range(200)]
     made = call(guide)
 
-    assert made.partial and study_gen.llm.async_client.calls <= 1 + study_gen.MAX_GROUPS
+    assert made.partial and study_gen.llm.async_client.calls <= 1 + study_guide.MAX_CALLS
 
 
 @pytest.mark.parametrize("ask", [quiz, guide])

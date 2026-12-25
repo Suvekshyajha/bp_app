@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 import records_pb2
+import study_calls
 import study_gen
 
 TODAY = "2026-12-24"
@@ -108,7 +109,7 @@ def test_a_card_keeps_its_topic_page_and_chunk_index():
 
     assert study_gen.parse_cards(json.dumps([reply()]), group) == [{
         "chunk_index": 7, "page": 3, "passage": "Plants make sugar from light and water.", "topic": "Plants",
-        "question": "What do plants make?", "answer": "**Sugar.**",
+        "question": "What do plants make?", "answer": "**Sugar.**", "importance": 2,
     }]
 
 
@@ -128,13 +129,16 @@ def test_the_quote_is_widened_to_whole_sentences():
     )
 
 
-def test_an_answer_in_other_words_is_kept_but_a_new_number_drops_the_card():
+def test_an_answer_in_other_words_is_kept_but_a_new_number_is_not():
     own_words = reply(summary="They build their own food using sunshine.")
 
     assert len(parse([own_words])) == 1
     assert len(parse([reply(summary="It has 2 stages.")])) == 1
-    for more in ({"summary": "It has 5 stages."}, {"points": ["Plants make sugar in 5 stages"]}, {"example": "7 leaves"}):
-        assert parse([reply(**more)]) == [], more
+    assert parse([reply(summary="It has 5 stages.")]) == []
+
+    # A wrong number in a point or an example costs that line, not the whole card
+    [card] = parse([reply(points=["Plants make sugar in 5 stages", "Plants make sugar in their leaves"], example="7 leaves")])
+    assert card["answer"] == "**Sugar.**\n\n- Plants make sugar in their leaves"
 
 
 def test_numbers_are_compared_by_value():
@@ -277,8 +281,12 @@ def rig(monkeypatch):
         state.saved.append((method, request))
         return records_pb2.SaveStudyCardsResponse(saved=len(request.cards), skipped=0)
 
+    async def no_ratings(user_id, kind):
+        return ""
+
+    monkeypatch.setattr(study_gen.study_feedback, "advice_for", no_ratings)
     monkeypatch.setattr(study_gen.records_client, "call", call)
-    monkeypatch.setattr(study_gen.usage, "record", lambda *a, **k: state.recorded.append(a[0]))
+    monkeypatch.setattr(study_calls.usage, "record", lambda *a, **k: state.recorded.append(a[0]))
 
     def install(replies, items):
         state.model = FakeModel(replies)
@@ -290,11 +298,11 @@ def rig(monkeypatch):
     return state
 
 
-def good(n=1, chunk_label=1):
+def good(n=1, chunk_label=1, first=0):
     return json.dumps([
         {"chunk": chunk_label, "topic": "Photosynthesis", "question": f"What does photosynthesis do ({i})?",
          "summary": "It makes sugar.", "points": [], "quote": "light, water and carbon dioxide into sugar"}
-        for i in range(n)
+        for i in range(first, first + n)
     ])
 
 
@@ -416,7 +424,7 @@ def library(rig, replies, **sizes):
 
 
 def test_each_document_gets_questions_and_a_save_of_its_own(rig):
-    library(rig, [good(2)] * 3, a=1, b=1, c=1)
+    library(rig, [good(2, first=n * 10) for n in range(3)], a=1, b=1, c=1)
 
     result = run(study_gen.generate("u1", ["a", "b", "c"], 6, TODAY))
 
@@ -428,12 +436,12 @@ def test_each_document_gets_questions_and_a_save_of_its_own(rig):
 
 
 def test_five_long_documents_still_make_five_calls_and_spare_calls_go_to_the_longest(rig):
-    library(rig, [good(4)] * 5, a=9, b=9, c=9, d=9, e=9)
+    library(rig, [good(4, first=n * 10) for n in range(5)], a=9, b=9, c=9, d=9, e=9)
     run(study_gen.generate("u1", list("abcde"), 20, TODAY))
     assert len(rig.model.calls) == 5 and {r.document_id for _m, r in rig.saved} == set("abcde")
 
     rig.saved.clear()
-    library(rig, [good(5)] * 5, a=1, b=9)
+    library(rig, [good(5, first=n * 10) for n in range(5)], a=1, b=9)
     run(study_gen.generate("u1", ["a", "b"], 10, TODAY))
     assert len(rig.model.calls) == 5
     assert {r.document_id: len(r.cards) for _m, r in rig.saved} == {"a": 5, "b": 5}   # shared evenly
@@ -449,7 +457,7 @@ def test_a_document_without_text_does_not_stop_the_others(rig):
 
 
 def test_a_save_that_fails_after_another_worked_keeps_what_was_saved(rig, monkeypatch):
-    library(rig, [good(1)] * 2, a=1, b=1)
+    library(rig, [good(1), good(1, first=10)], a=1, b=1)
 
     def call(method, request):
         if request.document_id == "b":

@@ -161,7 +161,7 @@ def _groups(items: list[dict]) -> list[list[dict]]:
     return groups
 
 
-async def _ask(filename: str, span: str, text: str, words: int) -> str:
+async def _ask(filename: str, span: str, text: str, words: int, client=None) -> str:
     """One summary from the model. Waits and retries on the rate limit."""
 
     model = DOC_SUMMARY_MODEL or getattr(llm, "GROQ_MODEL", "openai/gpt-oss-120b")
@@ -179,7 +179,7 @@ async def _ask(filename: str, span: str, text: str, words: int) -> str:
         try:
             async with _calls:
                 response = await asyncio.wait_for(
-                    llm.async_client.chat.completions.create(
+                    (client or llm.async_client).chat.completions.create(
                         model=model, messages=messages, temperature=0.2, **extra
                     ),
                     DOC_SUMMARY_TIMEOUT_SECONDS,
@@ -209,8 +209,9 @@ async def _ask(filename: str, span: str, text: str, words: int) -> str:
     raise RuntimeError("unreachable")
 
 
-def _key(user_id: str, document_id: str, group: list[dict]) -> tuple:
-    digest = hashlib.sha256()
+def _key(user_id: str, document_id: str, group: list[dict], words: int) -> tuple:
+    # The length too: the Study page has room for longer summaries than the chat
+    digest = hashlib.sha256(str(words).encode())
 
     for item in group:
         digest.update(item["payload"]["content"].encode())
@@ -219,9 +220,9 @@ def _key(user_id: str, document_id: str, group: list[dict]) -> tuple:
     return (user_id, document_id, digest.hexdigest())
 
 
-async def _ask_and_keep(key: tuple, filename: str, group: list[dict], words: int) -> str:
+async def _ask_and_keep(key: tuple, filename: str, group: list[dict], words: int, client=None) -> str:
     text = "\n\n".join(item["payload"]["content"] for item in group)
-    summary = await _ask(filename, _span(group), text, words)
+    summary = await _ask(filename, _span(group), text, words, client)
 
     _cache[key] = summary
     while len(_cache) > DOC_SUMMARY_CACHE_SIZE:
@@ -241,7 +242,7 @@ def forget(user_id: str, document_id: str) -> None:
             task.cancel()
 
 
-def _start(wanted: list[tuple]) -> list[asyncio.Task]:
+def _start(wanted: list[tuple], client=None) -> list[asyncio.Task]:
     """One task per (key, filename, group, words), joining a task already
     running for the same text. If one fails, the others of this call are
     cancelled so they stop using the model."""
@@ -266,7 +267,7 @@ def _start(wanted: list[tuple]) -> list[asyncio.Task]:
             if sum(1 for running in _running if running[0] == key[0]) >= DOC_SUMMARY_MAX_CALLS:
                 continue
 
-            task = asyncio.create_task(_ask_and_keep(key, filename, group, words))
+            task = asyncio.create_task(_ask_and_keep(key, filename, group, words, client))
             _running[key] = task
             task.add_done_callback(functools.partial(finished, key))
 
@@ -326,12 +327,16 @@ def _as_items(document: dict) -> list[dict]:
     ]
 
 
-async def whole_document_context(user_id: str, document_ids: list[str], pick=None) -> list[dict] | None:
+async def whole_document_context(user_id: str, document_ids: list[str], pick=None, budget_chars: int | None = None, client=None) -> list[dict] | None:
     """The chosen documents whole, or summarized to fit the prompt. None when
     there is nothing to read or something failed (the caller then searches).
 
     `pick(items)` keeps some of a document's chunks (the pages a student
-    named); then all of the document is read, however long it is."""
+    named); then all of the document is read, however long it is. `budget_chars` is
+    the room in the prompt (default: the chat's, llm.DOC_BUDGET_CHARS), `client` the model
+    client (default: the chat's)."""
+
+    room = budget_chars or llm.DOC_BUDGET_CHARS
 
     try:
         documents = await asyncio.to_thread(
@@ -355,22 +360,22 @@ async def whole_document_context(user_id: str, document_ids: list[str], pick=Non
         # Measured as the prompt will hold it, labels included
         if (
             all(document["complete"] for document in documents)
-            and len(llm.build_document_block(whole, 10**9)) <= llm.DOC_BUDGET_CHARS
+            and len(llm.build_document_block(whole, 10**9)) <= room
         ):
             logger.info("Whole document: %d chunk(s) sent as they are", len(whole))
             return whole
 
         allowed = max(1, DOC_SUMMARY_MAX_CALLS // len(documents))
-        budget = llm.DOC_BUDGET_CHARS // len(documents)
+        budget = room // len(documents)
         wanted = []
 
         for document in documents:
             groups = _groups(document["items"])
             document["complete"] = document["complete"] and len(groups) <= allowed
             document["groups"] = groups = groups[:allowed]
-            document["keys"] = [_key(user_id, document["document_id"], g) for g in groups]
             # About 7 characters a word, less the label of each part
             words = max(40, (budget - 120 * len(groups)) // len(groups) // 7)
+            document["keys"] = [_key(user_id, document["document_id"], g, words) for g in groups]
             filename = document["items"][0]["payload"]["filename"]
 
             for key, group in zip(document["keys"], groups):
@@ -379,7 +384,7 @@ async def whole_document_context(user_id: str, document_ids: list[str], pick=Non
                 else:
                     wanted.append((key, filename, group, words))
 
-        tasks = _start(wanted)
+        tasks = _start(wanted, client)
 
         if tasks:
             done, _unfinished = await asyncio.wait(

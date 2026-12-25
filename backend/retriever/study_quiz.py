@@ -12,6 +12,8 @@ Nothing is saved, and nothing that was read or written is logged.
 import random
 import re
 
+import study_check
+import study_feedback
 import study_gen
 from study_gen import _json_of, _numbers, _plain, _supported, source_text
 
@@ -19,6 +21,7 @@ MAX_COUNT = 20
 WRONG = 3
 MAX_OPTION_CHARS = 200
 MAX_REASON_CHARS = 400
+TEMPERATURE = 0.8                # a new quiz should not be the last one again
 SPARE = 0.4                      # about 3 of 10 questions do not pass the checks
 
 PROMPT = (
@@ -29,6 +32,8 @@ PROMPT = (
     "take a second question from a passage only when every useful passage has one. Results of an experiment, "
     "causes, limits and common mistakes are worth asking about. "
     "Skip passages that hold nothing worth learning, such as contents lists, headers and references.\n"
+    "Ask what a teacher would ask in an exam: the main ideas first, side details only when nothing else is left. No two "
+    "questions may ask the same thing in other words. Name the subject in the question.\n"
     "Each question is about ONE idea from ONE passage and has exactly one right answer. Prefer questions about "
     "why, how and what differs over questions about a single word. A question must make sense on its own, so "
     "never write \"the passage\" or \"the notes\", in the reason neither.\n" + study_gen.QUESTION_RULE +
@@ -45,6 +50,7 @@ PROMPT = (
     "- \"wrong\": a list of 3 wrong options\n"
     "- \"reason\": why the right answer is right, in 1 or 2 sentences\n"
     "- \"quote\": the words of the passage that prove the answer, copied exactly, 5 to 30 words\n"
+    "- \"importance\": 3 for a main idea of the subject, 2 for a useful one, 1 for a detail\n"
     "Write plain text in every field, without Markdown and without letters such as \"A)\" before the options."
 )
 
@@ -102,12 +108,13 @@ def parse_questions(raw: str, group: list[dict]) -> list[dict]:
         if len(reason) > MAX_REASON_CHARS or not _numbers(reason) <= _numbers(text) or not _supported(reason, text):
             reason = ""  # the passage is shown instead
 
+        passage = study_check.proof(correct + " " + question, passage, text)[:study_gen.MAX_PASSAGE_CHARS]
         options = [correct, *list(different.values())[:WRONG]]
         random.shuffle(options)
         kept.setdefault(item["id"], []).append({
             "question": question, "topic": topic if len(topic) <= study_gen.MAX_TOPIC_CHARS else "",
             "options": options, "correct": options.index(correct), "reason": reason, "passage": passage,
-            "page": item["payload"].get("page"),
+            "page": item["payload"].get("page"), "importance": study_gen.importance_of(given),
         })
 
     return study_gen._in_turns(list(kept.values()))
@@ -119,6 +126,9 @@ async def make(user_id: str, document_ids: list[str], count: int) -> list[dict]:
 
     documents = await study_gen.read_documents(user_id, document_ids)
     count = min(max(int(count), 1), MAX_COUNT)
-    chosen = await study_gen.collect(documents, count, PROMPT, "question", "study_quiz", parse_questions, SPARE)
+    system = PROMPT + await study_feedback.advice_for(user_id, "card")  # a question is a question
+    chosen = await study_gen.collect(
+        user_id, documents, count, system, "question", "study_quiz", parse_questions, SPARE, TEMPERATURE,
+    )
 
     return [{**item, "document_name": study_gen.name_of(documents[place])} for place, item in chosen]

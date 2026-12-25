@@ -10,6 +10,7 @@ import pytest
 import chat_pb2
 import chat_pb2_grpc
 import study_ask
+import study_calls
 from main import HistoryServicer
 from turn import care, guard
 
@@ -65,7 +66,7 @@ def world(monkeypatch):
     monkeypatch.setattr(study_ask.doc_retrieval, "document_states",
                         lambda user, ids: {i: state.states.get(i, "ready") for i in ids})
     monkeypatch.setattr(study_ask.online, "search_for", search_for)
-    monkeypatch.setattr(study_ask.usage, "record", lambda step, *a: state.recorded.append(step))
+    monkeypatch.setattr(study_calls.usage, "record", lambda step, *a: state.recorded.append(step))
     state.kinds = lambda: [call.kind for call in state.calls]
 
     return state
@@ -313,3 +314,14 @@ def test_each_problem_has_its_own_code(world):
 
     world.notes = RuntimeError("down")
     assert code() == grpc.StatusCode.UNAVAILABLE
+
+
+def test_ratings_change_how_the_notes_answer_is_written_but_not_the_outside_part(world, monkeypatch):
+    async def advice(user, kind):
+        return f"[{user} {kind}]"
+
+    monkeypatch.setattr(study_ask.study_feedback, "advice_for", advice)
+    ask(extra="ai")
+
+    systems = [call.system for call in world.calls]
+    assert study_ask.AI_PROMPT in systems and [text for text in systems if text.startswith(study_ask.NOTES_PROMPT) and text.endswith(" answer]")]

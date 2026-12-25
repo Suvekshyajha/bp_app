@@ -15,15 +15,18 @@ import asyncio
 import json
 import logging
 import math
-import os
+import random
 import re
 import unicodedata
+from collections import OrderedDict
 
 import doc_retrieval
 import llm
 import records_client
 import records_pb2
-from common import usage
+import study_calls
+import study_check
+import study_feedback
 from common.sanitize import clean_for_prompt
 
 logger = logging.getLogger(__name__)
@@ -32,9 +35,7 @@ MAX_COUNT = 20
 MAX_GROUPS = 5
 GROUP_CHARS = 6000
 MIN_TEXT_CHARS = 200
-MAX_DOCUMENT_CHARS = 60000      # about 24 pages read per document
-STUDY_MODEL = os.getenv("STUDY_MODEL") or None
-STUDY_TIMEOUT_SECONDS = float(os.getenv("STUDY_TIMEOUT_SECONDS", "60"))
+MAX_DOCUMENT_CHARS = 200000     # about 80 pages; a run asks about parts from all over them
 
 MAX_QUESTION_CHARS = 300
 MAX_ANSWER_CHARS = 1500
@@ -64,6 +65,7 @@ PROMPT = (
     "Each card is about ONE idea from ONE passage. Ask for understanding: what something is, why it happens, how "
     "it works, how two things differ. The question must make sense on its own, so never write \"in the passage\" "
     "or \"in the notes\".\n" + QUESTION_RULE +
+    "Choose what a teacher would ask in an exam: the main ideas, causes, processes and differences, not side details. Name the subject in the question, so it is clear to someone who sees only the card.\n"
     "Use simple, clear words, but only facts that the passage itself states. You may know more about the subject: "
     "leave that out, even when it is true, and use no number that is not in the passage. Keep the passage's own "
     "terms. Write in the language of the passage.\n"
@@ -72,10 +74,12 @@ PROMPT = (
     "- \"topic\": the subject, 1 to 5 words\n"
     "- \"question\": one clear question, at most 25 words\n"
     "- \"summary\": the direct answer in one sentence, at most 25 words\n"
-    "- \"points\": up to 4 short key points that explain it, at most 20 words each, each one stated in the "
-    "passage and not repeating the summary. If the passage says nothing more, give []\n"
+    "- \"points\": 2 to 4 short key points that complete the answer (reasons, steps, conditions, numbers), at most "
+    "20 words each, in the passage's own terms and not repeating the summary. Give [] only when the passage says "
+    "nothing more\n"
     "- \"example\": an example given in the passage, \"\" if there is none\n"
     "- \"quote\": the words of the passage that prove the answer, copied exactly, 5 to 30 words\n"
+    "- \"importance\": 3 for a main idea of the subject, 2 for a useful one, 1 for a detail\n"
     "Write plain text in every field, without Markdown."
 )
 
@@ -179,9 +183,19 @@ def _supported(text: str, passage: str, least: float = MIN_SUPPORT) -> bool:
     return not words or sum(word[:5] in known for word in words) >= least * len(words)
 
 
+def _stands_in(text: str, passage: str) -> bool:
+    return _numbers(text) <= _numbers(passage) and _supported(text, passage)
+
+
+def importance_of(given: dict) -> int:
+    value = given.get("importance")
+
+    return value if value in (1, 2, 3) and not isinstance(value, bool) else 2
+
+
 def _answer_of(given: dict, passage: str) -> str | None:
-    """The answer as Markdown: the summary in bold, then the key points and the example that the passage
-    supports. None without a usable summary."""
+    """The answer as Markdown: the summary in bold, then the key points and the example that `passage` (the one
+    of the card and those beside it) supports. None without a usable summary."""
 
     summary = _plain(given.get("summary"))
 
@@ -190,10 +204,10 @@ def _answer_of(given: dict, passage: str) -> str | None:
 
     points = given.get("points")
     points = [_plain(point) for point in points] if isinstance(points, list) else []
-    points = [point for point in points if 1 <= len(point) <= MAX_POINT_CHARS and _supported(point, passage)]
+    points = [point for point in points if 1 <= len(point) <= MAX_POINT_CHARS and _stands_in(point, passage)]
     points = points[:MAX_POINTS]
     example = _plain(given.get("example"))
-    example = example if _supported(example, passage) else ""
+    example = example if _stands_in(example, passage) else ""
 
     def written() -> str:
         parts = [f"**{_shown(summary)}**"]
@@ -282,6 +296,17 @@ def about_document(question: str) -> bool:
     return bool(_ABOUT_DOCUMENT.search(question))
 
 
+def beside(item: dict, group: list[dict]) -> str:
+    """The text of a passage and of the ones right before and after it: an idea often runs on into the next."""
+
+    place, document = item["payload"]["chunk_index"], item["payload"].get("document_id")
+
+    return "\n".join(
+        one["payload"]["content"] for one in group
+        if one["payload"].get("document_id") == document and abs(one["payload"]["chunk_index"] - place) <= 1
+    )
+
+
 def parse_cards(raw: str, group: list[dict]) -> list[dict]:
     """The valid cards in the model's reply: each points at a chunk of `group` (labelled from 1), has a
     question about the subject and a summary within the limits, is not a repeat, quotes that chunk, and has no number that
@@ -304,7 +329,8 @@ def parse_cards(raw: str, group: list[dict]) -> list[dict]:
             continue
 
         text = item["payload"]["content"]
-        question, answer = _plain(given.get("question")), _answer_of(given, text)
+        near = beside(item, group)
+        question, answer = _plain(given.get("question")), _answer_of(given, near)
         topic, quote = _plain(given.get("topic")), given.get("quote")
 
         if not 1 <= len(question) <= MAX_QUESTION_CHARS or question.casefold() in seen or answer is None or about_document(question):
@@ -312,14 +338,16 @@ def parse_cards(raw: str, group: list[dict]) -> list[dict]:
 
         passage = source_text(quote, text) if isinstance(quote, str) else None
 
-        if not passage or not _numbers(answer) <= _numbers(text):
+        if not passage or not _numbers(answer) <= _numbers(near):
             continue
+
+        passage = study_check.proof(_plain(given.get("summary")), passage, text)[:MAX_PASSAGE_CHARS]
 
         seen.add(question.casefold())
         cards.append({
             "chunk_index": item["payload"]["chunk_index"], "page": item["payload"].get("page"),
             "passage": passage, "topic": topic if len(topic) <= MAX_TOPIC_CHARS else "",
-            "question": question, "answer": answer,
+            "question": question, "answer": answer, "importance": importance_of(given),
         })
 
     return cards
@@ -343,10 +371,11 @@ def _clean(text: str) -> str:
     return text
 
 
-def build_groups(items: list[dict], most: int = MAX_GROUPS) -> list[list[dict]]:
-    """Consecutive chunks, each group at most GROUP_CHARS (a longer single chunk is a group of its own).
+def build_groups(items: list[dict], most: int = MAX_GROUPS, vary: bool = False, chars: int = GROUP_CHARS) -> list[list[dict]]:
+    """Consecutive chunks, each group at most `chars` (a longer single chunk is a group of its own).
     More than `most` groups are sampled evenly, first and last included. One or two groups of a long document
-    are made of single chunks spread over it: its first pages alone are often a title and a contents list."""
+    are made of single chunks spread over it: its first pages alone are often a title and a contents list.
+    With `vary` each run takes other ones, still spread over the document."""
 
     groups: list[list[dict]] = []
     size = 0
@@ -354,7 +383,7 @@ def build_groups(items: list[dict], most: int = MAX_GROUPS) -> list[list[dict]]:
     for item in items:
         length = len(item["payload"]["content"])
 
-        if groups and size + length <= GROUP_CHARS:
+        if groups and size + length <= chars:
             groups[-1].append(item)
             size += length
         else:
@@ -364,17 +393,23 @@ def build_groups(items: list[dict], most: int = MAX_GROUPS) -> list[list[dict]]:
     if len(groups) <= most:
         return groups
 
+    def place(i: int, of: int, total: int) -> int:
+        return min(int((i + (random.random() if vary else 0.5)) * of / total), of - 1)
+
     if most <= 2:
-        fit = max(GROUP_CHARS * len(items) // max(sum(len(item["payload"]["content"]) for item in items), 1), 1)
+        fit = max(chars * len(items) // max(sum(len(item["payload"]["content"]) for item in items), 1), 1)
         total = fit * most
-        picked = [items[int((i + 0.5) * len(items) / total)] for i in range(total)]
+        picked = [items[place(i, len(items), total)] for i in range(total)]
 
         return [picked[i * fit:(i + 1) * fit] for i in range(most)]
+
+    if vary:
+        return [groups[place(i, len(groups), most)] for i in range(most)]
 
     return [groups[round(i * (len(groups) - 1) / (most - 1))] for i in range(most)]
 
 
-def _share_groups(documents: list[dict]) -> list[list[list[dict]]]:
+def _share_groups(documents: list[dict], vary: bool = False) -> list[list[list[dict]]]:
     """The groups to ask about, per document: one each, and the calls left over to the longest ones."""
 
     sizes = [len(build_groups(document["items"], most=10**6)) for document in documents]
@@ -388,7 +423,7 @@ def _share_groups(documents: list[dict]) -> list[list[list[dict]]]:
 
         given[left.index(max(left))] += 1
 
-    return [build_groups(document["items"], most) for document, most in zip(documents, given)]
+    return [build_groups(document["items"], most, vary) for document, most in zip(documents, given)]
 
 
 def _in_turns(lists: list[list]) -> list:
@@ -399,31 +434,35 @@ def _in_turns(lists: list[list]) -> list:
 
 # ---------- the run ----------
 
-async def _ask(group: list[dict], order: str, system: str, step: str) -> str:
-    model = STUDY_MODEL or llm.GROQ_MODEL
-    extra = {"reasoning_effort": "low"} if "gpt-oss" in model else {}
-    body = "\n".join(
-        f'<passage n="{number}">\n{_clean(item["payload"]["content"][:GROUP_CHARS])}\n</passage>'
-        for number, item in enumerate(group, start=1)
-    )
-    response = await asyncio.wait_for(
-        llm.async_client.chat.completions.create(
-            model=model, messages=[{"role": "system", "content": system}, {"role": "user", "content": f"{order}\n{body}"}],
-            temperature=0.3, **extra,
-        ),
-        STUDY_TIMEOUT_SECONDS,
-    )
-    usage.record(step, getattr(response, "model", None) or model, getattr(response, "usage", None))
-
-    return response.choices[0].message.content or ""
+def _attribute(text) -> str:
+    return " ".join(re.sub(r'[<>"]', " ", _clean(str(text or ""))).split())[:120]
 
 
-async def read_documents(user_id: str, document_ids: list[str]) -> list[dict]:
+def _body(group: list[dict]) -> str:
+    """The passages for the model, each with the heading it stands under, so it knows what the text is about."""
+
+    lines = []
+
+    for number, item in enumerate(group, start=1):
+        section = _attribute(item["payload"].get("section_title"))
+        lines.append(
+            f'<passage n="{number}"' + (f' section="{section}"' if section else "") + ">\n"
+            f'{_clean(item["payload"]["content"][:GROUP_CHARS])}\n</passage>'
+        )
+
+    return "\n".join(lines)
+
+
+async def _ask(group: list[dict], order: str, system: str, step: str, until: float, temperature: float) -> str:
+    return await study_calls.complete(step, system, f"{order}\n{_body(group)}", until, temperature)
+
+
+async def read_documents(user_id: str, document_ids: list[str], most_chars: int = MAX_DOCUMENT_CHARS) -> list[dict]:
     """The user's ready documents with enough text to study. Raises NoText when there is none."""
 
     documents = [
         document for document in await asyncio.to_thread(
-            doc_retrieval.read_document_chunks, user_id, list(document_ids), MAX_DOCUMENT_CHARS,
+            doc_retrieval.read_document_chunks, user_id, list(document_ids), most_chars,
         )
         if sum(len(item["payload"]["content"]) for item in document["items"]) >= MIN_TEXT_CHARS
     ]
@@ -434,12 +473,18 @@ async def read_documents(user_id: str, document_ids: list[str]) -> list[dict]:
     return documents
 
 
-async def ask_all(asked: list[tuple[list[dict], str]], system: str, step: str) -> list[str | None]:
-    """The model's reply for each (group of passages, order), None for a call that failed. Raises the first
-    error when every call failed."""
+async def ask_all(asked: list[tuple[list[dict], str]], system: str, step: str, temperature: float = 0.3) -> list[str | None]:
+    """The model's reply for each (group of passages, order), None for a call that failed. A few at a time, and
+    a limit is waited out while there is time. Raises the first error when every call failed."""
+
+    until, turn = study_calls.run_ends(), asyncio.Semaphore(study_calls.AT_ONCE)
+
+    async def one(group, order):
+        async with turn:
+            return await _ask(group, order, system, step, until, temperature)
 
     results = await asyncio.gather(
-        *(_ask(group, order, system, step) for group, order in asked), return_exceptions=True,
+        *(one(group, order) for group, order in asked), return_exceptions=True,
     )
     failed = [result for result in results if isinstance(result, Exception)]
 
@@ -452,18 +497,65 @@ async def ask_all(asked: list[tuple[list[dict], str]], system: str, step: str) -
     return [None if isinstance(result, Exception) else result for result in results]
 
 
-async def collect(documents: list[dict], count: int, system: str, noun: str, step: str, parse, spare: float = 0) -> list[tuple[int, dict]]:
-    """Up to `count` checked items as (place of its document, item), shared evenly over the documents, no
-    question twice in one document. `parse(reply, group)` keeps the valid ones. `spare` 0.4 asks for 40% more
-    than wanted, to make up for those that are not valid. Raises NoCards for none."""
+# ---------- what was asked before ----------
 
+MAX_REMEMBERED = 60             # questions per user, kind and choice of documents
+MAX_NAMED = 20                  # of them told to the model
+_asked_before: "OrderedDict[tuple, list[str]]" = OrderedDict()  # in memory only: a restart may repeat a question
+
+
+def forget(user_id: str, document_id: str) -> None:
+    """Drop the questions kept in memory about a deleted document."""
+
+    for key in [key for key in _asked_before if key[0] == user_id and document_id in key[2]]:
+        del _asked_before[key]
+
+
+def _remember(key: tuple, questions: list[str]) -> None:
+    _asked_before[key] = [*_asked_before.get(key, []), *questions][-MAX_REMEMBERED:]
+    _asked_before.move_to_end(key)
+
+    while len(_asked_before) > 500:
+        _asked_before.popitem(last=False)
+
+
+def _again(item: dict, others: list[dict]) -> bool:
+    """Whether an item asks what one of the others asks, in the same or other words."""
+
+    def answer(one: dict) -> str | None:
+        return study_check.letters(one["options"][one["correct"]]) if "options" in one else None
+
+    return any(
+        study_check.same_question(item["question"], other["question"], answer(item) is not None and answer(item) == answer(other))
+        for other in others
+    )
+
+
+async def collect(
+    user_id: str, documents: list[dict], count: int, system: str, noun: str, step: str, parse, spare: float = 0,
+    temperature: float = 0.6,
+) -> list[tuple[int, dict]]:
+    """Up to `count` checked items as (place of its document, item), shared evenly over the documents, the most
+    important first, none asking what another one asks. Each run reads other parts of long documents and avoids
+    the questions of the runs before it; those come back only when there are too few new ones. `parse(reply,
+    group)` keeps the valid ones. `spare` 0.4 asks for 40% more than wanted, to make up for those that are not
+    valid. Raises NoCards for none."""
+
+    key = (user_id, step, tuple(sorted(str(document["document_id"]) for document in documents)))
+    before = _asked_before.get(key, [])
+    # Our own earlier questions, but written by the model from the notes: cleaned like any other text
+    avoid = "\n".join("- " + _attribute(question) for question in before[-MAX_NAMED:])
     share = math.ceil(count * (1 + spare) / len(documents))
     asked = [
         (place, group, math.ceil(share / len(groups)))
-        for place, groups in enumerate(_share_groups(documents)) for group in groups
+        for place, groups in enumerate(_share_groups(documents, vary=True)) for group in groups
     ]
     replies = await ask_all(
-        [(group, f"Write {wanted} {noun}{'s' if wanted != 1 else ''}.") for _place, group, wanted in asked], system, step,
+        [
+            (group, f"Write {wanted} {noun}{'s' if wanted != 1 else ''}." + (f"\nThe student was asked these before, so ask about other ideas:\n{avoid}" if avoid else ""))
+            for _place, group, wanted in asked
+        ],
+        system, step, temperature,
     )
     found: list[list[list[dict]]] = [[] for _ in documents]  # document -> group -> items
 
@@ -471,20 +563,25 @@ async def collect(documents: list[dict], count: int, system: str, noun: str, ste
         if reply is not None:
             found[place].append(parse(reply, group))
 
-    unique: list[list[tuple[int, dict]]] = []
+    old = [{"question": question} for question in before]
+    fresh, repeated, kept = [], [], []
 
-    for place, groups in enumerate(found):
-        by_question: dict[str, dict] = {}
+    for place, item in _in_turns([
+        [(place, item) for item in sorted(_in_turns(groups), key=lambda one: -one.get("importance", 2))]
+        for place, groups in enumerate(found)
+    ]):
+        if _again(item, kept):
+            continue
 
-        for item in _in_turns(groups):
-            by_question.setdefault(item["question"].casefold(), item)
+        kept.append(item)
+        (repeated if _again(item, old) else fresh).append((place, item))
 
-        unique.append([(place, item) for item in by_question.values()])
-
-    chosen = _in_turns(unique)[:count]
+    chosen = [(place, {name: value for name, value in item.items() if name != "importance"}) for place, item in (fresh + repeated)[:count]]
 
     if not chosen:
         raise NoCards()
+
+    _remember(key, [item["question"] for _place, item in chosen])
 
     return chosen
 
@@ -500,7 +597,8 @@ async def generate(user_id: str, document_ids: list[str], count: int, today: str
 
     count = min(max(int(count), 1), MAX_COUNT)
     documents = await read_documents(user_id, document_ids)
-    chosen = await collect(documents, count, PROMPT, "card", "study", parse_cards)
+    system = PROMPT + await study_feedback.advice_for(user_id, "card")
+    chosen = await collect(user_id, documents, count, system, "card", "study", parse_cards)
     saved, names = 0, []
 
     for place, document in enumerate(documents):

@@ -62,17 +62,40 @@ def test_a_question_about_everything_reads_everything(world, question):
     assert world.calls[-1].system == study_ask.WHOLE_PROMPT
 
 
+# More than fits the prompt of one answer
+LONG = [chunk(n, n + 1, f"Fact {n} about plants. " + "More words here. " * 200) for n in range(6)]
+
+
 @pytest.mark.parametrize("question", ["What is osmosis?", "Why do leaves look green?", "What does the executive summary say about cost?"])
-def test_a_question_on_one_topic_is_searched_as_before(world, question):
+def test_a_question_on_one_topic_is_searched_in_long_notes(world, question):
+    world.items = LONG
     ask(question)
 
-    assert world.searches == 1 and world.read == [] and world.calls[-1].system == study_ask.NOTES_PROMPT
+    assert world.searches == 1 and world.calls[-1].system == study_ask.NOTES_PROMPT
+
+
+@pytest.mark.parametrize("question", ["What is osmosis?", "Why do leaves look green?"])
+def test_short_notes_are_read_whole_so_no_passage_can_be_missed(world, question):
+    ask(question)
+
+    assert world.searches == 0 and world.calls[-1].system == study_ask.NOTES_PROMPT
+    assert all(item["payload"]["content"] in world.calls[-1].user for item in world.items)
+
+
+def test_the_room_for_notes_is_not_the_one_of_the_chat(world, monkeypatch):
+    monkeypatch.setattr(study_ask.llm, "DOC_BUDGET_CHARS", 100)
+    ask("What is osmosis?")
+    ask("Summarize this document")
+
+    for call in world.calls:
+        assert all(item["payload"]["content"] in call.user for item in world.items)
 
 
 def test_a_follow_up_on_a_summary_stays_on_the_whole_document(world):
     ask("Make it shorter", earlier=[("Summarize this document", "Plants.")])
     assert world.searches == 0
 
+    world.items = LONG
     ask("Why is it green?", earlier=[("Summarize this document", "Plants.")])
     assert world.searches == 1
 
@@ -121,11 +144,13 @@ def test_a_chapter_is_found_in_the_text_when_there_are_no_headings_and_a_content
 def test_a_chapter_that_is_not_there_is_said_so_but_a_question_about_it_is_searched(world):
     assert "could not find chapter 9" in ask("Summarize chapter 9")["answer"] and world.calls == []
 
+    world.items = LONG
     ask("What does section 9 say about plants?")
     assert world.searches == 1
 
 
 def test_a_topic_without_a_heading_is_searched(world):
+    world.items = LONG
     ask("Summarize plants")
 
     assert world.searches == 1 and world.calls[-1].system == study_ask.NOTES_PROMPT
@@ -178,3 +203,14 @@ def test_when_the_whole_cannot_be_read_the_search_still_answers(world, monkeypat
     monkeypatch.setattr(study_ask.doc_retrieval, "read_document_chunks", broken)
 
     assert ask("Summarize this document")["covered"] and world.searches == 1
+
+
+def test_every_call_of_the_study_page_uses_its_own_key(world, monkeypatch):
+    """Also the summaries of a long document: they must not use up the limits of the chat."""
+
+    world.items = LONG * 2
+    monkeypatch.setattr(study_ask.llm, "study_client", study_ask.llm.async_client)
+    monkeypatch.setattr(study_ask.llm, "async_client", None)
+
+    assert ask("Summarize this document")["covered"]
+    assert any("<document_part" in call.user for call in world.calls) and "<notes>" in world.calls[-1].user

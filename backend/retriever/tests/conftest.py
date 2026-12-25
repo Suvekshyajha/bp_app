@@ -306,6 +306,7 @@ def one_model_client(monkeypatch):
 
     monkeypatch.setattr(llm, "care_client", None)
     monkeypatch.setattr(llm, "reader_client", None)
+    monkeypatch.setattr(llm, "study_client", None)
 
 
 @pytest.fixture(autouse=True)
@@ -485,3 +486,14 @@ def fresh_resilience():
     resilience.reset()
     yield
     resilience.reset()
+
+
+@pytest.fixture(autouse=True)
+def fresh_study_memory():
+    """No test sees the guide parts or the questions another test made."""
+
+    import study_gen
+    import study_guide
+
+    study_gen._asked_before.clear()
+    study_guide._kept.clear()

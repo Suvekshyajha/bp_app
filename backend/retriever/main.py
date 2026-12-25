@@ -692,7 +692,8 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             logger.warning("Could not delete the study cards of a document")
             await context.abort(grpc.StatusCode.UNAVAILABLE, "Could not erase the document.")
 
-        doc_summary.forget(request.user_id, request.document_id)
+        for kept in (doc_summary, study_gen, study_guide):
+            kept.forget(request.user_id, request.document_id)
 
         return chat_pb2.EraseDocumentResponse(messages=changed)
 

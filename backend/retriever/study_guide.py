@@ -4,17 +4,28 @@ The model reads a few passages at a time and fills in fields; it never sees or w
 keeps a line only when the passage it names supports it (the checks of study_gen.py), writes the Markdown, and
 puts the source label on it, so every key point and term opens the passage it came from.
 
-Nothing is saved, and nothing that was read or written is logged.
+The whole of the notes is read, PART_CHARS at a time. A run makes at most MAX_CALLS calls; the finished parts are
+kept in memory, so making the guide again reads what is still missing and does not start over.
+
+Nothing is saved on disk, and nothing that was read or written is logged.
 """
 
+import hashlib
 import re
+from collections import OrderedDict
 
+import study_check
+import study_feedback
 import study_gen
 from study_gen import _json_of, _numbers, _plain, _shown, _supported
 
 MAX_TITLE_CHARS = 80
 MAX_LINE_CHARS = 350
-MAX_POINTS = 8
+MAX_POINTS = 10
+PART_CHARS = 8000
+MAX_CALLS = 14                   # per run: about 45 pages
+MAX_NOTES_CHARS = 600000         # per document
+MAX_KEPT = 300                   # parts in memory, of all users
 MOVED_SUPPORT = 0.75             # asked of a point whose source code chose, instead of the model
 MAX_TERMS = 4
 MAX_QUESTIONS = 2                # per part of the notes
@@ -30,7 +41,7 @@ PROMPT = (
     "Reply with JSON only, no other text: one object with these fields:\n"
     "- \"title\": what these passages are about, 2 to 8 words\n"
     "- \"summary\": the main idea in 1 or 2 sentences\n"
-    "- \"points\": 3 to 8 objects {\"text\", \"chunk\"}, the ideas to remember, most important first. Give every passage "
+    "- \"points\": 4 to 10 objects {\"text\", \"chunk\"}, the ideas to remember, most important first. Give every passage "
     "that is worth learning its own point before one gets a second: results of an experiment, causes, limits and "
     "common mistakes count too. Each point comes from ONE passage and uses its words; for an "
     "experiment or an example copy what was found, with its numbers, instead of describing it in new words. Each text is "
@@ -62,10 +73,14 @@ def _sources_of(text: str, item: dict, group: list[dict]) -> list[dict]:
 
         return _numbers(text) <= _numbers(passage) and _supported(text, passage, MOVED_SUPPORT)
 
-    if states(item):
-        return [item]
-
     others = [one for one in group if one is not item]
+
+    if states(item):
+        better = max(others, key=lambda one: study_check.support(text, one["payload"]["content"]), default=item)
+        clear = study_check.support(text, item["payload"]["content"]) + study_check.BETTER
+
+        return [better] if states(better) and study_check.support(text, better["payload"]["content"]) >= clear else [item]
+
     both = next(([item, one] for one in others if states(item, one)), [])
 
     if _line(text, item["payload"]["content"]):
@@ -165,34 +180,81 @@ def write(documents: list[tuple[str, list[dict]]]) -> tuple[str, list[dict]]:
     return "\n\n".join(blocks), sources
 
 
+_kept: "OrderedDict[tuple, dict]" = OrderedDict()  # finished parts: (user, document, text) -> part
+
+
+def forget(user_id: str, document_id: str) -> None:
+    """Drop what is kept in memory about a deleted document."""
+
+    for key in [key for key in _kept if key[:2] == (user_id, document_id)]:
+        del _kept[key]
+
+
+def _key(user_id: str, document_id: str, group: list[dict]) -> tuple:
+    text = "\x00".join(f'{item["id"]}\x00{item["payload"]["content"]}' for item in group)
+
+    return user_id, document_id, hashlib.sha256(text.encode()).hexdigest()
+
+
+def _keep(key: tuple, part: dict) -> None:
+    _kept[key] = part
+    _kept.move_to_end(key)
+
+    while len(_kept) > MAX_KEPT:
+        _kept.popitem(last=False)
+
+
 async def make(user_id: str, document_ids: list[str]) -> dict:
-    """{"guide", "sources", "document_names", "partial"}: `partial` = some of the notes were not read (too
-    long, or a call failed) or gave little ("thin"). Raises study_gen.NoText, study_gen.NoCards, or what the model raised."""
+    """{"guide", "sources", "document_names", "partial"}: `partial` = some of the notes were not read yet (many
+    pages, or a call failed) or gave little ("thin"); the next run goes on with those. When nothing is missing,
+    the next run writes a new guide. Raises study_gen.NoText, study_gen.NoCards, or what the model raised."""
 
-    documents = await study_gen.read_documents(user_id, document_ids)
-    shared = study_gen._share_groups(documents)
-    asked = [(place, group) for place, groups in enumerate(shared) for group in groups]
-    replies = await study_gen.ask_all([(group, "Write the study guide for these passages.") for _, group in asked], PROMPT, "study_guide")
-    parts: list[list[dict]] = [[] for _ in documents]
+    documents = await study_gen.read_documents(user_id, document_ids, MAX_NOTES_CHARS)
+    parts = [
+        [(_key(user_id, document["document_id"], group), group) for group in study_gen.build_groups(document["items"], 10**6, chars=PART_CHARS)]
+        for document in documents
+    ]
+    have = {key: _kept[key] for found in parts for key, _group in found if key in _kept}
+    open_parts = [[one for one in found if one[0] not in have or have[one[0]]["thin"]] for found in parts]
 
-    for (place, group), reply in zip(asked, replies):
+    if not any(open_parts):
+        open_parts = parts
+
+    # What was never read comes before what gave little
+    wanted = sorted(study_gen._in_turns(open_parts), key=lambda one: one[0] in have)[:MAX_CALLS]
+
+    system = PROMPT + await study_feedback.advice_for(user_id, "answer")
+
+    try:
+        replies = await study_gen.ask_all([(group, "Write the study guide for these passages.") for _key_, group in wanted], system, "study_guide")
+    except Exception:
+        if not have:
+            raise
+
+        replies = [None] * len(wanted)  # the model is away: what is there is still a guide
+
+    for (key, group), reply in zip(wanted, replies):
         part = parse_part(reply, group) if reply is not None else None
 
-        if part:
-            parts[place].append(part)
+        if part and not (key in have and part["thin"] and len(part["points"]) < len(have[key]["points"])):
+            have[key] = part
+            _keep(key, part)
 
-    used = [(study_gen.name_of(document), found) for document, found in zip(documents, parts) if found]
+    used = [
+        (study_gen.name_of(document), [have[key] for key, _group in found if key in have])
+        for document, found in zip(documents, parts)
+    ]
+    used = [(name, found) for name, found in used if found]
 
     if not used:
         raise study_gen.NoCards()
 
-    read = sum(len(group) for _place, group in asked)
     guide, sources = write(used)
 
     return {
         "guide": guide, "sources": sources, "document_names": [name for name, _found in used],
         "partial": (
-            sum(map(len, parts)) < len(asked) or any(part["thin"] for found in parts for part in found) or len(used) < len(document_ids) or not all(document.get("complete", True) for document in documents)
-            or read < sum(len(document["items"]) for document in documents)
+            len(have) < len({key for found in parts for key, _group in found}) or any(part["thin"] for part in have.values())
+            or len(used) < len(document_ids) or not all(document.get("complete", True) for document in documents)
         ),
     }
