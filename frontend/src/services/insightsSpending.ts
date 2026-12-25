@@ -144,6 +144,41 @@ export function entriesOf(records: ExpenseRecord[], unit: string, period: Period
     .sort((a, b) => (a.entryDate < b.entryDate ? 1 : a.entryDate > b.entryDate ? -1 : a.id < b.id ? -1 : 1));
 }
 
+export interface NoPrice {
+  id: string;
+  title: string;
+  amount: string; // as it was saved: "62" of "packets", or "30" of nothing
+  unit: string; // "" = no currency was given
+  days: string[]; // the days it was saved on, the newest first
+}
+
+// What was bought in the period but cannot be counted as money: quantities ("62 packets"), added up for each thing and
+// unit, and bare numbers, each by itself because nobody can tell that two of them are the same currency
+export function withoutPrice(spending: Spending, period: Period): NoPrice[] {
+  const found = new Map<string, NoPrice>();
+  const newest = [...spending.things, ...spending.unnamed]
+    .filter((record) => Number(record.amount) > 0 && within(record.entryDate, period.from, period.to))
+    .sort((a, b) => (a.entryDate < b.entryDate ? 1 : a.entryDate > b.entryDate ? -1 : a.id < b.id ? -1 : 1));
+
+  for (const { id, category, amount, unit, entryDate } of newest) {
+    const key = unit.trim() ? JSON.stringify([category, unit]) : id;
+    const before = found.get(key);
+
+    found.set(key, before
+      ? { ...before, amount: addAmounts([before.amount, amount]), days: before.days.includes(entryDate) ? before.days : [...before.days, entryDate] }
+      : { id, title: category, amount, unit: unit.trim(), days: [entryDate] });
+  }
+
+  return [...found.values()];
+}
+
+// The entries of the period in every currency, the newest first
+export function purchasesOf(spending: Spending, period: Period): ExpenseRecord[] {
+  return [...new Set(spending.counted.map((record) => record.unit))]
+    .flatMap((unit) => entriesOf(spending.counted, unit, period))
+    .sort((a, b) => (a.entryDate < b.entryDate ? 1 : a.entryDate > b.entryDate ? -1 : a.id < b.id ? -1 : 1));
+}
+
 // A round number at or above the highest value, for the top of the chart
 export function roundTop(value: number): number {
   if (value <= 0) return 1;

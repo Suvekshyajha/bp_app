@@ -28,6 +28,10 @@ const amountOf = (record: ExpenseRecord, list: TrackerList | undefined) => {
   return money(record.amount, record.unit) + (list?.checklist && !record.done ? " (not ticked)" : "");
 };
 
+// Bought, but nobody can say for how much
+const withoutPrice = (record: ExpenseRecord) =>
+  Number(record.amount) > 0 ? money(record.amount, record.unit) + (record.unit.trim() ? ", no price" : ", no currency") : "No price";
+
 // Everything saved on one day. The records are already on the page; the journal is asked for that day only.
 export function DayPanel({ day, records, lists, spentIds, written, onLogout }: {
   day: string;
@@ -44,7 +48,12 @@ export function DayPanel({ day, records, lists, spentIds, written, onLogout }: {
   const mine = records.filter((record) => record.entryDate === day);
   const trained = mine.filter((record) => listOf(record)?.kind === "workout");
   const spent = mine.filter((record) => spentIds.has(record.id));
-  const other = mine.filter((record) => !trained.includes(record) && !spent.includes(record));
+  const bought = mine.filter((record) => {
+    const list = listOf(record);
+
+    return list?.kind === "spending" && !spent.includes(record) && (!list.checklist || record.done);
+  });
+  const other = mine.filter((record) => !trained.includes(record) && !spent.includes(record) && !bought.includes(record));
 
   return (
     <section className="insights-day" aria-labelledby="insights-day">
@@ -56,6 +65,7 @@ export function DayPanel({ day, records, lists, spentIds, written, onLogout }: {
         </p>
       )}
       {spent.length > 0 && <Group mark="spent" title="Spent">{spent.map((record) => line(record.id, record.category, amountOf(record, undefined)))}</Group>}
+      {bought.length > 0 && <Group title="Bought, not in your total">{bought.map((record) => line(record.id, record.category, withoutPrice(record)))}</Group>}
       {trained.length > 0 && <Group mark="trained" title="Trained">{trained.map((record) => line(record.id, record.category, describeWorkout(record) || "Done"))}</Group>}
       {other.length > 0 && (
         <Group title="Also saved">{other.map((record) => line(record.id, record.category, amountOf(record, listOf(record))))}</Group>

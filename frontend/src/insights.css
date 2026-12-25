@@ -30,19 +30,18 @@
 .insights-summary small { color: var(--text-muted); font-size: 14px; line-height: 1.45; }
 
 /* Money beside habits and the journal; one column when there is no room */
-/* Money, Journal and Habits side by side; with less room Money goes on top, then all in one column */
-.insights-columns { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 18px; }
+/* Money over the whole width, Journal and Habits side by side below it; one column with less room */
+.insights-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.insights-columns > :first-child, .insights-columns > :nth-child(2):last-child { grid-column: 1 / -1; }
+.insights-money { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 20px 40px; }
+.insights-money > :only-child { grid-column: 1 / -1; }
 .insights-columns .insights-card { padding: 16px 20px 20px; gap: 14px; }
 .insights-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 14px 16px; border: 1px solid var(--border-soft); border-radius: 10px; background: var(--bg); }
 .insights-empty p { flex: 1 1 220px; margin: 0; font-size: 15px; line-height: 1.5; }
 .insights-action { display: inline-flex; min-height: 44px; align-items: center; padding: 0 16px; border: 1px solid var(--control-border, var(--border)); border-radius: 10px; background: var(--surface); color: var(--primary); font-size: 15px; font-weight: 650; text-decoration: none; }
 .insights-action:hover { border-color: var(--primary); }
 .insights-page :is(h2, h3)[tabindex] { scroll-margin-top: 24px; }
-@media (max-width: 1280px) {
-  .insights-columns { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .insights-columns > :first-child { grid-column: 1 / -1; }
-}
-@media (max-width: 1000px) { .insights-columns { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1000px) { .insights-columns, .insights-money { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 860px) { .insights-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .insights-summary button { padding: 14px 12px 14px 17px; } .insights-summary strong { font-size: 23px; } }
 
 /* Numbers of a list */
@@ -97,6 +96,13 @@
 .insights-bar { border-radius: 4px; background: var(--border-soft); }
 .insights-bar i { display: block; height: 8px; min-width: 4px; border-radius: 4px; background: var(--tone); }
 .insights-change { color: var(--text-muted); font-size: 14px; }
+.insights-bought { display: grid; justify-items: stretch; }
+.insights-bought h3 { margin-bottom: 2px; }
+.insights-bought li { flex-wrap: nowrap; }
+.insights-bought li span { min-width: 0; overflow-wrap: anywhere; }
+.insights-bought li small { margin-left: 10px; color: var(--text-muted); font-size: 14px; }
+.insights-bought li b { flex: none; max-width: 55%; overflow-wrap: anywhere; text-align: right; }
+.insights-noprice { padding: 10px 14px 4px; border: 1px solid var(--border-soft); border-radius: 10px; background: var(--bg); }
 .insights-more { justify-self: start; }
 .insights-opened { display: grid; gap: 10px; margin: 0 12px 12px; padding-left: 14px; border-left: 2px solid var(--tone); }
 .insights-entries { display: grid; margin: 0; padding: 0; list-style: none; }

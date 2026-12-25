@@ -79,14 +79,16 @@ describe("the Insights page", () => {
     expect(screen.getAllByRole("group", { name: "Currency" })).toHaveLength(1);
   });
 
-  it("shows packets of milk under what is tracked and never as money", () => {
+  it("shows what was bought, and packets of milk with the reason they are not in the total", () => {
     give({}, LISTS, [rec("1", "s", "Milk", "62", "packets", "2026-12-08"), rec("2", "s", "Food", "300", "Rs", "2026-12-05"), rec("3", "s", "Bus", "30", "", "2026-12-06")], []);
     open();
 
     expect(headline("Money")).toBe("You spent 300 Rs in December 2026.");
-    expect(part("Money").textContent).not.toMatch(/packets/);
-    expect(part("Money").textContent).toMatch(/1 entry has no currency, so it is not counted/);
-    expect(part("Habits").textContent).toMatch(/Milk62 packetsOn 1 day/);
+    expect(within(part("Money")).getByRole("list", { name: "What you bought" }).textContent).toMatch(/^Food.*300 Rs$/);
+    expect(within(part("Money")).getByRole("list", { name: "Not in your total" }).textContent).toMatch(/^Milk.*no price saved62 packetsBus.*no currency saved30$/);
+    expect(part("Habits").textContent).not.toMatch(/packets/);
+    fireEvent.click(screen.getByRole("button", { name: new RegExp("^" + longDay("2026-12-06") + ":") }));
+    expect(within(part(longDay("2026-12-06"))).getByRole("group", { name: "Bought, not in your total" }).textContent).toMatch(/Bus30, no currency/);
   });
 
   it("says that no money was saved when there are only quantities", () => {
@@ -94,8 +96,8 @@ describe("the Insights page", () => {
     open();
 
     expect(tile("Spent")).toBe("SpentNothing yet");
-    expect(part("Money").textContent).not.toMatch(/62|packets/);
-    expect(part("Habits").textContent).toMatch(/62 packets/);
+    expect(headline("Money")).toBeUndefined();
+    expect(part("Money").textContent).toMatch(/62 packets.*No prices saved yet/);
   });
 
   it("shows the categories from the first entry, and the line and a daily average from five days", () => {

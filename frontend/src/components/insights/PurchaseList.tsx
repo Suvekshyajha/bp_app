@@ -1,0 +1,73 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { shortDay } from "../../services/insightsPeriod";
+import type { NoPrice } from "../../services/insightsSpending";
+import { capital, money, plural } from "../../services/insightsSummary";
+import type { ExpenseRecord } from "../../types";
+
+const FIRST = 5; // lines shown before "Show all"
+
+interface Line {
+  id: string;
+  name: string;
+  about: string; // the day, and the list or what is missing
+  value: string;
+}
+
+function Lines({ label, lines }: { label: string; lines: Line[] }) {
+  const [all, setAll] = useState(false);
+
+  return (
+    <>
+      <ul className="insights-entries" aria-label={label}>
+        {(all ? lines : lines.slice(0, FIRST)).map((line) => (
+          <li key={line.id}>
+            <span>{line.name}<small>{line.about}</small></span>
+            <b>{line.value}</b>
+          </li>
+        ))}
+      </ul>
+      {lines.length > FIRST && (
+        <button type="button" className="insights-more" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${lines.length}`}
+        </button>
+      )}
+    </>
+  );
+}
+
+// What was bought, when and for how much, so nobody has to open the Tracker to see it
+export function PurchaseList({ purchases, listNames }: {
+  purchases: ExpenseRecord[]; // the newest first
+  listNames: ReadonlyMap<string, string>; // the spending lists
+}) {
+  return (
+    <div className="insights-bought">
+      <h3>What you bought</h3>
+      <Lines
+        label="What you bought"
+        lines={purchases.map((record) => ({
+          id: record.id, name: capital(record.category), value: money(record.amount, record.unit),
+          about: [shortDay(record.entryDate), listNames.size > 1 && listNames.get(record.listId ?? "")].filter(Boolean).join(", "),
+        }))}
+      />
+    </div>
+  );
+}
+
+// What was saved in a spending list without a price: shown, with the reason why it is not in the total
+export function NoPriceList({ items, href }: { items: NoPrice[]; href: string }) {
+  return (
+    <div className="insights-bought insights-noprice">
+      <h3>Not in your total</h3>
+      <Lines
+        label="Not in your total"
+        lines={items.map((item) => ({
+          id: item.id, name: capital(item.title), value: money(item.amount, item.unit),
+          about: `${item.days.length === 1 ? shortDay(item.days[0]) : plural(item.days.length, "day", "days")}, ${item.unit ? "no price saved" : "no currency saved"}`,
+        }))}
+      />
+      <p className="insights-quiet">To count {items.length === 1 ? "it" : "them"}, save what you paid, such as 60 Rs. <Link to={href}>Add the price</Link></p>
+    </div>
+  );
+}

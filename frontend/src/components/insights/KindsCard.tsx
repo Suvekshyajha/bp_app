@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { KindsList } from "../../services/insightsKinds";
 import { capital } from "../../services/insightsSummary";
-import { BookIcon, BoxIcon, CheckIcon, DropIcon, MoonIcon, PulseIcon } from "../Icons";
+import { BookIcon, CheckIcon, DropIcon, MoonIcon, PulseIcon } from "../Icons";
 
 const FIRST = 8; // tiles shown before "Show all"
 
@@ -12,19 +12,18 @@ const JOIN: Partial<Record<KindsList["kind"], string>> = { average: " ", reading
 function iconOf(list: KindsList): ReactNode {
   if (list.kind === "habit") return <CheckIcon />;
   if (list.kind === "reading") return <BookIcon />;
-  if (list.kind === "spending") return <BoxIcon />;
   if (/water|drink/i.test(list.name)) return <DropIcon />;
 
   return /sleep/i.test(list.name) ? <MoonIcon /> : <PulseIcon />;
 }
 
-// The habit, measure (water, sleep) and reading lists, and quantities from spending lists, one small tile for each
-// number. A habit or a thing goes by its own name, the others by their list's. Lists with nothing share one line.
+// The habit, measure (water, sleep) and reading lists, one small tile for each number. A habit goes by its own
+// name, the others by their list's. Lists with nothing share one line.
 export function KindsCard({ lists }: { lists: KindsList[] }) {
   const [all, setAll] = useState(false);
   const empty = lists.filter((list) => list.tiles.length === 0).map((list) => list.name);
   const tiles = lists.flatMap((list) => list.tiles.map((tile) => {
-    const named = list.kind === "habit" || list.kind === "spending";
+    const named = list.kind === "habit";
 
     return {
       key: list.listId + tile.title + tile.value, icon: iconOf(list), value: tile.value,

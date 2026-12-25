@@ -214,7 +214,3 @@ export const MoonIcon = () => (
 export const BookIcon = () => (
   <Icon><path d="M12 6.5C10 5 7 4.7 3.5 5v13.5c3.5-.3 6.5 0 8.5 1.5 2-1.5 5-1.8 8.5-1.5V5C17 4.7 14 5 12 6.5zM12 6.5V20" /></Icon>
 );
-
-export const BoxIcon = () => (
-  <Icon><path d="M12 3.5l8 4.2v8.6l-8 4.2-8-4.2V7.7l8-4.2zM4 7.7l8 4.3 8-4.3M12 12v8.5" /></Icon>
-);

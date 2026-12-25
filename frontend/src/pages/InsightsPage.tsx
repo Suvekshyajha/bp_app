@@ -2,7 +2,6 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRightIcon, ChartIcon, DumbbellIcon, PencilIcon, WalletIcon } from "../components/Icons";
 import { BarList } from "../components/insights/BarList";
-import { BudgetsCard } from "../components/insights/BudgetsCard";
 import { KindsCard } from "../components/insights/KindsCard";
 import { DayPanel } from "../components/insights/DayPanel";
 import { MoneySection } from "../components/insights/MoneySection";
@@ -10,12 +9,11 @@ import { MonthCalendar } from "../components/insights/MonthCalendar";
 import { MoodCard } from "../components/insights/MoodCard";
 import { SummaryTiles, type SummaryTile } from "../components/insights/SummaryTiles";
 import { WorkspaceShell } from "../components/WorkspaceShell";
-import { isCurrency } from "../services/currencies";
 import { activityDays, trainingRows } from "../services/insightsActivity";
-import { kindsSummary, thingTiles } from "../services/insightsKinds";
+import { kindsSummary } from "../services/insightsKinds";
 import { MIN_WEEKS, moodBetween, weeklyMood } from "../services/insightsMood";
 import { periodOf, within } from "../services/insightsPeriod";
-import { spendingOf, spendingSummary, spendingUnits } from "../services/insightsSpending";
+import { spendingOf, spendingSummary, spendingUnits, withoutPrice } from "../services/insightsSpending";
 import { MIN_MOOD_DAYS, capital, changeText, daysChange, daysHeadline, money, moodSentence, plural, type Counted } from "../services/insightsSummary";
 import { monthOf, moodFor, shiftMonth, type Month } from "../services/journalStats";
 import { localDate } from "../services/journalText";
@@ -99,11 +97,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
   const training = workoutIds && records ? trainingRows(records.items, workoutIds, period) : [];
   const written = days?.filter((day) => day.count > 0).map((day) => day.date) ?? [];
   const wrote = written.length > 0 ? count(written) : null;
-  const things = spending ? thingTiles(spending.things, period) : [];
-  const kinds = [
-    ...(lists && records ? kindsSummary(lists, records.items, period) : []),
-    ...(things.length > 0 ? [{ listId: "things", name: "From your spending lists", kind: "spending" as const, tiles: things }] : []),
-  ];
+  const kinds = lists && records ? kindsSummary(lists, records.items, period) : [];
 
   // The calendar opens on the newest day with a mark, so there is something to read at once
   const calendar = activityDays(records?.items ?? [], workoutIds ?? new Set(), days ?? [], month, spending?.counted);
@@ -111,15 +105,12 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
   const day = calendar.some((entry) => entry.day === chosenDay) ? chosenDay : (marked.at(-1)?.day ?? null);
 
   const name = monthName(month);
-  const unnamed = spending?.unnamed.filter((record) => within(record.entryDate, period.from, period.to)).length ?? 0;
+  const noPrice = spending ? withoutPrice(spending, period) : [];
+  const listNames = new Map(lists?.filter((entry) => entry.kind === "spending").map((entry) => [entry.id, entry.name]));
+  const noPriceList = records?.items.find((record) => record.id === noPrice[0]?.id)?.listId;
   const moodNow = days ? moodBetween(days, period.from, period.to) : null;
   const mood = days && moodNow ? moodSentence(moodNow, moodBetween(days, period.beforeFrom, period.beforeTo), period) : null;
   const moodChart = Boolean(days && weeklyMood(days).length >= MIN_WEEKS);
-  // A budget in packets is a quantity, not money
-  const isThing = (card: { unit: string }) => Boolean(card.unit.trim()) && !isCurrency(card.unit);
-  const moneyBudgets = budgets.filter((card) => !isThing(card));
-  const thingBudgets = budgets.filter(isThing);
-  const tracked = kinds.length > 0 || thingBudgets.length > 0;
   const same = period.whole ? "the whole month before" : "the same days of last month";
 
   const workoutHref = "/expenses" + (workouts[0] ? "?list=" + encodeURIComponent(workouts[0]) : "");
@@ -207,16 +198,17 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
             {spending && (
               <Section
                 id="money" title="Money" tone="is-money" icon={<WalletIcon />}
-                info={`Everything in your spending lists ${period.whole ? "that month" : "from the 1st up to today"} that has a currency, compared with ${same}. Checklist items count once you tick them. Currencies are never added together, and amounts such as packets are under Habits.`}
+                info={`Everything in your spending lists ${period.whole ? "that month" : "from the 1st up to today"} that has a currency, compared with ${same}. Checklist items count once you tick them. Currencies are never added together. Something saved without a price, such as 2 packets of milk, is listed but not in the total.`}
               >
-                {(summary || unnamed > 0 || moneyBudgets.length > 0) && (
+                {(summary || noPrice.length > 0 || budgets.length > 0) && (
                   <MoneySection
                     spending={spending} summary={summary} units={units} unit={unit} onUnit={setUnit} period={period} month={month}
-                    unnamed={unnamed} budgets={moneyBudgets} budgetsNow={atNow}
+                    noPrice={noPrice} listNames={listNames} trackerHref={"/expenses" + (noPriceList ? "?list=" + encodeURIComponent(noPriceList) : "")}
+                  budgets={budgets} budgetsNow={atNow}
                   />
                 )}
                 {(!summary || summary.total === "0") && (
-                  <Empty text="Save what you spend and see here where it goes, by category." to="/expenses" action="Add spending" />
+                  <Empty text={noPrice.length > 0 ? "No prices saved yet. Save what you paid and see here where your money goes." : "Save what you spend and see here where it goes, by category."} to="/expenses" action="Add spending" />
                 )}
               </Section>
             )}
@@ -257,11 +249,10 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
                 ) : workouts.length > 0
                   ? <Empty text="Log a workout and its day is marked in your calendar." to={workoutHref} action="Log a workout" />
                   : <Empty text="Make a workout list in the Tracker to see the days you train." to="/expenses" action="Open the Tracker" />}
-                {tracked && (
+                {kinds.length > 0 && (
                   <div>
                     <h3>Things you track</h3>
-                    {kinds.length > 0 && <KindsCard lists={kinds} />}
-                    {thingBudgets.length > 0 && <BudgetsCard budgets={thingBudgets} />}
+                    <KindsCard lists={kinds} />
                   </div>
                 )}
               </Section>
