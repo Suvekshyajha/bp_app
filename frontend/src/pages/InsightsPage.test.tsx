@@ -31,7 +31,9 @@ const open = (now = new Date(2026, 11, 24, 12)) => {
   return render(<MemoryRouter><InsightsPage displayName="Asha" onLogout={vi.fn()} /></MemoryRouter>);
 };
 const month = () => screen.getByTestId("insights-month").textContent;
-const tiles = () => within(screen.getByRole("list", { name: "This month in short" })).getAllByRole("listitem").map((tile) => tile.textContent);
+const part = (name: string) => screen.getByRole("region", { name });
+const headline = (name: string) => part(name).querySelector(".insights-headline")?.textContent;
+const spent = (id: string, unit: string, day: number, category = "Food") => rec(id, "s", category, "10", unit, `2026-12-${String(day).padStart(2, "0")}`);
 const headings = () => screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
 
 beforeEach(() => give());
@@ -42,32 +44,78 @@ afterEach(() => {
 });
 
 describe("the Insights page", () => {
-  it("starts with the month in short: the same days compared, spellings joined, currencies apart", () => {
+  it("answers three questions, one sentence each: the same days compared, spellings joined, currencies apart", () => {
     open();
 
-    expect(tiles()[0]).toMatch(/^Spent450 Rs200 Rs more than by /); // 28 November is not compared yet, 20 USD is not added
-    expect(tiles()[1]).toMatch(/^Trained1 day/);
-    expect(tiles()[2]).toMatch(/^Wrote4 days/);
-    expect(tiles()[3]).toMatch(/^Mood4\.0 of 5Good/);
+    expect(headings()).toEqual(["Money", "Habits", "Journal and mood"]);
+    expect(headline("Money")).toMatch(/^You spent 450 Rs in December 2026, 200 Rs more than by /); // 28 November is not compared yet, 20 USD is not added
+    expect(headline("Habits")).toBe("You trained on 1 day in December 2026.");
+    expect(headline("Journal and mood")).toBe("You wrote on 4 days in December 2026.");
+    expect(part("Journal and mood").textContent).toMatch(/Your mood was 4\.0 of 5 \(Good\)/);
+    expect(part("Habits").textContent).toMatch(/Meditate1 of 24 days/);
   });
 
-  it("shows another currency on a click", () => {
+  it("switches the currency inside Money only", () => {
     open();
-    fireEvent.click(screen.getByRole("button", { name: "USD" }));
+    fireEvent.click(within(within(part("Money")).getByRole("group", { name: "Currency" })).getByRole("button", { name: "USD" }));
 
-    expect(tiles()[0]).toMatch(/^Spent20 USD/);
+    expect(headline("Money")).toBe("You spent 20 USD in December 2026.");
+    expect(screen.getAllByRole("group", { name: "Currency" })).toHaveLength(1);
+  });
+
+  it("shows packets of milk under what is tracked and never as money", () => {
+    give({}, LISTS, [rec("1", "s", "Milk", "62", "packets", "2026-12-08"), rec("2", "s", "Food", "300", "Rs", "2026-12-05"), rec("3", "s", "Bus", "30", "", "2026-12-06")], []);
+    open();
+
+    expect(headline("Money")).toBe("You spent 300 Rs in December 2026.");
+    expect(part("Money").textContent).not.toMatch(/packets/);
+    expect(part("Money").textContent).toMatch(/1 entry has no currency, so it is not counted/);
+    expect(part("Habits").textContent).toMatch(/From your spending listsMilk62 packetson 1 day/);
+  });
+
+  it("has no Money at all when only quantities were saved", () => {
+    give({}, [LISTS[0]], [rec("1", "s", "Milk", "62", "packets", "2026-12-08")], []);
+    open();
+
+    expect(headings()).toEqual(["Habits"]);
+  });
+
+  it("lists the entries until five days have spending, then draws them", () => {
+    give({}, [LISTS[0]], [1, 2, 3, 4].map((day) => spent("a" + day, "Rs", day)), []);
+    open();
+    expect(within(part("Money")).getByRole("list", { name: "What you spent" })).toBeTruthy();
+    expect(part("Money").textContent).not.toMatch(/Day by day|a day/);
+
+    cleanup();
+    give({}, [LISTS[0]], [1, 2, 3, 4, 5].map((day) => spent("a" + day, "Rs", day, day > 3 ? "Bus" : "Food")), []);
+    open();
+    expect(within(part("Money")).queryByRole("list", { name: "What you spent" })).toBeNull();
+    expect(within(part("Money")).getByRole("list", { name: "Spending by category" })).toBeTruthy();
+    expect(within(part("Money")).getByText("Day by day")).toBeTruthy();
+  });
+
+  it("says in one line how many days of mood are missing", () => {
+    give({}, LISTS, [], [{ date: "2026-12-01", count: 1, mood: 4 }]);
+    open();
+
+    expect(part("Journal and mood").textContent).toMatch(/Mood: log 2 more days to see this\. Open the Journal/);
+    expect(within(part("Journal and mood")).getByRole("link", { name: "Open the Journal" }).getAttribute("href")).toBe("/journal");
+  });
+
+  it("explains a section on request, with one button each", () => {
+    open();
+    expect(screen.queryByText(/Checklist items count once you tick them/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "How Money is worked out" }));
+
+    expect(screen.getByText(/Checklist items count once you tick them/)).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /is worked out$/ })).toHaveLength(3);
   });
 
   it("shows only the parts that are used", () => {
-    open();
-    expect(headings()).toEqual(expect.arrayContaining(["Where your money went", "Spending through the month", "Days you trained and wrote", "Habits and measures"]));
-    expect(headings()).not.toContain("Budgets");
-
-    cleanup();
     give({}, [LISTS[0]], RECORDS, []);
     open();
-    expect(headings()).toEqual(expect.arrayContaining(["Where your money went"]));
-    expect(headings().join()).not.toMatch(/Mood|trained|wrote|Habits/);
+
+    expect(headings()).toEqual(["Money"]);
   });
 
   it("says where to start when there is nothing at all", () => {
@@ -83,7 +131,7 @@ describe("the Insights page", () => {
     open();
 
     expect(screen.getByRole("alert").textContent).toMatch(/Could not load your journal/);
-    expect(tiles()[0]).toMatch(/^Spent/);
+    expect(headline("Money")).toMatch(/^You spent/);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledOnce();
   });
@@ -131,6 +179,6 @@ describe("the month picker", () => {
     open();
     fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
 
-    expect(tiles()[0]).toMatch(/^Spent9,250 Rs/);
+    expect(headline("Money")).toMatch(/^You spent 9,250 Rs in November 2026/);
   });
 });

@@ -21,10 +21,10 @@ describe("the mood card", () => {
     ]);
   });
 
-  it("says when the chart starts while there is one week only", () => {
+  it("draws no chart from one week", () => {
     show([day(7, 2), day(8, 4)]);
 
-    expect(screen.getByText(/The chart starts after two weeks/)).toBeTruthy();
+    expect(screen.queryByRole("list")).toBeNull();
   });
 
   it("compares training days with the others when the difference is clear, and never says because", () => {

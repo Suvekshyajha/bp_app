@@ -10,18 +10,16 @@ const DEC = { ...periodOf({ year: 2026, month: 11 }, "2026-12-24"), against: "by
 let n = 0;
 const rec = (category: string, amount: string, entryDate: string): ExpenseRecord => ({ id: "r" + ++n, amount, unit: "rs", category, entryDate, listId: "s1" });
 const RECORDS = [rec("coffee", "60", "2026-12-05"), rec("coffee", "40", "2026-12-12"), rec("lunch", "300", "2026-12-05"), rec("coffee", "80", "2026-11-20"), rec("taxi", "120", "2026-11-03")];
-const card = (records: ExpenseRecord[], notBought = "0") =>
-  render(<SpendingCard summary={spendingSummary(records, DEC, "rs")} unit="rs" period={DEC} notBought={notBought} />);
+const card = (records: ExpenseRecord[]) => render(<SpendingCard summary={spendingSummary(records, DEC, "rs")} unit="rs" />);
 const rows = () => within(screen.getByRole("list", { name: "Spending by category" })).getAllByRole("listitem");
 
 afterEach(cleanup);
 
 describe("where the money went", () => {
-  it("shows each category with its amount, share and change, biggest first", () => {
+  it("shows each category with its amount and share, biggest first", () => {
     card(RECORDS);
 
-    expect(rows().map((row) => row.textContent)).toEqual(["Lunch300 rs 75%nothing by 24 Nov", "Coffee100 rs 25%20 rs more than by 24 Nov"]);
-    expect(screen.getByText(/Nothing this time on taxi \(120 rs by 24 Nov\)/)).toBeTruthy();
+    expect(rows().map((row) => row.textContent)).toEqual(["Lunch300 rs 75%", "Coffee100 rs 25%"]);
   });
 
   it("shows six categories first and the rest on a click", () => {
@@ -30,14 +28,6 @@ describe("where the money went", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Show all 8 categories" }));
     expect(rows()).toHaveLength(8);
-    expect(rows()[0].textContent).not.toMatch(/by 24 Nov/); // nothing at all the month before: no comparison
-  });
-
-  it("says when nothing was spent yet, and what is on a checklist but not ticked", () => {
-    card([rec("taxi", "120", "2026-11-03")], "900");
-
-    expect(screen.getByText("Nothing spent yet this month.")).toBeTruthy();
-    expect(screen.getByText("Not counted: 900 rs on your checklists that is not ticked yet.")).toBeTruthy();
   });
 });
 

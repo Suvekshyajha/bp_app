@@ -1,4 +1,5 @@
 import type { ExpenseRecord, TrackerList } from "../types";
+import { isCurrency } from "./currencies";
 import { addAmounts, subtractAmounts } from "./expenseMonths";
 import { within, type Period } from "./insightsPeriod";
 import { addDays } from "./journalStats";
@@ -6,6 +7,8 @@ import { addDays } from "./journalStats";
 export interface Spending {
   counted: ExpenseRecord[]; // money that was spent, one spelling per unit
   waiting: ExpenseRecord[]; // priced checklist items that are not ticked: not spent yet
+  things: ExpenseRecord[]; // quantities in a spending list ("62 packets" of milk): never money
+  unnamed: ExpenseRecord[]; // no unit, while other records name a currency: nobody can tell what they are
 }
 
 export interface CategoryRow {
@@ -51,7 +54,7 @@ function usualSpelling(names: string[], keyOf: (name: string) => string): (name:
 }
 
 // The spending lists' records, with one spelling for each unit and category. A checklist item counts once it is
-// ticked, as it does in the budgets.
+// ticked, as it does in the budgets. Someone who never names a currency means money by a bare number.
 export function spendingOf(records: ExpenseRecord[], lists: TrackerList[]): Spending {
   const spending = new Map(lists.filter((entry) => entry.kind === "spending").map((entry) => [entry.id, entry]));
   const mine = records.filter((record) => record.listId !== undefined && spending.has(record.listId));
@@ -60,7 +63,16 @@ export function spendingOf(records: ExpenseRecord[], lists: TrackerList[]): Spen
   const tidy = mine.map((record) => ({ ...record, unit: unitOf(record.unit), category: categoryOf(record.category) }));
   const isWaiting = (record: ExpenseRecord) => Boolean(spending.get(record.listId ?? "")?.checklist) && !record.done;
 
-  return { counted: tidy.filter((record) => !isWaiting(record)), waiting: tidy.filter((record) => isWaiting(record) && Number(record.amount) > 0) };
+  const named = tidy.some((record) => isCurrency(record.unit));
+  const isMoney = (record: ExpenseRecord) => (record.unit.trim() ? isCurrency(record.unit) : !named);
+  const spent = tidy.filter((record) => !isWaiting(record));
+
+  return {
+    counted: spent.filter(isMoney),
+    waiting: tidy.filter((record) => isWaiting(record) && isMoney(record) && Number(record.amount) > 0),
+    things: spent.filter((record) => record.unit.trim() && !isMoney(record)),
+    unnamed: spent.filter((record) => !record.unit.trim() && !isMoney(record) && Number(record.amount) > 0),
+  };
 }
 
 // The units used in the period or the one before it, the most used first
@@ -123,6 +135,13 @@ export function runningTotal(records: ExpenseRecord[], unit: string, from: strin
   }
 
   return points;
+}
+
+// The entries of the period in one unit, the newest first
+export function entriesOf(records: ExpenseRecord[], unit: string, period: Period): ExpenseRecord[] {
+  return records
+    .filter((record) => record.unit === unit && Number(record.amount) > 0 && within(record.entryDate, period.from, period.to))
+    .sort((a, b) => (a.entryDate < b.entryDate ? 1 : a.entryDate > b.entryDate ? -1 : a.id < b.id ? -1 : 1));
 }
 
 // A round number at or above the highest value, for the top of the chart

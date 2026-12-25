@@ -4,18 +4,16 @@ import { ArrowRightIcon } from "../components/Icons";
 import { ActivityCard } from "../components/insights/ActivityCard";
 import { BudgetsCard } from "../components/insights/BudgetsCard";
 import { KindsCard } from "../components/insights/KindsCard";
+import { MoneySection } from "../components/insights/MoneySection";
 import { MoodCard } from "../components/insights/MoodCard";
-import { SpendingCard } from "../components/insights/SpendingCard";
-import { SpendingLine } from "../components/insights/SpendingLine";
-import { SummaryTiles } from "../components/insights/SummaryTiles";
-import { UnitSwitch } from "../components/UnitSwitch";
 import { WorkspaceShell } from "../components/WorkspaceShell";
-import { kindsSummary } from "../services/insightsKinds";
-import { moodBetween } from "../services/insightsMood";
+import { isCurrency } from "../services/currencies";
+import { kindsSummary, thingTiles } from "../services/insightsKinds";
+import { MIN_WEEKS, moodBetween, weeklyMood } from "../services/insightsMood";
 import { periodOf, within } from "../services/insightsPeriod";
-import { runningTotal, spendingOf, spendingSummary, spendingUnits, spentBetween } from "../services/insightsSpending";
-import { budgetTile, daysTile, highlights, moodTile, spentTile, type Counted, type Tile } from "../services/insightsSummary";
-import { monthBounds, monthOf, shiftMonth, type Month } from "../services/journalStats";
+import { spendingOf, spendingSummary, spendingUnits } from "../services/insightsSpending";
+import { MIN_MOOD_DAYS, daysHeadline, moodSentence, plural, type Counted } from "../services/insightsSummary";
+import { monthOf, shiftMonth, type Month } from "../services/journalStats";
 import { localDate } from "../services/journalText";
 import { monthName } from "../services/monthLabel";
 import { useInsightsData, type Load } from "./useInsightsData";
@@ -23,10 +21,19 @@ import { useInsightsData, type Load } from "./useInsightsData";
 const sameMonth = (a: Month, b: Month) => a.year === b.year && a.month === b.month;
 const ready = <T,>(load: Load<T>): T | null => (load.status === "ready" ? load.data : null);
 
-function Section({ id, title, order, children }: { id: string; title: string; order: number; children: ReactNode }) {
+// A question the page answers, with one small button that says where its numbers come from
+function Section({ id, title, info, children }: { id: string; title: string; info: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+
   return (
-    <section className="insights-card" style={{ order }} aria-labelledby={"insights-" + id}>
-      <h2 id={"insights-" + id}>{title}</h2>
+    <section className="insights-card" aria-labelledby={"insights-" + id}>
+      <div className="insights-title">
+        <h2 id={"insights-" + id}>{title}</h2>
+        <button type="button" className="insights-info" aria-label={`How ${title} is worked out`} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span aria-hidden="true">i</span>
+        </button>
+      </div>
+      {open && <p className="insights-quiet">{info}</p>}
       {children}
     </section>
   );
@@ -75,52 +82,70 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
   const written = days?.filter((day) => day.count > 0).map((day) => day.date) ?? [];
   const wrote = written.length > 0 ? count(written) : null;
   const hasMood = Boolean(days?.some((day) => day.mood));
-  const kinds = lists && records ? kindsSummary(lists, records.items, period) : [];
+  const things = spending ? thingTiles(spending.things, period) : [];
+  const kinds = [
+    ...(lists && records ? kindsSummary(lists, records.items, period) : []),
+    ...(things.length > 0 ? [{ listId: "things", name: "From your spending lists", tiles: things }] : []),
+  ];
 
-  const tiles = [
-    summary && spentTile(summary, unit, period),
-    atNow && budgetTile(budgets), // a budget is as it stands now, so it says nothing about an older month
-    trained && daysTile("trained", trained, period),
-    wrote && daysTile("wrote", wrote, period),
-    days && moodTile(moodBetween(days, period.from, period.to), moodBetween(days, period.beforeFrom, period.beforeTo), period),
-  ].filter((tile): tile is Tile => Boolean(tile));
-  const notable = highlights({ summary, unit, period, budgets: atNow ? budgets : [], trained });
-  const nothing = !loading && failed.length === 0 && tiles.length === 0 && kinds.length === 0 && budgets.length === 0;
-  const before = shiftMonth(month, -1);
-  const beforeBounds = monthBounds(before);
+  const name = monthName(month);
+  const unnamed = spending?.unnamed.filter((record) => within(record.entryDate, period.from, period.to)).length ?? 0;
+  const moodNow = days ? moodBetween(days, period.from, period.to) : null;
+  const mood = days && moodNow ? moodSentence(moodNow, moodBetween(days, period.beforeFrom, period.beforeTo), period) : null;
+  const moodChart = Boolean(days && weeklyMood(days).length >= MIN_WEEKS);
+  // A budget in packets is a quantity, not money
+  const isThing = (card: { unit: string }) => Boolean(card.unit.trim()) && !isCurrency(card.unit);
+  const moneyBudgets = budgets.filter((card) => !isThing(card));
+  const thingBudgets = budgets.filter(isThing);
+  const tracked = kinds.length > 0 || thingBudgets.length > 0;
+  const same = period.whole ? "the whole month before" : "the same days of last month";
 
-  // Dealt out left and right, so a short section never leaves a hole beside a tall one. `order` puts them back in
-  // this order when there is room for one column only.
   const sections = [
-    summary && spending && {
-      id: "spending", title: "Where your money went",
-      body: (
-        <SpendingCard
-          key={unit + period.from} summary={summary} unit={unit} period={period}
-          notBought={spentBetween(spending.waiting, unit, period.from, period.to)}
+    (summary || unnamed > 0 || moneyBudgets.length > 0) && (
+      <Section
+        key="money" id="money" title="Money"
+        info={`Everything in your spending lists ${period.whole ? "that month" : "from the 1st up to today"} that has a currency, compared with ${same}. Checklist items count once you tick them. Currencies are never added together, and amounts such as packets are under Habits.`}
+      >
+        <MoneySection
+          spending={spending} summary={summary} units={units} unit={unit} onUnit={setUnit} period={period} month={month}
+          unnamed={unnamed} budgets={moneyBudgets} budgetsNow={atNow}
         />
-      ),
-    },
-    summary && spending && summary.total !== "0" && {
-      id: "line", title: "Spending through the month",
-      body: (
-        <SpendingLine
-          now={runningTotal(spending.counted, unit, period.from, period.to)}
-          before={runningTotal(spending.counted, unit, beforeBounds.from, beforeBounds.to)}
-          unit={unit} nowName={monthName(month)} beforeName={monthName(before)} perDay={summary.perDay}
-        />
-      ),
-    },
-    budgets.length > 0 && { id: "budgets", title: atNow ? "Budgets" : "Budgets, as they are now", body: <BudgetsCard budgets={budgets} /> },
-    hasMood && days && { id: "mood", title: "Mood, week by week", body: <MoodCard days={days} trainingDays={trainingDays} /> },
-    (trained || wrote) && {
-      id: "activity", title: trained && wrote ? "Days you trained and wrote" : trained ? "Days you trained" : "Days you wrote",
-      body: <ActivityCard records={records?.items ?? []} workoutIds={trained ? workoutIds : null} days={wrote ? days : null} month={month} today={today} />,
-    },
-    kinds.length > 0 && { id: "kinds", title: "Habits and measures", body: <KindsCard lists={kinds} /> },
-  ]
-    .filter((section) => section !== null && section !== false)
-    .map(({ id, title, body }, index) => <Section key={id} id={id} title={title} order={index}>{body}</Section>);
+      </Section>
+    ),
+    (trained || tracked) && (
+      <Section
+        key="habits" id="habits" title="Habits"
+        info={`Days with something in a workout list, compared with ${same}, and what your other lists come to. A longest run looks back 90 days at most.`}
+      >
+        {trained && <p className="insights-headline">{daysHeadline("trained", trained, period, name)}</p>}
+        {trained && trained.now > 0 && <ActivityCard records={records?.items ?? []} workoutIds={workoutIds} days={null} month={month} today={today} />}
+        {tracked && (
+          <div>
+            <h3>Things you track</h3>
+            {kinds.length > 0 && <KindsCard lists={kinds} />}
+            {thingBudgets.length > 0 && <BudgetsCard budgets={thingBudgets} />}
+          </div>
+        )}
+      </Section>
+    ),
+    days && (wrote || hasMood) && (
+      <Section
+        key="journal" id="journal" title="Journal and mood"
+        info={`Days with a journal entry, compared with ${same}. Mood is the average of the moods in your journal, from 1 (very low) to 5 (great). The chart covers the 90 days up to the end of the month, and a pattern is mentioned only when enough days show it.`}
+      >
+        {wrote && <p className="insights-headline">{daysHeadline("wrote", wrote, period, name)}</p>}
+        {wrote && !moodChart && <ActivityCard records={[]} workoutIds={null} days={days} month={month} today={today} />}
+        {mood && <p className="insights-line">{mood}</p>}
+        {!mood && moodNow && atNow && (
+          <p className="insights-quiet">
+            Mood: log {plural(MIN_MOOD_DAYS - moodNow.days, "more day", "more days")} to see this. <Link to="/journal">Open the Journal</Link>
+          </p>
+        )}
+        {moodChart && <MoodCard days={days} trainingDays={trainingDays} />}
+      </Section>
+    ),
+  ].filter(Boolean);
+  const nothing = !loading && failed.length === 0 && sections.length === 0;
 
   return (
     <WorkspaceShell current="insights" title="Insights" displayName={displayName} onLogout={onLogout}>
@@ -161,21 +186,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
             </section>
           )}
 
-          {summary && <UnitSwitch units={units} value={unit} onChange={setUnit} />}
-          {tiles.length > 0 && <SummaryTiles tiles={tiles} />}
-
-          {!loading && notable.length > 0 && (
-            <section className="insights-card insights-notable" aria-labelledby="insights-notable">
-              <h2 id="insights-notable">What stands out</h2>
-              <ul>{notable.map((line) => <li key={line}>{line}</li>)}</ul>
-            </section>
-          )}
-
-          <div className={"insights-grid" + (sections.length === 1 ? " is-single" : "")}>
-            {[0, 1].map((side) => (
-              <div key={side} className="insights-column">{sections.filter((_, index) => index % 2 === side)}</div>
-            ))}
-          </div>
+          {sections}
         </div>
       </main>
     </WorkspaceShell>

@@ -4,12 +4,13 @@ import { KindsCard } from "./KindsCard";
 
 afterEach(cleanup);
 
-it("shows each list with its numbers, and says when one has none", () => {
+it("shows each list with its numbers, and names those with none in one line", () => {
   render(<KindsCard lists={[
     { listId: "h", name: "Habits", tiles: [{ title: "meditate", value: "18 of 24 days", note: "longest run 6 days" }] },
-    { listId: "s", name: "Sleep", tiles: [] },
+    { listId: "s", name: "Sleep", tiles: [] }, { listId: "r", name: "Books", tiles: [] },
   ]} />);
 
-  expect(within(screen.getByRole("region", { name: "Habits" })).getByRole("listitem").textContent).toBe("Meditate18 of 24 dayslongest run 6 days");
-  expect(within(screen.getByRole("region", { name: "Sleep" })).getByText("Nothing logged this month.")).toBeTruthy();
+  expect(within(screen.getByRole("group", { name: "Habits" })).getByRole("listitem").textContent).toBe("Meditate18 of 24 dayslongest run 6 days");
+  expect(screen.getByText("Nothing logged in Sleep, Books.")).toBeTruthy();
+  expect(screen.queryByRole("group", { name: "Sleep" })).toBeNull();
 });

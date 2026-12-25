@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ExpenseRecord, TrackerList } from "../types";
+import { isCurrency } from "./currencies";
 import { periodOf } from "./insightsPeriod";
-import { roundTop, runningTotal, spendingOf, spendingSummary, spendingUnits, spentBetween } from "./insightsSpending";
+import { entriesOf, roundTop, runningTotal, spendingOf, spendingSummary, spendingUnits, spentBetween } from "./insightsSpending";
 
 const DEC = periodOf({ year: 2026, month: 11 }, "2026-12-24");
 const NOV = periodOf({ year: 2026, month: 10 }, "2026-12-24");
@@ -33,6 +34,33 @@ describe("spendingOf", () => {
     const records = counted(rec("Food", "1", "2026-12-01", "Rs"), rec("Food", "1", "2026-12-02", "Rs"), rec("food ", "1", "2026-12-03", "rs."), rec("food", "1", "2026-12-04", "USD"));
 
     expect(records.map((r) => [r.category, r.unit])).toEqual([["Food", "Rs"], ["Food", "Rs"], ["Food", "Rs"], ["Food", "USD"]]);
+  });
+});
+
+describe("money and quantities", () => {
+  it("keeps packets, and numbers that name no currency, out of the money", () => {
+    const found = spendingOf([rec("lunch", "250", "2026-12-05", "Rs."), rec("milk", "62", "2026-12-08", "packets"), rec("tea", "2", "2026-12-08", "cup"), rec("bus", "30", "2026-12-08", "")], LISTS);
+
+    expect(found.counted.map((r) => r.category)).toEqual(["lunch"]);
+    expect(found.things.map((r) => r.category)).toEqual(["milk", "tea"]);
+    expect(found.unnamed.map((r) => r.category)).toEqual(["bus"]);
+  });
+
+  it("takes a bare number as money for someone who never names a currency", () => {
+    const found = spendingOf([rec("bus", "30", "2026-12-08", ""), rec("milk", "62", "2026-12-08", "packets")], LISTS);
+
+    expect([found.counted.map((r) => r.category), found.unnamed]).toEqual([["bus"], []]);
+  });
+
+  it("knows the usual ways to write a currency", () => {
+    expect(["Rs", "rs.", "NPR", "₹", "रु", "usd", "$", "Rupees"].filter((unit) => !isCurrency(unit))).toEqual([]);
+    expect(["packets", "kg", "km", "ml", "pen", "", " "].filter(isCurrency)).toEqual([]);
+  });
+
+  it("lists the entries of the period, the newest first", () => {
+    const records = counted(rec("a", "1", "2026-12-02"), rec("b", "2", "2026-12-09"), rec("free", "0", "2026-12-09"), rec("old", "3", "2026-11-09"), rec("c", "4", "2026-12-03", "usd"));
+
+    expect(entriesOf(records, "rs", DEC).map((r) => r.category)).toEqual(["b", "a"]);
   });
 });
 

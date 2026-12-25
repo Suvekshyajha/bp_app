@@ -30,6 +30,26 @@ export function kindsSummary(lists: TrackerList[], records: ExpenseRecord[], per
     });
 }
 
+// Quantities saved in spending lists, one tile per thing and unit, the ones logged on most days first
+export function thingTiles(things: ExpenseRecord[], period: Period): KindTile[] {
+  const found = new Map<string, { title: string; unit: string; amounts: string[]; on: Set<string> }>();
+
+  for (const { category, unit, amount, entryDate } of things) {
+    if (!within(entryDate, period.from, period.to) || Number(amount) <= 0) continue;
+
+    const key = JSON.stringify([category, unit]);
+    const thing = found.get(key) ?? { title: category, unit, amounts: [], on: new Set<string>() };
+
+    thing.amounts.push(amount);
+    thing.on.add(entryDate);
+    found.set(key, thing);
+  }
+
+  return [...found.values()]
+    .sort((a, b) => b.on.size - a.on.size || a.title.localeCompare(b.title) || a.unit.localeCompare(b.unit))
+    .map(({ title, unit, amounts, on }) => ({ title, value: `${totalOf(amounts)} ${unit}`, note: `on ${days(on.size)}` }));
+}
+
 function tilesOf(kind: TrackerList["kind"], mine: ExpenseRecord[], inPeriod: ExpenseRecord[], period: Period): KindTile[] {
   if (kind === "habit") {
     const done = new Map<string, Set<string>>();
@@ -72,7 +92,7 @@ function tilesOf(kind: TrackerList["kind"], mine: ExpenseRecord[], inPeriod: Exp
     const mean = named(meanOf([...byDay.values()].map((amounts) => totalOf(amounts))));
 
     return kind === "total"
-      ? { title: "in total", value: named(totalOf([...byDay.values()].flat())), note: `about ${mean} on each of ${days(byDay.size)} logged` }
+      ? { title: "in total", value: named(totalOf([...byDay.values()].flat())), note: byDay.size === 1 ? "logged on 1 day" : `about ${mean} on each of ${days(byDay.size)} logged` }
       : { title: "on average", value: mean, note: `a day, over ${days(byDay.size)} logged` };
   });
 }

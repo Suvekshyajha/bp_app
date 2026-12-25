@@ -8,6 +8,7 @@ export const MIN_MOOD_DAYS = 14; // days with a mood, in all
 export const MIN_PER_SIDE = 3; // training days, and other days, each
 export const MIN_PER_WEEKDAY = 3; // days with a mood for one weekday
 export const MIN_PER_WEEK = 2; // days with a mood for one week of the chart
+export const MIN_WEEKS = 2; // weeks with a mood before there is a chart
 export const CLEAR = 0.5; // steps of the 1 to 5 scale: a smaller difference is not worth a sentence
 
 export interface MoodSplit {

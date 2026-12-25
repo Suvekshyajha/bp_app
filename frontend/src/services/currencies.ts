@@ -19,6 +19,14 @@ function nameOf(code: string, names: Intl.DisplayNames | null): string {
   return name && name !== upper ? `${upper} (${name})` : upper;
 }
 
+// Codes that are also everyday units ("2 cup", "3 pen"): as a unit they mean the thing, not the currency
+const ALSO_THINGS = ["all", "cup", "gel", "mop", "pen", "top"];
+const SPELLINGS = ["rupee", "rupees", "रु", "रू", "रुपैयाँ", "₹", "$", "€", "£", "dollar", "dollars", "euro", "euros"];
+const CURRENCIES = new Set([...FIRST, ...known().filter((code) => !ALSO_THINGS.includes(code)), ...SPELLINGS]);
+
+// Whether a unit is money ("Rs", "npr", "$") and not a quantity ("packets", "km"). No unit at all is neither.
+export const isCurrency = (unit: string): boolean => CURRENCIES.has(unit.trim().replace(/\.$/, "").toLowerCase());
+
 export function currencyOptions(): { value: string; label: string }[] {
   const names = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(undefined, { type: "currency" }) : null;
   return [...new Set([...FIRST, ...known()])].map((code) => ({ value: code, label: nameOf(code, names) }));

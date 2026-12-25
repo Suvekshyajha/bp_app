@@ -2,7 +2,6 @@ import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import { shortDay } from "../../services/insightsPeriod";
 import { roundTop, type DayPoint } from "../../services/insightsSpending";
 import { money } from "../../services/insightsSummary";
-import { HowWorked } from "./HowWorked";
 
 const HEIGHT = 200;
 
@@ -100,10 +99,6 @@ export function SpendingLine({ now, before, unit, nowName, beforeName, perDay }:
           </tbody>
         </table>
       </details>
-      <HowWorked>
-        Each point is everything spent from the 1st up to that day. In the current month the line stops at today: it does not guess the
-        rest. The amount a day is the total divided by every day covered, days without spending too.
-      </HowWorked>
     </div>
   );
 }

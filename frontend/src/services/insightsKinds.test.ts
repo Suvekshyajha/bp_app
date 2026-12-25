@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExpenseRecord, TrackerList } from "../types";
-import { kindsSummary } from "./insightsKinds";
+import { kindsSummary, thingTiles } from "./insightsKinds";
 import { periodOf } from "./insightsPeriod";
 
 const DEC = periodOf({ year: 2026, month: 11 }, "2026-12-24");
@@ -37,7 +37,7 @@ describe("kindsSummary", () => {
     const records = [rec("w", "water", "2026-12-01", "500.5", "ml"), rec("w", "water", "2026-12-02", "250.5", "ML"), rec("w", "water", "2026-12-03", "2", "litre"), rec("w", "water", "2026-11-30", "999", "ml")];
 
     expect(tiles(WATER, records)).toEqual([
-      { title: "in total", value: "2 litre", note: "about 2 litre on each of 1 day logged" },
+      { title: "in total", value: "2 litre", note: "logged on 1 day" },
       { title: "in total", value: "751 ml", note: "about 375.5 ml on each of 2 days logged" },
     ]);
   });
@@ -61,4 +61,15 @@ describe("kindsSummary", () => {
 
     expect(rows.map((row) => [row.name, row.tiles.length])).toEqual([["Water", 1], ["Sleep", 0]]);
   });
+});
+
+it("adds up quantities from spending lists per thing and unit, the most regular first", () => {
+  const period = periodOf({ year: 2026, month: 11 }, "2026-12-24");
+  const thing = (id: string, category: string, amount: string, unit: string, entryDate: string) => ({ id, category, amount, unit, entryDate, listId: "s" });
+
+  expect(thingTiles([
+    thing("1", "eggs", "12", "pieces", "2026-12-02"), thing("2", "milk", "60", "packets", "2026-12-08"), thing("3", "milk", "2", "packets", "2026-12-09"), thing("4", "milk", "9", "packets", "2026-11-09"),
+  ], period)).toEqual([
+    { title: "milk", value: "62 packets", note: "on 2 days" }, { title: "eggs", value: "12 pieces", note: "on 1 day" },
+  ]);
 });

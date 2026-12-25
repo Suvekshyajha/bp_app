@@ -1,8 +1,7 @@
-import { CLEAR, moodSplit, weekdayMood, weeklyMood } from "../../services/insightsMood";
+import { CLEAR, MIN_WEEKS, moodSplit, weekdayMood, weeklyMood } from "../../services/insightsMood";
 import { shortDay } from "../../services/insightsPeriod";
 import { MOODS } from "../../services/journalStats";
 import type { JournalDay } from "../../types";
-import { HowWorked } from "./HowWorked";
 
 const weekdayName = (weekday: number) => new Date(2024, 0, 1 + weekday).toLocaleDateString(undefined, { weekday: "long" }); // 1 Jan 2024 is a Monday
 
@@ -24,9 +23,7 @@ export function MoodCard({ days, trainingDays }: { days: JournalDay[]; trainingD
 
   return (
     <div className="insights-part">
-      {weeks.length < 2 ? (
-        <p className="insights-quiet">The chart starts after two weeks with a mood on at least two days each.</p>
-      ) : (
+      {weeks.length >= MIN_WEEKS && (
         <div className="insights-mood">
           <div className="insights-mood-scale" aria-hidden="true">
             {[...MOODS].reverse().map((mood) => <span key={mood.value}>{mood.emoji} <em>{mood.label}</em></span>)}
@@ -49,11 +46,6 @@ export function MoodCard({ days, trainingDays }: { days: JournalDay[]; trainingD
       )}
 
       {found.map((line) => <p key={line} className="insights-line">{line}</p>)}
-
-      <HowWorked>
-        The average of the moods in your journal, from 1 (very low) to 5 (great), for each week of the 90 days up to the end of the month. A
-        pattern is mentioned only when enough days show it and the difference is at least half a step.
-      </HowWorked>
     </div>
   );
 }
