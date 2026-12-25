@@ -25,6 +25,7 @@ import tracker_lists
 import tracker_rates
 import tracker_repo
 import validation
+from models import JournalEntry, TrackerList
 
 MAX_IDS = 200
 MAX_MESSAGE_IDS = 1000
@@ -58,7 +59,7 @@ def _journal(item: dict) -> records_pb2.JournalEntry:
         id=item["id"], title=item.get("title") or "", content=item.get("content") or "",
         has_content="content" in item, entry_date=_iso(item.get("entry_date")),
         preview=item.get("preview") or "", mood=item.get("mood") or 0, tags=item.get("tags") or [],
-        updated_at=_stamp(item.get("updated_at")),
+        updated_at=_stamp(item.get("updated_at")), space_id=item.get("space_id") or "",
     )
 
 
@@ -106,6 +107,7 @@ def _list(item: dict) -> records_pb2.TrackerList:
     return records_pb2.TrackerList(
         id=item["id"], name=item["name"], kind=item["kind"], is_default=item["is_default"],
         count=item["count"], checklist=item["checklist"], budget=item["budget"], budget_unit=item["budget_unit"],
+        space_id=item["space_id"],
     )
 
 
@@ -162,7 +164,7 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
 
         found = await asyncio.to_thread(
             journal_repo.list_entries, user, request.query[:200], first, last, limit,
-            max(min(request.mood, 5), 0), request.tag[:60],
+            max(min(request.mood, 5), 0), request.tag[:60], request.space_id,
         )
 
         return records_pb2.ListJournalResponse(
@@ -187,8 +189,10 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
         try:
             saved = await asyncio.to_thread(
                 journal_repo.save_entry, user, entry_id, request.title, request.content, when,
-                request.mood, list(request.tags),
+                request.mood, list(request.tags), request.space_id,
             )
+        except space_repo.SpaceNotFound:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Space not found.")
         except journal_repo.EntryNotFound:
             await context.abort(grpc.StatusCode.NOT_FOUND, "Entry not found.")
         except journal_repo.TooManyEntries:
@@ -223,7 +227,7 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
     async def JournalDays(self, request, context):
         user = await self._user(request, context)
         first, last = await self._range(request, context)
-        days = await asyncio.to_thread(journal_repo.day_summaries, user, first, last)
+        days = await asyncio.to_thread(journal_repo.day_summaries, user, first, last, request.space_id)
 
         return records_pb2.JournalDaysResponse(days=[
             records_pb2.JournalDay(entry_date=_iso(d["entry_date"]), count=d["count"], mood=d["mood"]) for d in days
@@ -234,13 +238,15 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
         first, last = await self._range(request, context)
 
         return records_pb2.DaysResponse(
-            days=[_iso(d) for d in await asyncio.to_thread(journal_repo.days_with_entries, user, first, last)]
+            days=[_iso(d) for d in await asyncio.to_thread(
+                journal_repo.days_with_entries, user, first, last, request.space_id,
+            )]
         )
 
     async def JournalIdsBetween(self, request, context):
         user = await self._user(request, context)
         first, last = await self._range(request, context)
-        found = await asyncio.to_thread(journal_repo.ids_between, user, first, last)
+        found = await asyncio.to_thread(journal_repo.ids_between, user, first, last, request.space_id)
 
         return records_pb2.JournalIdsResponse(items=[
             records_pb2.JournalIdPreview(id=i["id"], entry_date=_iso(i["date"]), preview=i["preview"]) for i in found
@@ -291,7 +297,7 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
     async def JournalVectorVersions(self, request, context):
         user = await self._user(request, context)
         first, last = await self._range(request, context, needed=False)
-        found = await asyncio.to_thread(journal_repo.vector_versions, user, first, last)
+        found = await asyncio.to_thread(journal_repo.vector_versions, user, first, last, request.space_id)
 
         return records_pb2.JournalVectorVersionsResponse(versions=[
             records_pb2.JournalVectorVersion(id=i, updated_at=_stamp(at)) for i, at in found
@@ -560,7 +566,12 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
         if request.kind in list_kinds.EXTRA and not list_kinds.enabled():
             await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "These list types are switched off.")
 
-        made = await asyncio.to_thread(tracker_lists.create_list, user, name, request.kind, request.checklist)
+        try:
+            made = await asyncio.to_thread(
+                tracker_lists.create_list, user, name, request.kind, request.checklist, request.space_id,
+            )
+        except space_repo.SpaceNotFound:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Space not found.")
 
         if made is None:
             held = await asyncio.to_thread(tracker_lists.all_lists, user)
@@ -841,6 +852,25 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
             await context.abort(grpc.StatusCode.NOT_FOUND, "Space not found.")
 
         return _space(found)
+
+    async def _move(self, model, what: str, request, context) -> records_pb2.MoveToSpaceResponse:
+        user = await self._user(request, context)
+
+        try:
+            moved = await asyncio.to_thread(space_repo.move, model, user, request.id, request.space_id)
+        except space_repo.SpaceNotFound:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Space not found.")
+
+        if not moved:
+            await context.abort(grpc.StatusCode.NOT_FOUND, f"{what} not found.")
+
+        return records_pb2.MoveToSpaceResponse()
+
+    async def MoveTrackerList(self, request, context):
+        return await self._move(TrackerList, "List", request, context)
+
+    async def MoveJournalEntry(self, request, context):
+        return await self._move(JournalEntry, "Entry", request, context)
 
     async def DeleteSpace(self, request, context):
         user = await self._user(request, context)

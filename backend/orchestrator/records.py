@@ -17,6 +17,7 @@ from auth import get_current_user
 from chat_client import ChatServiceError
 from models import User
 from rate_limit import records_limiter, too_many
+from spaces import SpaceChoice, move_item, within
 
 router = APIRouter(prefix="/records", tags=["records"])
 
@@ -40,6 +41,7 @@ class NewList(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     kind: Literal["spending", "workout", "habit", "total", "average", "reading"]
     checklist: bool = False  # spending lists only: items are ticked off as bought
+    space_id: str = ""  # the space it is made in
 
     @model_validator(mode="after")
     def _checklist_is_for_spending(self):
@@ -121,9 +123,13 @@ async def list_records(
 
 
 @router.get("/lists")
-async def lists(user: User = Depends(records_user)):
+async def lists(space_id: str = "", user: User = Depends(records_user)):
+    """The lists of one space, or all of them."""
+
+    space = await within(space_id, user)
+
     try:
-        return {"lists": await chat_client.tracker_lists(user.id)}
+        return {"lists": await chat_client.tracker_lists(user.id, **space)}
     except ChatServiceError as error:
         raise _list_error(error) from None
 
@@ -131,6 +137,7 @@ async def lists(user: User = Depends(records_user)):
 @router.post("/lists", status_code=201)
 async def create_list(body: NewList, user: User = Depends(records_user)):
     more = {"checklist": True} if body.checklist else {}  # passed only when asked
+    more.update(await within(body.space_id, user))
 
     try:
         return await chat_client.create_tracker_list(user.id, body.name, body.kind, **more)
@@ -144,6 +151,13 @@ async def rename_list(list_id: uuid.UUID, body: ListName, user: User = Depends(r
         return await chat_client.rename_tracker_list(user.id, str(list_id), body.name)
     except ChatServiceError as error:
         raise _list_error(error) from None
+
+
+@router.put("/lists/{list_id}/space")
+async def move_list(list_id: uuid.UUID, body: SpaceChoice, user: User = Depends(records_user)):
+    """Put a list, with its records, in one of the user's spaces, or in none."""
+
+    return await move_item("MoveTrackerList", str(list_id), body, user)
 
 
 @router.delete("/lists/{list_id}", status_code=204)

@@ -16,6 +16,7 @@ from auth import get_current_user
 from chat_client import ChatServiceError
 from models import User
 from rate_limit import journal_limiter, journal_summary_limiter, memory_search_limiter, too_many, use_shared_ai
+from spaces import SpaceChoice, move_item, within
 
 router = APIRouter(prefix="/journal", tags=["journal"])
 
@@ -26,6 +27,7 @@ class Entry(BaseModel):
     entry_date: date
     mood: int | None = Field(None, ge=1, le=5)  # how the user felt; none given = None
     tags: list[Annotated[str, StringConstraints(max_length=30)]] = Field(default_factory=list, max_length=5)
+    space_id: str = ""  # the space a new entry is made in; one that exists keeps its own
 
 # The longest stretch the calendar and the mood chart may ask for
 MAX_DAYS_SPAN = 800
@@ -38,6 +40,7 @@ class SummaryRequest(BaseModel):
     date_from: date | None = None
     date_to: date | None = None
     topic: str = Field("", max_length=100)
+    space_id: str = ""  # only the entries of this space
 
 
 def journal_user(user: User = Depends(get_current_user)) -> User:
@@ -75,11 +78,13 @@ async def list_entries(
     mode: Literal["keyword", "topic"] = Query("keyword"),
     mood: int | None = Query(None, ge=1, le=5),
     tag: str = Query("", max_length=30),
+    space_id: str = "",
     user: User = Depends(journal_user),
 ):
     """`mode=topic` finds entries by meaning; that asks the embedding service,
     so it has the same tighter limit as searching memories."""
 
+    space = await within(space_id, user)
     topic = mode == "topic" and bool(q.strip())
 
     if topic:
@@ -97,6 +102,7 @@ async def list_entries(
             **({"topic": True} if topic else {}),
             **({"mood": mood} if mood else {}),
             **({"tag": tag.strip()} if tag.strip() else {}),
+            **space,
         )
     except ChatServiceError as error:
         raise _error(error) from None
@@ -113,6 +119,8 @@ async def summarize(request: SummaryRequest, user: User = Depends(journal_user))
     if not (entry_id or request.date_from or request.date_to or topic):
         raise HTTPException(status_code=400, detail="Choose an entry, dates or a topic to summarize.")
 
+    space = await within(request.space_id, user)
+
     allowed, retry_after = journal_summary_limiter.allow(user.id)
 
     if not allowed:
@@ -125,7 +133,7 @@ async def summarize(request: SummaryRequest, user: User = Depends(journal_user))
             user.id, entry_id,
             request.date_from.isoformat() if request.date_from else "",
             request.date_to.isoformat() if request.date_to else "",
-            topic,
+            topic, **space,
         )
     except ChatServiceError as error:
         raise _error(error) from None
@@ -135,6 +143,7 @@ async def summarize(request: SummaryRequest, user: User = Depends(journal_user))
 async def days(
     date_from: date = Query(alias="from"),
     date_to: date = Query(alias="to"),
+    space_id: str = "",
     user: User = Depends(journal_user),
 ):
     """The days that have entries, with how many and the day's average mood:
@@ -143,8 +152,10 @@ async def days(
     if date_to < date_from or date_to - date_from > timedelta(days=MAX_DAYS_SPAN):
         raise HTTPException(status_code=400, detail="Choose a shorter stretch of days.")
 
+    space = await within(space_id, user)
+
     try:
-        return {"days": await chat_client.journal_days(user.id, date_from.isoformat(), date_to.isoformat())}
+        return {"days": await chat_client.journal_days(user.id, date_from.isoformat(), date_to.isoformat(), **space)}
     except ChatServiceError as error:
         raise _error(error) from None
 
@@ -165,15 +176,22 @@ async def save_entry(entry_id: str, entry: Entry, user: User = Depends(journal_u
     save never makes a second one."""
 
     entry_id = _checked_id(entry_id)
+    space = await within(entry.space_id, user)
 
     try:
         return await chat_client.save_journal(
             user.id, entry_id, entry.title, entry.content, entry.entry_date.isoformat(),
             **({"mood": entry.mood} if entry.mood else {}),
             **({"tags": entry.tags} if entry.tags else {}),
+            **space,
         )
     except ChatServiceError as error:
         raise _error(error) from None
+
+
+@router.put("/{entry_id}/space")
+async def move_entry(entry_id: str, body: SpaceChoice, user: User = Depends(journal_user)):
+    return await move_item("MoveJournalEntry", _checked_id(entry_id), body, user)
 
 
 @router.delete("/{entry_id}", status_code=204)

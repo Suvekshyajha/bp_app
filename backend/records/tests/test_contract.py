@@ -21,7 +21,7 @@ EXPECTED_RPCS = {
     "SaveStudyCards", "DueStudyCards", "ListStudyCards", "ReviewStudyCard", "StudyCounts", "DeleteStudyCard",
     "DeleteStudyCardsForDocument", "UpdateStudyCard",
     # spaces
-    "CreateSpace", "ListSpaces", "GetSpace", "RenameSpace", "DeleteSpace",
+    "CreateSpace", "ListSpaces", "GetSpace", "RenameSpace", "DeleteSpace", "MoveTrackerList", "MoveJournalEntry",
     "Health",
 }
 

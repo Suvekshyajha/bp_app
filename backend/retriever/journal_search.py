@@ -71,11 +71,11 @@ def _query_vector(query: str) -> list[float]:
     return found
 
 
-def _entry_vectors(user_id: str, date_from, date_to) -> list[tuple[str, list[float]]]:
+def _entry_vectors(user_id: str, date_from, date_to, space_id: str = "") -> list[tuple[str, list[float]]]:
     """This user's vectors. Which entries exist is always asked of the
     database; only unchanged ones come from memory."""
 
-    versions = journal_repo.vector_versions(user_id, date_from, date_to)
+    versions = journal_repo.vector_versions(user_id, date_from, date_to, space_id)
     known = {}
 
     for entry_id, updated_at in versions:
@@ -136,14 +136,14 @@ def _similarity(a: list[float], b: list[float]) -> float:
     return sum(x * y for x, y in zip(a, b)) / size if size else 0.0
 
 
-def _ranked(user_id: str, query: str, date_from, date_to) -> list[str]:
+def _ranked(user_id: str, query: str, date_from, date_to, space_id: str = "") -> list[str]:
     index_missing(user_id)
     wanted = _query_vector(query)
 
     scored = sorted(
         (
             (_similarity(wanted, vector), entry_id)
-            for entry_id, vector in _entry_vectors(user_id, date_from, date_to)
+            for entry_id, vector in _entry_vectors(user_id, date_from, date_to, space_id)
         ),
         reverse=True,
     )
@@ -155,7 +155,9 @@ def _ranked(user_id: str, query: str, date_from, date_to) -> list[str]:
     return [entry_id for score, entry_id in scored if score >= floor]
 
 
-async def search(user_id: str, query: str, date_from=None, date_to=None, limit: int = 5) -> dict:
+async def search(
+    user_id: str, query: str, date_from=None, date_to=None, limit: int = 5, space_id: str = "",
+) -> dict:
     """The same shape as journal_repo.list_entries, best match first. Entries
     holding the words themselves always count."""
 
@@ -163,18 +165,21 @@ async def search(user_id: str, query: str, date_from=None, date_to=None, limit: 
     query = _FILLER.sub("", query) or query
 
     if not query:
-        return await asyncio.to_thread(journal_repo.list_entries, user_id, "", date_from, date_to, limit)
+        return await asyncio.to_thread(
+            journal_repo.list_entries, user_id, "", date_from, date_to, limit, space_id=space_id
+        )
 
     try:
         ids = await asyncio.wait_for(
-            asyncio.to_thread(_ranked, user_id, query, date_from, date_to), TIMEOUT_SECONDS
+            asyncio.to_thread(_ranked, user_id, query, date_from, date_to, space_id), TIMEOUT_SECONDS
         )
     except Exception as error:
         logger.warning("Journal topic search failed (%s)", type(error).__name__)
         raise SearchUnavailable() from None
 
     worded = await asyncio.to_thread(
-        journal_repo.list_entries, user_id, query, date_from, date_to, journal_repo.MAX_ENTRIES_PER_USER
+        journal_repo.list_entries, user_id, query, date_from, date_to, journal_repo.MAX_ENTRIES_PER_USER,
+        space_id=space_id,
     )
     ids = list(dict.fromkeys([item["id"] for item in worded["items"]] + ids))
     items = await asyncio.to_thread(journal_repo.items_by_ids, user_id, ids[:limit], limit)

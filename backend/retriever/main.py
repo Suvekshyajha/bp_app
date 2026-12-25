@@ -947,13 +947,14 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         limit = max(1, min(request.limit or 5, journal_repo.MAX_ENTRIES_PER_USER))
         mood = request.mood if 1 <= request.mood <= 5 else 0
         tag = " ".join(strip_hidden_characters(request.tag or "").split())[: journal_repo.MAX_TAG_CHARS]
+        space_id = await checked_space(request.space_id, context)
 
         if request.topic:
             wide = journal_repo.MAX_ENTRIES_PER_USER if (mood or tag) else limit
 
             try:
                 found = await journal_search.search(
-                    request.user_id, request.query, date_from, date_to, wide
+                    request.user_id, request.query, date_from, date_to, wide, space_id=space_id,
                 )
             except journal_search.SearchUnavailable:
                 await context.abort(grpc.StatusCode.UNAVAILABLE, "Topic search is unavailable.")
@@ -969,7 +970,7 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         else:
             found = await asyncio.to_thread(
                 journal_repo.list_entries, request.user_id, request.query, date_from, date_to, limit,
-                mood, tag,
+                mood, tag, space_id,
             )
         return chat_pb2.ListJournalResponse(
             entries=[to_journal_entry(item) for item in found["items"]],
@@ -989,11 +990,13 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         if not request.user_id or not request.id:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id and id are required")
 
+        space_id = await checked_space(request.space_id, context)
+
         try:
             item = await asyncio.to_thread(
                 journal_repo.save_entry, request.user_id, request.id, request.title,
                 request.content, date.fromisoformat(request.entry_date),
-                request.mood, list(request.tags),
+                request.mood, list(request.tags), space_id,
             )
         except journal_repo.EntryNotFound:
             await context.abort(grpc.StatusCode.NOT_FOUND, "Entry not found.")
@@ -1024,7 +1027,8 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         except ValueError:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid date.")
 
-        days = await asyncio.to_thread(journal_repo.day_summaries, request.user_id, first, last)
+        space_id = await checked_space(request.space_id, context)
+        days = await asyncio.to_thread(journal_repo.day_summaries, request.user_id, first, last, space_id)
         return chat_pb2.JournalDaysResponse(days=[
             chat_pb2.JournalDay(entry_date=d["entry_date"].isoformat(), count=d["count"], mood=d["mood"])
             for d in days
@@ -1040,10 +1044,13 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         except ValueError:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid date.")
 
+        space_id = await checked_space(request.space_id, context)
+
         try:
             done = await summarize_journal(
                 request.user_id, entry_id=request.entry_id, date_from=date_from,
                 date_to=date_to, topic=strip_hidden_characters(request.topic or "")[:100],
+                space_id=space_id,
             )
         except journal_repo.EntryNotFound:
             await context.abort(grpc.StatusCode.NOT_FOUND, "Entry not found.")
@@ -1200,7 +1207,8 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         if not request.user_id:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required")
 
-        found = await asyncio.to_thread(tracker_lists.all_lists, request.user_id)
+        space_id = await checked_space(request.space_id, context)
+        found = await asyncio.to_thread(tracker_lists.all_lists, request.user_id, space_id)
 
         return chat_pb2.ListTrackerListsResponse(lists=[_list_item(request.user_id, item) for item in found])
 
@@ -1213,10 +1221,14 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
                 f"A list needs a name of 1 to {tracker_lists.MAX_NAME_CHARS} characters and a kind.",
             )
 
+        space_id = await checked_space(request.space_id, context)
+
         try:
             made = await asyncio.to_thread(
-                tracker_lists.create_list, request.user_id, name, request.kind, request.checklist,
+                tracker_lists.create_list, request.user_id, name, request.kind, request.checklist, space_id,
             )
+        except tracker_lists.SpaceNotFound:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Space not found.")
         except tracker_lists.KindsOff:
             await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "These list types are switched off.")
 
@@ -1388,6 +1400,7 @@ def _list_item(user_id: str, found: dict):
     return chat_pb2.TrackerListItem(
         user_id=user_id, id=found["id"], name=found["name"], kind=found["kind"],
         is_default=found["is_default"], count=found["count"], checklist=found["checklist"],
+        space_id=found["space_id"],
     )
 
 
@@ -1491,6 +1504,7 @@ def to_journal_entry(item: dict):
         entry_date=item["entry_date"].isoformat(),
         mood=item.get("mood", 0),
         tags=item.get("tags", []),
+        space_id=item.get("space_id", ""),
     )
 
 

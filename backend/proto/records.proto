@@ -102,6 +102,9 @@ service RecordsService {
     rpc RenameSpace (SpaceRequest) returns (Space);
     // Clears the tag on the lists and entries in it; never deletes them
     rpc DeleteSpace (SpaceIdRequest) returns (DeletedResponse);
+    // Put a list (its records go with it) or an entry in a space, "" = in none. NOT_FOUND names what is missing
+    rpc MoveTrackerList (MoveToSpaceRequest) returns (MoveToSpaceResponse);
+    rpc MoveJournalEntry (MoveToSpaceRequest) returns (MoveToSpaceResponse);
 
     rpc Health (HealthRequest) returns (HealthResponse);
 }
@@ -142,6 +145,7 @@ message JournalEntry {
     int32 mood = 7;              // 0 = none given, else 1-5
     repeated string tags = 8;
     google.protobuf.Timestamp updated_at = 9;
+    string space_id = 10;        // "" = in no space
 }
 
 message ListJournalRequest {
@@ -152,11 +156,12 @@ message ListJournalRequest {
     int32 limit = 5;
     int32 mood = 6;
     string tag = 7;
+    string space_id = 8;         // "" = every space
 }
 
 message ListJournalResponse {
     repeated JournalEntry entries = 1;
-    int32 total = 2;     // all of the user's entries
+    int32 total = 2;     // all of the user's entries (in the space asked for)
     int32 matched = 3;   // how many fit the search and dates
 }
 
@@ -173,6 +178,7 @@ message SaveJournalRequest {
     string entry_date = 5;
     int32 mood = 6;
     repeated string tags = 7;
+    string space_id = 8;         // for a new entry; one that exists keeps its own
 }
 
 message SaveJournalFromChatRequest {
@@ -194,6 +200,7 @@ message JournalRangeRequest {
     string user_id = 1;
     string date_from = 2;
     string date_to = 3;
+    string space_id = 4;         // "" = every space
 }
 
 message JournalDay {
@@ -270,6 +277,7 @@ message JournalVectorVersionsRequest {
     string user_id = 1;
     string date_from = 2;
     string date_to = 3;
+    string space_id = 4;         // "" = every space
 }
 
 message JournalVectorVersion {
@@ -437,6 +445,7 @@ message TrackerList {
     bool checklist = 6;
     string budget = 7;           // a decimal number as text, empty = no budget
     string budget_unit = 8;
+    string space_id = 9;         // "" = in no space
 }
 
 message TrackerListResponse {
@@ -458,6 +467,7 @@ message CreateTrackerListRequest {
     string name = 2;
     string kind = 3;
     bool checklist = 4;
+    string space_id = 5;
 }
 
 message RenameTrackerListRequest {
@@ -642,6 +652,14 @@ message SpaceIdRequest {
     string user_id = 1;
     string id = 2;
 }
+
+message MoveToSpaceRequest {
+    string user_id = 1;
+    string id = 2;               // the list or entry
+    string space_id = 3;         // "" = in no space
+}
+
+message MoveToSpaceResponse {}
 
 message ListSpacesResponse {
     repeated Space spaces = 1;   // the oldest first

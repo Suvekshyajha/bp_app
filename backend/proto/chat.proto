@@ -465,6 +465,7 @@ message JournalEntry {
     string preview = 6;      // set in lists only
     int32 mood = 7;          // 1 to 5, 0 = none
     repeated string tags = 8;
+    string space_id = 9;     // "" = in no space; in a save only for a new entry
 }
 
 message ListJournalRequest {
@@ -476,11 +477,12 @@ message ListJournalRequest {
     bool topic = 6;          // true = find the query by meaning, not by its words
     int32 mood = 7;          // only entries with this mood, 0 = any
     string tag = 8;          // only entries with this tag, empty = any
+    string space_id = 9;     // "" = every space
 }
 
 message ListJournalResponse {
     repeated JournalEntry entries = 1;
-    int32 total = 2;         // all of the user's entries
+    int32 total = 2;         // all of the user's entries (in the space asked for)
     int32 matched = 3;       // how many fit the search and dates
 }
 
@@ -495,6 +497,7 @@ message JournalDaysRequest {
     string user_id = 1;
     string date_from = 2;    // YYYY-MM-DD
     string date_to = 3;
+    string space_id = 4;     // "" = every space
 }
 
 message JournalDay {
@@ -513,6 +516,7 @@ message SummarizeJournalRequest {
     string date_from = 3;    // YYYY-MM-DD, empty = no limit
     string date_to = 4;
     string topic = 5;        // empty = every entry in the dates
+    string space_id = 6;     // "" = every space; ignored with an entry_id
 }
 
 message SummaryEntry {
@@ -610,10 +614,12 @@ message TrackerListItem {
     bool is_default = 5;
     int32 count = 6;         // how many records it holds
     bool checklist = 7;      // spending lists only: items are ticked off, and a price may be 0 (not known yet)
+    string space_id = 8;     // "" = in no space; ignored when renaming
 }
 
 message ListTrackerListsRequest {
     string user_id = 1;
+    string space_id = 2;     // "" = every list
 }
 
 message ListTrackerListsResponse {

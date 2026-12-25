@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import func
 
+import space_repo
 from common.sanitize import strip_hidden_characters
 from database import SessionLocal
 from models import JournalEntry
@@ -109,7 +110,14 @@ def _entry(row: JournalEntry) -> dict:
         "updated_at": row.updated_at,
         "mood": _read_mood(row.mood),
         "tags": _read_tags(row.tags),
+        "space_id": row.space_id or "",
     }
+
+
+def _in(space_id: str) -> list:
+    """The filter for one space; none for ""."""
+
+    return [JournalEntry.space_id == space_id] if space_id else []
 
 
 def _checked(title: str, content: str, day: date) -> tuple[str, str]:
@@ -131,10 +139,11 @@ def _checked(title: str, content: str, day: date) -> tuple[str, str]:
 
 def save_entry(
     user_id: str, entry_id: str, title: str, content: str, day: date,
-    mood: int = 0, tags: list[str] | None = None,
+    mood: int = 0, tags: list[str] | None = None, space_id: str = "",
 ) -> dict:
     """Add the entry, or change it when this user already has this id. The
-    browser chooses the id, so repeating a save never makes a second entry."""
+    browser chooses the id, so repeating a save never makes a second entry.
+    A new entry is made in `space_id`; one that exists keeps its own."""
 
     title, content = _checked(title, content, day)
     mood = _checked_mood(mood)
@@ -149,7 +158,9 @@ def save_entry(
             if count >= MAX_ENTRIES_PER_USER:
                 raise TooManyEntries()
 
-            row = JournalEntry(id=entry_id, user_id=user_id, created_at=_now())
+            row = JournalEntry(
+                id=entry_id, user_id=user_id, created_at=_now(), space_id=space_repo.checked(db, user_id, space_id),
+            )
             db.add(row)
 
         elif row.user_id != user_id:
@@ -245,23 +256,25 @@ def get_entry(user_id: str, entry_id: str) -> dict:
         return _entry(row)
 
 
-def days_with_entries(user_id: str, date_from: date, date_to: date) -> list[date]:
+def days_with_entries(user_id: str, date_from: date, date_to: date, space_id: str = "") -> list[date]:
     """The days in this range that have an entry, newest first."""
 
     with SessionLocal() as db:
         rows = db.query(JournalEntry.entry_date).filter(
             JournalEntry.user_id == user_id, JournalEntry.entry_date >= date_from, JournalEntry.entry_date <= date_to,
+            *_in(space_id),
         ).distinct().order_by(JournalEntry.entry_date.desc()).all()
 
     return [row[0] for row in rows]
 
 
-def ids_between(user_id: str, date_from: date, date_to: date) -> list[dict]:
+def ids_between(user_id: str, date_from: date, date_to: date, space_id: str = "") -> list[dict]:
     """[{"id", "date", "preview"}] of the entries on these days, newest first."""
 
     with SessionLocal() as db:
         rows = db.query(JournalEntry).filter(
             JournalEntry.user_id == user_id, JournalEntry.entry_date >= date_from, JournalEntry.entry_date <= date_to,
+            *_in(space_id),
         ).order_by(JournalEntry.entry_date.desc(), JournalEntry.created_at.desc()).all()
 
         return [{"id": row.id, "date": row.entry_date, "preview": " ".join((row.content or "").split())[:40]} for row in rows]
@@ -314,7 +327,8 @@ def delete_entry(user_id: str, entry_id: str) -> bool:
 
 def _list_item(row: JournalEntry, limit: int) -> dict:
     item = {"id": row.id, "title": row.title, "entry_date": row.entry_date,
-            "preview": _preview(row.content), "mood": _read_mood(row.mood), "tags": _read_tags(row.tags)}
+            "preview": _preview(row.content), "mood": _read_mood(row.mood), "tags": _read_tags(row.tags),
+            "space_id": row.space_id or ""}
 
     if limit <= FULL_TEXT_LIMIT:
         item["content"] = row.content
@@ -365,12 +379,12 @@ def set_vector(user_id: str, entry_id: str, vector: str, updated_at) -> bool:
         return True
 
 
-def vector_versions(user_id: str, date_from: date | None, date_to: date | None) -> list[tuple]:
+def vector_versions(user_id: str, date_from: date | None, date_to: date | None, space_id: str = "") -> list[tuple]:
     """(id, updated_at) of this user's embedded entries in the date range."""
 
     with SessionLocal() as db:
         mine = db.query(JournalEntry.id, JournalEntry.updated_at).filter(
-            JournalEntry.user_id == user_id, JournalEntry.vector.isnot(None)
+            JournalEntry.user_id == user_id, JournalEntry.vector.isnot(None), *_in(space_id)
         )
 
         if date_from:
@@ -397,14 +411,15 @@ def _count(query) -> int:
 def list_entries(
     user_id: str, query: str = "", date_from: date | None = None,
     date_to: date | None = None, limit: int = 5, mood: int = 0, tag: str = "",
+    space_id: str = "",
 ) -> dict:
     """{"items": previews, newest date first, "total": all of the user's
-    entries, "matched": how many fit the search and dates}"""
+    entries (in the space, if one is given), "matched": how many fit the search and dates}"""
 
     words = (query or "").casefold().split()
 
     with SessionLocal() as db:
-        mine = db.query(JournalEntry).filter(JournalEntry.user_id == user_id)
+        mine = db.query(JournalEntry).filter(JournalEntry.user_id == user_id, *_in(space_id))
         total = _count(mine)
 
         if date_from:
@@ -440,7 +455,7 @@ def list_entries(
     return {"items": items, "total": total, "matched": matched}
 
 
-def day_summaries(user_id: str, date_from: date, date_to: date) -> list[dict]:
+def day_summaries(user_id: str, date_from: date, date_to: date, space_id: str = "") -> list[dict]:
     """For each day with entries: how many, and the average mood (0 = none
     given). Only dates and moods are read, never the text."""
 
@@ -451,6 +466,7 @@ def day_summaries(user_id: str, date_from: date, date_to: date) -> list[dict]:
                 JournalEntry.user_id == user_id,
                 JournalEntry.entry_date >= date_from,
                 JournalEntry.entry_date <= date_to,
+                *_in(space_id),
             )
             .all()
         )

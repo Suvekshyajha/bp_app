@@ -30,6 +30,10 @@ class TooManySpaces(Exception):
     pass
 
 
+class SpaceNotFound(Exception):
+    """No such space, or someone else's (the same answer)."""
+
+
 def _dict(row: Space) -> dict:
     return {"id": row.id, "name": row.name, "created_at": row.created_at}
 
@@ -88,6 +92,34 @@ def get(user_id: str, space_id: str) -> dict | None:
         row = _mine(db, user_id).filter(Space.id == space_id).first()
 
         return _dict(row) if row else None
+
+
+def checked(db, user_id: str, space_id: str) -> str | None:
+    """The tag to store for this space (None for ""). Raises SpaceNotFound."""
+
+    if not space_id:
+        return None
+
+    if _mine(db, user_id).filter(Space.id == space_id).first() is None:
+        raise SpaceNotFound
+
+    return space_id
+
+
+def move(model, user_id: str, item_id: str, space_id: str) -> bool:
+    """Put one of the user's lists or entries (one of TAGGED) in a space, or in none with "". False when the
+    item is not theirs. Raises SpaceNotFound. Nothing else about the item changes."""
+
+    with SessionLocal() as db:
+        row = db.query(model).filter(model.user_id == user_id, model.id == item_id).first()
+
+        if row is None:
+            return False
+
+        row.space_id = checked(db, user_id, space_id)
+        db.commit()
+
+        return True
 
 
 def rename(user_id: str, space_id: str, name: str) -> dict | None:

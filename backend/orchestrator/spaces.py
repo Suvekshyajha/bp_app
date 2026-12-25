@@ -36,6 +36,10 @@ class SpaceBody(BaseModel):
     name: Annotated[str, StringConstraints(max_length=200)]
 
 
+class SpaceChoice(BaseModel):
+    space_id: str | None  # null = in no space; it must be named, so an empty body changes nothing
+
+
 def spaces_user(user: User = Depends(get_current_user)) -> User:
     allowed, retry_after = spaces_limiter.allow(user.id)
 
@@ -78,6 +82,32 @@ async def verified_space(space_id: str | None, user: User) -> str | None:
     await _ask("GetSpace", records_pb2.SpaceIdRequest(id=space_id), user.id)
 
     return space_id
+
+
+async def move_item(method: str, item_id: str, choice: SpaceChoice, user: User) -> dict:
+    """Put a list or a journal entry in one of the user's spaces, or in none. Records keeps both and checks
+    both ids, and its own fixed text says which one is missing."""
+
+    space_id = _checked_id(choice.space_id) if choice.space_id else ""
+
+    try:
+        await records_client.ask(method, records_pb2.MoveToSpaceRequest(id=item_id, space_id=space_id), user.id)
+    except records_client.RecordsRefused as error:
+        if error.code == grpc.StatusCode.NOT_FOUND:
+            raise HTTPException(status_code=404, detail=error.details or NOT_FOUND) from None
+        raise HTTPException(status_code=503, detail=UNAVAILABLE) from None
+    except records_client.RecordsDown:
+        raise HTTPException(status_code=503, detail=UNAVAILABLE) from None
+
+    return {"id": item_id, "space_id": space_id}
+
+
+async def within(space_id: str | None, user: User) -> dict:
+    """verified_space as the argument for a chat_client call; empty when no space was named."""
+
+    space = await verified_space(space_id, user)
+
+    return {"space_id": space} if space else {}
 
 
 def _space(item) -> dict:

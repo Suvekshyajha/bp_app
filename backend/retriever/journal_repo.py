@@ -83,14 +83,15 @@ def clean_tags(tags) -> list[str]:
 
 def save_entry(
     user_id: str, entry_id: str, title: str, content: str, day: date, mood: int = 0, tags: list[str] | None = None,
+    space_id: str = "",
 ) -> dict:
-    """Add the entry, or change it when this user already has this id."""
+    """Add the entry (in `space_id`), or change it when this user already has this id (it keeps its space)."""
 
     clean_tags(tags)  # a bad tag is refused here with the same words as before
 
     return convert.journal_entry(_call("SaveJournal", records_pb2.SaveJournalRequest(
         user_id=user_id, id=entry_id, title=title or "", content=content or "", entry_date=convert.iso(day),
-        mood=int(mood or 0), tags=list(tags or []),
+        mood=int(mood or 0), tags=list(tags or []), space_id=space_id,
     )))
 
 
@@ -188,9 +189,9 @@ def set_vector(user_id: str, entry_id: str, vector: str, updated_at) -> bool:
     )).stored
 
 
-def vector_versions(user_id: str, date_from: date | None, date_to: date | None) -> list[tuple]:
+def vector_versions(user_id: str, date_from: date | None, date_to: date | None, space_id: str = "") -> list[tuple]:
     reply = records_client.call("JournalVectorVersions", records_pb2.JournalVectorVersionsRequest(
-        user_id=user_id, date_from=convert.iso(date_from), date_to=convert.iso(date_to),
+        user_id=user_id, date_from=convert.iso(date_from), date_to=convert.iso(date_to), space_id=space_id,
     ))
 
     return [(v.id, convert.moment(v.updated_at)) for v in reply.versions]
@@ -207,21 +208,21 @@ def read_vectors(user_id: str, entry_ids: list[str]) -> list[tuple[str, str]]:
 
 def list_entries(
     user_id: str, query: str = "", date_from: date | None = None, date_to: date | None = None,
-    limit: int = 5, mood: int = 0, tag: str = "",
+    limit: int = 5, mood: int = 0, tag: str = "", space_id: str = "",
 ) -> dict:
-    """{"items": previews, newest date first, "total": all of the user's entries, "matched": how many fit}"""
+    """{"items": previews, newest date first, "total": all of the user's entries (in the space, if given), "matched": how many fit}"""
 
     reply = records_client.call("ListJournal", records_pb2.ListJournalRequest(
         user_id=user_id, query=query or "", date_from=convert.iso(date_from), date_to=convert.iso(date_to),
-        limit=limit, mood=mood or 0, tag=tag or "",
+        limit=limit, mood=mood or 0, tag=tag or "", space_id=space_id,
     ))
 
     return {"items": [convert.journal_item(e) for e in reply.entries], "total": reply.total, "matched": reply.matched}
 
 
-def day_summaries(user_id: str, date_from: date, date_to: date) -> list[dict]:
+def day_summaries(user_id: str, date_from: date, date_to: date, space_id: str = "") -> list[dict]:
     reply = records_client.call("JournalDays", records_pb2.JournalRangeRequest(
-        user_id=user_id, date_from=convert.iso(date_from), date_to=convert.iso(date_to),
+        user_id=user_id, date_from=convert.iso(date_from), date_to=convert.iso(date_to), space_id=space_id,
     ))
 
     return [{"entry_date": convert.day(d.entry_date), "count": d.count, "mood": round(d.mood, 2)} for d in reply.days]

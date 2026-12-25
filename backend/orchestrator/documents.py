@@ -15,7 +15,6 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel
 from starlette.datastructures import UploadFile
 
 import chat_client
@@ -24,7 +23,7 @@ from auth import get_current_user
 from ingest_client import IngestError
 from models import User
 from rate_limit import doc_upload_limiter
-from spaces import spaces_user, verified_space
+from spaces import SpaceChoice, spaces_user, verified_space
 
 logger = logging.getLogger(__name__)
 
@@ -97,10 +96,6 @@ def checked_document_id(document_id: str) -> str:
         return str(uuid.UUID(document_id))
     except ValueError:
         raise HTTPException(status_code=404, detail="Document not found.") from None
-
-
-class SpaceChoice(BaseModel):
-    space_id: str | None  # null = in no space; it must be named, so an empty body changes nothing
 
 
 @router.post("")

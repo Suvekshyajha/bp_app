@@ -9,6 +9,7 @@ filters by user_id.
 import uuid
 from datetime import datetime, timezone
 
+import space_repo
 from database import SessionLocal
 from models import TrackerList, TrackerRecord
 
@@ -34,6 +35,7 @@ def _dict(row: TrackerList, count: int = 0) -> dict:
     return {
         "id": row.id, "name": row.name, "kind": row.kind, "is_default": bool(row.is_default), "count": count,
         "checklist": bool(row.checklist), "budget": row.budget or "", "budget_unit": row.budget_unit or "",
+        "space_id": row.space_id or "",
     }
 
 
@@ -115,9 +117,9 @@ def _taken(rows, name: str, except_id: str | None = None) -> bool:
     return any(_key(row.name) == _key(name) and row.id != except_id for row in rows)
 
 
-def create_list(user_id: str, name: str, kind: str, checklist: bool = False) -> dict | None:
+def create_list(user_id: str, name: str, kind: str, checklist: bool = False, space_id: str = "") -> dict | None:
     """A new list (a checklist only if it is a spending list), or None when the name or kind is not valid, the name is
-    already used (ignoring case), or the user is at the cap."""
+    already used (ignoring case), or the user is at the cap. Raises SpaceNotFound."""
 
     name = clean_name(name)
 
@@ -126,6 +128,7 @@ def create_list(user_id: str, name: str, kind: str, checklist: bool = False) -> 
 
     with SessionLocal() as db:
         _ensure_default(db, user_id)
+        space = space_repo.checked(db, user_id, space_id)
         rows = _mine(db, user_id).all()
 
         if len(rows) >= MAX_LISTS_PER_USER or _taken(rows, name):
@@ -134,6 +137,7 @@ def create_list(user_id: str, name: str, kind: str, checklist: bool = False) -> 
         row = TrackerList(
             id=str(uuid.uuid4()), user_id=user_id, name=name, kind=kind, is_default=False,
             checklist=bool(checklist) and kind == "spending", created_at=datetime.now(timezone.utc),
+            space_id=space,
         )
         db.add(row)
         db.commit()

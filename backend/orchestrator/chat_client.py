@@ -763,17 +763,17 @@ def _journal_entry(item) -> dict:
 
 async def list_journal(
     user_id: str, query: str, date_from: str, date_to: str, limit: int, topic: bool = False,
-    mood: int = 0, tag: str = "",
+    mood: int = 0, tag: str = "", space_id: str = "",
 ) -> dict:
     response = await _history_call("ListJournal", chat_pb2.ListJournalRequest(
         user_id=user_id, query=query, date_from=date_from, date_to=date_to, limit=limit, topic=topic,
-        mood=mood, tag=tag,
+        mood=mood, tag=tag, space_id=space_id,
     ))
     return {
         "items": [
             {
                 "id": e.id, "title": e.title, "entry_date": e.entry_date, "preview": e.preview,
-                "mood": e.mood or None, "tags": list(e.tags),
+                "mood": e.mood or None, "tags": list(e.tags), "space_id": e.space_id,
                 # Short lists carry the full text (the same limit as the chat service)
                 **({"content": e.content} if limit <= JOURNAL_FULL_TEXT_LIMIT else {}),
             }
@@ -791,18 +791,18 @@ async def get_journal(user_id: str, entry_id: str) -> dict:
 
 async def save_journal(
     user_id: str, entry_id: str, title: str, content: str, entry_date: str,
-    mood: int = 0, tags: list[str] | None = None,
+    mood: int = 0, tags: list[str] | None = None, space_id: str = "",
 ) -> dict:
     request = chat_pb2.JournalEntry(
         user_id=user_id, id=entry_id, title=title, content=content, entry_date=entry_date,
-        mood=mood, tags=tags or [],
+        mood=mood, tags=tags or [], space_id=space_id,
     )
     return _journal_entry(await _history_call("SaveJournal", request))
 
 
-async def journal_days(user_id: str, date_from: str, date_to: str) -> list[dict]:
+async def journal_days(user_id: str, date_from: str, date_to: str, space_id: str = "") -> list[dict]:
     response = await _history_call("JournalDays", chat_pb2.JournalDaysRequest(
-        user_id=user_id, date_from=date_from, date_to=date_to,
+        user_id=user_id, date_from=date_from, date_to=date_to, space_id=space_id,
     ))
     return [{"date": d.entry_date, "count": d.count, "mood": d.mood or None} for d in response.days]
 
@@ -824,7 +824,7 @@ def _record(r) -> dict:
 def _list(item) -> dict:
     return {
         "id": item.id, "name": item.name, "kind": item.kind, "is_default": item.is_default, "count": item.count,
-        "checklist": item.checklist,
+        "checklist": item.checklist, "space_id": item.space_id,
     }
 
 
@@ -872,15 +872,18 @@ async def record_units(user_id: str) -> list[str]:
     return list(response.units)
 
 
-async def tracker_lists(user_id: str) -> list[dict]:
-    response = await _history_call("ListTrackerLists", chat_pb2.ListTrackerListsRequest(user_id=user_id))
+async def tracker_lists(user_id: str, space_id: str = "") -> list[dict]:
+    request = chat_pb2.ListTrackerListsRequest(user_id=user_id, space_id=space_id)
+    response = await _history_call("ListTrackerLists", request)
     return [_list(item) for item in response.lists]
 
 
-async def create_tracker_list(user_id: str, name: str, kind: str, *, checklist: bool = False) -> dict:
-    return _list(await _history_call(
-        "CreateTrackerList", chat_pb2.TrackerListItem(user_id=user_id, name=name, kind=kind, checklist=checklist),
-    ))
+async def create_tracker_list(
+    user_id: str, name: str, kind: str, *, checklist: bool = False, space_id: str = "",
+) -> dict:
+    return _list(await _history_call("CreateTrackerList", chat_pb2.TrackerListItem(
+        user_id=user_id, name=name, kind=kind, checklist=checklist, space_id=space_id,
+    )))
 
 
 async def rename_tracker_list(user_id: str, list_id: str, name: str) -> dict:
@@ -901,11 +904,13 @@ async def clear_tracker_list(user_id: str, list_id: str) -> bool:
 
 async def summarize_journal(
     user_id: str, entry_id: str = "", date_from: str = "", date_to: str = "", topic: str = "",
+    space_id: str = "",
 ) -> dict:
     response = await _history_call(
         "SummarizeJournal",
         chat_pb2.SummarizeJournalRequest(
             user_id=user_id, entry_id=entry_id, date_from=date_from, date_to=date_to, topic=topic,
+            space_id=space_id,
         ),
         timeout=SUMMARY_TIMEOUT_SECONDS,
     )

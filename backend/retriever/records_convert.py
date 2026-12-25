@@ -61,7 +61,7 @@ def tracker_list(message) -> dict:
     return {
         "id": message.id, "name": message.name, "kind": message.kind, "is_default": message.is_default,
         "count": message.count, "checklist": message.checklist, "budget": message.budget,
-        "budget_unit": message.budget_unit,
+        "budget_unit": message.budget_unit, "space_id": message.space_id,
     }
 
 
@@ -70,7 +70,7 @@ def journal_item(message) -> dict:
 
     item = {
         "id": message.id, "title": message.title, "entry_date": day(message.entry_date), "preview": message.preview,
-        "mood": message.mood, "tags": list(message.tags),
+        "mood": message.mood, "tags": list(message.tags), "space_id": message.space_id,
     }
 
     if message.has_content:
@@ -85,4 +85,5 @@ def journal_entry(message) -> dict:
     return {
         "id": message.id, "title": message.title, "content": message.content, "entry_date": day(message.entry_date),
         "updated_at": moment(message.updated_at), "mood": message.mood, "tags": list(message.tags),
+        "space_id": message.space_id,
     }

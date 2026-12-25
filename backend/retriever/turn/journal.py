@@ -94,14 +94,16 @@ def _scope(asked: dict) -> str:
     return ", ".join(parts) or "your whole journal"
 
 
-async def _entries(user_id: str, asked: dict) -> tuple[list[dict], int]:
+async def _entries(user_id: str, asked: dict, space_id: str = "") -> tuple[list[dict], int]:
     """The matching entries in full (at most MAX_ENTRIES) and how many matched."""
 
+    within = {"space_id": space_id} if space_id else {}
+
     if asked["topic"]:
-        found = await journal_search.search(user_id, asked["topic"], asked["from"], asked["to"], MAX_ENTRIES)
+        found = await journal_search.search(user_id, asked["topic"], asked["from"], asked["to"], MAX_ENTRIES, **within)
     else:
         found = await asyncio.to_thread(
-            journal_repo.list_entries, user_id, "", asked["from"], asked["to"], MAX_ENTRIES
+            journal_repo.list_entries, user_id, "", asked["from"], asked["to"], MAX_ENTRIES, **within
         )
 
     entries = []
@@ -236,10 +238,10 @@ async def node_answer_journal(state: TurnState) -> dict:
 
 
 async def summarize(
-    user_id: str, *, entry_id: str = "", date_from=None, date_to=None, topic: str = "",
+    user_id: str, *, entry_id: str = "", date_from=None, date_to=None, topic: str = "", space_id: str = "",
 ) -> dict:
     """A short summary of one entry, or of the entries in some dates and on a
-    topic, for the Journal page. Nothing is saved in any chat. It is written
+    topic (of one space, if given), for the Journal page. Nothing is saved in any chat. It is written
     from those entries only, like an answer in chat. With no matching entry
     the text is empty and the model is not asked.
 
@@ -252,7 +254,7 @@ async def summarize(
         matched = 1
         question = "Summarize this journal entry."
     else:
-        entries, matched = await _entries(user_id, asked)
+        entries, matched = await _entries(user_id, asked, space_id)
         question = f"Summarize these journal entries (searched: {_scope(asked)}). Group them by theme or date."
 
     if not entries:

@@ -49,6 +49,10 @@ class KindsOff(Exception):
     """The records service has the extra list kinds switched off: nothing was made."""
 
 
+class SpaceNotFound(Exception):
+    """The space the list should be made in is not one of the user's: nothing was made."""
+
+
 def _answered(method: str, request):
     """The reply, or None when the service says no (a bad or used name, the cap, not the user's)."""
 
@@ -65,10 +69,10 @@ def default_list(user_id: str) -> dict:
     return convert.tracker_list(records_client.call("DefaultTrackerList", records_pb2.UserRequest(user_id=user_id)))
 
 
-def all_lists(user_id: str) -> list[dict]:
-    """The user's lists, the default first and the rest oldest first, each with its record count."""
+def all_lists(user_id: str, space_id: str = "") -> list[dict]:
+    """The user's lists (or those of one space), the default first and the rest oldest first, each with its record count."""
 
-    return _lists("ListTrackerLists", user_id)
+    return [item for item in _lists("ListTrackerLists", user_id) if not space_id or item["space_id"] == space_id]
 
 
 def existing(user_id: str) -> list[dict]:
@@ -81,21 +85,27 @@ def get_list(user_id: str, list_id: str) -> dict | None:
     return _one(records_client.call("GetTrackerList", records_pb2.TrackerListIdRequest(user_id=user_id, list_id=list_id)))
 
 
-def create_list(user_id: str, name: str, kind: str, checklist: bool = False) -> dict | None:
+def create_list(user_id: str, name: str, kind: str, checklist: bool = False, space_id: str = "") -> dict | None:
     """A new list (a checklist only if it is a spending list), or None when the name or kind is not valid, the name is
-    already used (ignoring case), or the user is at the cap."""
+    already used (ignoring case), or the user is at the cap. Raises SpaceNotFound."""
 
     try:
-        reply = _answered("CreateTrackerList", records_pb2.CreateTrackerListRequest(
-            user_id=user_id, name=name or "", kind=kind or "", checklist=bool(checklist),
+        reply = records_client.call("CreateTrackerList", records_pb2.CreateTrackerListRequest(
+            user_id=user_id, name=name or "", kind=kind or "", checklist=bool(checklist), space_id=space_id,
         ))
     except records_client.RecordsError as error:
         if error.code == grpc.StatusCode.FAILED_PRECONDITION:
             raise KindsOff from None
 
+        if error.code == grpc.StatusCode.NOT_FOUND:
+            raise SpaceNotFound from None
+
+        if error.code in _NO:
+            return None
+
         raise
 
-    return _one(reply) if reply else None
+    return _one(reply)
 
 
 def rename_list(user_id: str, list_id: str, name: str) -> dict | None:
