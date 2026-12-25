@@ -27,7 +27,7 @@
 .study-button:hover:not(:disabled) { border-color: var(--primary); background: var(--lavender); }
 .study-button:disabled { opacity: 0.55; cursor: not-allowed; }
 .study-button .icon { width: 18px; height: 18px; }
-.study-button--main { border-color: var(--action); background: var(--action); color: #fff; }
+.study-button--main { border-color: var(--action); background: var(--action); color: var(--on-action); }
 .study-button--main:hover:not(:disabled) { border-color: var(--action-hover); background: var(--action-hover); }
 .study-button--wide { width: 100%; padding: 0 8px; white-space: nowrap; }
 
@@ -114,7 +114,7 @@
 .study-modes label { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; padding: 0 14px; border-radius: var(--radius-md); font-size: var(--text-base); font-weight: 600; cursor: pointer; }
 .study-modes:has(legend:not(.sr-only)) label { min-width: 60px; border: 1px solid var(--control-border); }
 .study-modes label:hover { background: var(--border-soft); }
-.study-modes label.is-on { background: var(--action); color: #fff; }
+.study-modes label.is-on { background: var(--action); color: var(--on-action); }
 .study-modes label:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 /* Fields */
@@ -137,7 +137,7 @@
 .flash-progress progress::-webkit-progress-bar { background: var(--border-soft); }
 .flash-progress progress::-webkit-progress-value { background: var(--accent); }
 .flash-progress progress::-moz-progress-bar { background: var(--accent); }
-.flash { display: flex; min-height: 380px; flex-direction: column; justify-content: center; gap: 16px; padding: 36px clamp(20px, 5vw, 56px); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--surface); box-shadow: 0 10px 30px rgb(40 34 60 / 8%); text-align: center; cursor: pointer; }
+.flash { display: flex; min-height: 380px; flex-direction: column; justify-content: center; gap: 16px; padding: 36px clamp(20px, 5vw, 56px); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--surface); text-align: center; cursor: pointer; }
 .flash:not(.is-back):hover { border-color: var(--primary); }
 .flash.is-back { justify-content: flex-start; background: var(--surface); text-align: left; cursor: default; animation: flash-turn 0.28s var(--ease); }
 .flash-topic { align-self: center; margin: 0; padding: 4px 12px; border-radius: var(--radius-pill); background: var(--lavender); color: var(--primary); font-size: var(--text-md); font-weight: 700; }

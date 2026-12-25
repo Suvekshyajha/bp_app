@@ -62,4 +62,4 @@ button:active:not(:disabled), .workspace-link:active, .insights-action:active { 
 .confirm-buttons button { width: auto; min-height: 42px; margin: 0; padding: 0 18px; font-size: var(--text-md); }
 .confirm-cancel { border: 1px solid var(--control-border); border-radius: var(--radius-md); background: transparent; color: var(--text); font-weight: 600; cursor: pointer; }
 .confirm-cancel:hover { border-color: var(--primary); background: var(--lavender); }
-.primary-button.is-danger, .primary-button.is-danger:hover:not(:disabled) { background: #b3262f; color: #fff; }
+.primary-button.is-danger, .primary-button.is-danger:hover:not(:disabled) { background: var(--danger); color: var(--on-action); }
