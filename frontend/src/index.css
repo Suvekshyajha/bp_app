@@ -172,7 +172,6 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .conversation-heading span { display: grid; min-width: 22px; height: 20px; place-items: center; padding: 0 6px; border-radius: var(--radius-pill); font-size: var(--text-xs); letter-spacing: 0; }
 .conversation-nav { display: flex; min-height: 0; flex-direction: column; overflow-y: auto; scrollbar-width: thin; }
 .conversation-item { position: relative; display: flex; flex: 0 0 auto; align-items: center; border: 1px solid transparent; border-radius: var(--radius-md); transition: background-color 0.15s, border-color 0.15s; }
-.conversation-item.is-active { border-color: var(--border); background: var(--lavender); }
 .conversation-item.is-active::before { position: absolute; top: 9px; bottom: 9px; left: -1px; width: 3px; border-radius: var(--radius-pill); background: var(--primary); }
 .conversation-select { display: flex; min-width: 0; flex: 1; align-items: center; gap: 10px; border: 0; border-radius: var(--radius-md); background: transparent; cursor: pointer; text-align: left; }
 .conversation-icon { display: grid; place-items: center; }
@@ -207,7 +206,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .connection-status--offline .connection-dot { background: var(--error); }
 
 .error-banner { display: flex; align-items: center; gap: 10px; margin: 14px auto 0; padding: 11px 14px; background: var(--error-soft); color: var(--error-ink); line-height: 1.5; animation: rise-in 0.2s var(--ease); }
-.continue-banner { display: flex; flex-wrap: wrap; width: min(820px, calc(100% - 48px)); align-items: center; gap: 10px 12px; margin: 14px auto 0; padding: 12px 14px; border: 1px solid rgba(81, 70, 200, 0.22); border-radius: var(--radius-md); background: var(--lavender-soft); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+.continue-banner { display: flex; flex-wrap: wrap; width: min(820px, calc(100% - 48px)); align-items: center; gap: 10px 12px; margin: 14px auto 0; padding: 12px 14px; border: 1px solid rgba(67, 56, 202, 0.22); border-radius: var(--radius-md); background: var(--lavender-soft); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
 .continue-banner-mark { display: grid; width: 32px; height: 32px; flex: none; place-items: center; border-radius: var(--radius-md); background: var(--surface); color: var(--primary); }
 .continue-banner-text { flex: 1 1 260px; }
 .continue-banner-text strong { display: block; color: var(--text); font-size: var(--text-sm); }
@@ -386,7 +385,7 @@ a.web-row:focus-visible, .web-more:focus-visible { outline: 2px solid var(--prim
 .doc-chip-state { color: var(--warning-ink); font-weight: 700; }
 .doc-chip button { display: grid; width: 20px; height: 20px; flex: 0 0 20px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; transition: background-color 0.15s; }
 .doc-chip button .icon { width: 12px; height: 12px; }
-.doc-chip button:hover { background: rgba(81, 70, 200, 0.14); }
+.doc-chip button:hover { background: rgba(67, 56, 202, 0.14); }
 .doc-chip.is-busy { padding-right: 10px; }
 .doc-chip.is-error .doc-chip-name { max-width: 340px; white-space: normal; }
 .doc-spinner { width: 11px; height: 11px; flex: 0 0 11px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; opacity: 0.75; animation: spin 0.8s linear infinite; }
@@ -525,14 +524,16 @@ a.web-row:focus-visible, .web-more:focus-visible { outline: 2px solid var(--prim
    Warm paper, near-black text, thin borders, no glow. Layered on the rules
    above; light and dark share these rules and differ only in the variables. */
 :root {
-  --primary: #5146c8;        /* links, focus, text accents */
-  --primary-hover: #4438b5;
-  --action: #5146c8;         /* filled buttons, white text */
-  --action-hover: #4438b5;
+  --primary: #4338ca;        /* links, focus, text accents */
+  --primary-hover: #3730a3;
+  --action: #4338ca;         /* filled buttons, white text */
+  --action-hover: #3730a3;
   --on-action: #ffffff;      /* text on a filled button */
   --danger: #b3262f;         /* filled delete button */
   --accent: #7668e8;
-  --lavender: #eeeafe;       /* selected items, the user's messages */
+  --lavender: #eeeafe;       /* chosen filters, hover, icon tiles */
+  --bubble: #e0dcfa;         /* the user's messages */
+  --selected: #e4dfd3;       /* the open page and the open chat in the sidebar */
   --lavender-soft: #f5f3fd;
   --bg: #f5f3ee;             /* the page */
   --paper-deep: #efebe2;     /* sidebar and side panels */
@@ -557,7 +558,7 @@ a.web-row:focus-visible, .web-more:focus-visible { outline: 2px solid var(--prim
   --radius-lg: 12px;
   --radius-xl: 14px;
   --shadow-lg: 0 8px 28px rgba(40, 32, 18, 0.14); /* only for things that float */
-  --focus-ring: 0 0 0 3px rgba(81, 70, 200, 0.28);
+  --focus-ring: 0 0 0 3px rgba(67, 56, 202, 0.28);
   --page: 1240px;            /* every page but the chat */
   --gap: 20px;               /* between any two boxes */
   --column: 760px;           /* conversation and composer */
@@ -571,6 +572,8 @@ a.web-row:focus-visible, .web-more:focus-visible { outline: 2px solid var(--prim
   --action-hover: #6156d6;
   --accent: #9386f5;
   --lavender: #302b55;
+  --bubble: #302b55;
+  --selected: #2e2c3a;
   --lavender-soft: #262340;
   --bg: #14131f;
   --paper-deep: #100f1a;
@@ -623,7 +626,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .conversation-nav { flex: 1 0 200px; gap: 2px; margin: 0; padding: 0 0 10px; scrollbar-color: var(--control-border) transparent; }
 .conversation-item, .conversation-item.is-active { min-height: 42px; border: 0; border-radius: var(--radius-md); box-shadow: none; }
 .conversation-item:hover { background: var(--border-soft); }
-.conversation-item.is-active, .conversation-item.is-active:hover { background: var(--lavender); }
+.conversation-item.is-active, .conversation-item.is-active:hover { background: var(--selected); }
 .conversation-item.is-active::before { content: none; }
 .conversation-select { padding: 11px 8px 11px 10px; }
 .conversation-title { color: var(--text); font-size: var(--text-md); }
@@ -662,7 +665,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .message-bubble { font-size: var(--text-base); line-height: 1.72; }
 /* Replies read as text on the page; your own messages sit in a soft tint */
 .message-bubble--assistant { width: 100%; padding: 2px 0 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-.message-bubble--user { padding: 11px 16px 8px; border: 0; border-radius: var(--radius-lg); background: var(--lavender); box-shadow: none; color: var(--text); }
+.message-bubble--user { padding: 11px 16px 8px; border: 0; border-radius: var(--radius-lg); background: var(--bubble); box-shadow: none; color: var(--text); }
 .message-bubble--user ::selection { background: rgba(118, 104, 232, 0.3); }
 .message-meta { color: var(--text-muted); font-size: var(--text-xs); }
 .message-row--assistant .message-meta { justify-content: flex-start; }
@@ -998,8 +1001,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 button.workspace-link { border: 0; background: transparent; font-family: inherit; text-align: left; }
 .workspace-link:disabled { cursor: default; opacity: 0.55; }
 .workspace-link { position: relative; display: flex; min-height: 42px; align-items: center; gap: 10px; padding: 0 12px; border-radius: var(--radius-md); color: var(--text); font-size: var(--text-md); font-weight: 600; text-decoration: none; }
-.workspace-link:hover { background: var(--lavender); }
-.workspace-link.is-active { background: var(--lavender); color: var(--primary); }
+.workspace-link:hover { background: color-mix(in srgb, var(--selected) 55%, transparent); }
+.workspace-link.is-active { background: var(--selected); }
+.workspace-link.is-active .icon { color: var(--primary); }
 .workspace-link.is-active::before { content: ""; position: absolute; top: 9px; bottom: 9px; left: 0; width: 3px; border-radius: var(--radius-pill); background: var(--primary); }
 
 /* Journal: uses the Library's warm palette (.library-page) */
@@ -1096,7 +1100,7 @@ button.workspace-link { border: 0; background: transparent; font-family: inherit
 .tag-input input:focus-visible { outline: 2px solid var(--accent); border-radius: var(--radius-sm); }
 .tag-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: var(--radius-pill); background: var(--lavender); color: var(--primary); font-size: var(--text-xs); font-weight: 600; }
 .tag-chip button { display: grid; width: 20px; height: 20px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; font-size: var(--text-base); line-height: 1; cursor: pointer; }
-.tag-chip button:hover { background: rgba(81, 70, 200, 0.14); }
+.tag-chip button:hover { background: rgba(67, 56, 202, 0.14); }
 .journal-list .journal-item-tags { color: var(--primary); font-size: var(--text-xs); }
 .journal-list strong .journal-item-mood { display: inline; margin-left: 6px; color: inherit; font-size: inherit; font-weight: 400; }
 .journal-active { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; padding: 8px 12px; border-radius: var(--radius-md); background: var(--lavender-soft); color: var(--text); font-size: var(--text-sm); font-weight: 600; }
