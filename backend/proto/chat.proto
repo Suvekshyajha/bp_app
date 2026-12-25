@@ -57,6 +57,10 @@ service HistoryService {
     rpc SummarizeJournal (SummarizeJournalRequest) returns (SummarizeJournalResponse);
     // The Tracker: number records (amount, unit, category, day). Totals are added up by code.
     rpc ListRecords (ListRecordsRequest) returns (ListRecordsResponse);
+    // What kind of spending each item saved in some dates is ("milk" -> "Groceries"), for the Insights page. The model
+    // sees item and list names only and picks from a fixed set; amounts are never sent and never added up by it
+    // (see spending_types.py). UNAVAILABLE: the model or the records service could not be used.
+    rpc SpendingTypes (SpendingTypesRequest) returns (SpendingTypesResponse);
     rpc SaveRecord (RecordItem) returns (RecordItem);
     rpc DeleteRecord (RecordIdRequest) returns (DeleteRecordResponse);
     rpc SetRecordDone (SetRecordDoneRequest) returns (RecordItem);
@@ -508,6 +512,21 @@ message JournalDay {
 
 message JournalDaysResponse {
     repeated JournalDay days = 1;
+}
+
+message SpendingTypesRequest {
+    string user_id = 1;
+    string date_from = 2;    // YYYY-MM-DD
+    string date_to = 3;
+}
+
+message SpendingType {
+    string item = 1;         // the item's name in lower case
+    string type = 2;         // one of spending_types.TYPES
+}
+
+message SpendingTypesResponse {
+    repeated SpendingType types = 1;
 }
 
 message SummarizeJournalRequest {

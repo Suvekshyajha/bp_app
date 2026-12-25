@@ -25,6 +25,7 @@ import facts
 import facts_repo
 import llm_client
 import journal_repo
+import spending_types
 import tracker_budget
 import tracker_lists
 import chat_spaces
@@ -1094,6 +1095,23 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             items=[_record_item(record) for record in found["items"]],
             total=found["total"], matched=found["matched"],
         )
+
+    async def SpendingTypes(self, request, context):
+        if not request.user_id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required")
+
+        try:
+            first, last = date.fromisoformat(request.date_from), date.fromisoformat(request.date_to)
+        except ValueError:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid date.")
+
+        try:
+            types = await spending_types.types_for(request.user_id, first, last)
+        except Exception as error:  # only the type: a message can hold what the user saved
+            logger.warning("Spending could not be sorted (%s)", type(error).__name__)
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "Spending could not be sorted just now.")
+
+        return chat_pb2.SpendingTypesResponse(types=[chat_pb2.SpendingType(item=k, type=v) for k, v in types.items()])
 
     async def SaveRecord(self, request, context):
         """Create a record under the browser's id, or change the one the user already has."""

@@ -46,6 +46,7 @@ CHAT_TIMEOUT_SECONDS = 120
 # A distant database needs seconds for even a few queries
 HISTORY_TIMEOUT_SECONDS = int(os.getenv("HISTORY_TIMEOUT_SECONDS", "25"))
 # A summary asks the model, so it may take longer than a lookup
+SPENDING_TYPES_TIMEOUT_SECONDS = 30  # above the 20 s the chat service gives the model
 SUMMARY_TIMEOUT_SECONDS = int(os.getenv("JOURNAL_SUMMARY_TIMEOUT_SECONDS", "60"))
 # Continuing a chat makes a summary with the model, which takes longer
 CONTINUE_TIMEOUT_SECONDS = 90
@@ -851,6 +852,17 @@ async def list_records(
         user_id=user_id, date_from=date_from, date_to=date_to, category=category, limit=limit, list_id=list_id,
     ))
     return {"items": [_record(r) for r in response.items], "total": response.total, "matched": response.matched}
+
+
+async def spending_types(user_id: str, date_from: str, date_to: str) -> dict[str, str]:
+    """The type of spending of each item saved in these dates, picked by the model from item names only."""
+
+    response = await _history_call(
+        "SpendingTypes", chat_pb2.SpendingTypesRequest(user_id=user_id, date_from=date_from, date_to=date_to),
+        timeout=SPENDING_TYPES_TIMEOUT_SECONDS,
+    )
+
+    return {entry.item: entry.type for entry in response.types}
 
 
 async def save_record(

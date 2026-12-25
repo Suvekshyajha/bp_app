@@ -187,6 +187,11 @@ doc_upload_limiter = SlidingWindowRateLimiter(
 
 
 # Journal summaries (each one asks the model): per user, per minute
+# Sorting spending into types asks the model, once for each item it has not seen
+spending_types_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("SPENDING_TYPES_RATE_LIMIT", "15")), window_seconds=60
+)
+
 journal_summary_limiter = SlidingWindowRateLimiter(
     max_events=int(os.getenv("JOURNAL_SUMMARY_RATE_LIMIT", "6")), window_seconds=60
 )

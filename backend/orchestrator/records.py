@@ -16,7 +16,7 @@ import chat_client
 from auth import get_current_user
 from chat_client import ChatServiceError
 from models import User
-from rate_limit import records_limiter, too_many
+from rate_limit import records_limiter, spending_types_limiter, too_many, use_shared_ai
 from spaces import SpaceChoice, move_item, within
 
 router = APIRouter(prefix="/records", tags=["records"])
@@ -118,6 +118,34 @@ async def list_records(
             user.id, date_from.isoformat() if date_from else "", date_to.isoformat() if date_to else "",
             category, limit, **more,
         )
+    except ChatServiceError as error:
+        raise _error(error) from None
+
+
+# The longest stretch Insights reads at once is 90 days
+MAX_TYPES_SPAN = 100
+
+
+@router.get("/types")
+async def types(
+    date_from: date = Query(alias="from"), date_to: date = Query(alias="to"), user: User = Depends(records_user),
+):
+    """What type of spending each item in these dates is. It asks the model, so it has its own, tighter limit."""
+
+    _range(date_from, date_to)
+
+    if (date_to - date_from).days > MAX_TYPES_SPAN:
+        raise HTTPException(status_code=400, detail="Choose a shorter time.")
+
+    allowed, retry_after = spending_types_limiter.allow(user.id)
+
+    if not allowed:
+        raise too_many(retry_after, "spending requests")
+
+    use_shared_ai()
+
+    try:
+        return {"types": await chat_client.spending_types(user.id, date_from.isoformat(), date_to.isoformat())}
     except ChatServiceError as error:
         raise _error(error) from None
 

@@ -167,3 +167,25 @@ def test_a_refusal_with_a_reason_reaches_the_page_as_text(logged_in, calls, monk
     reply = logged_in.put(f"/api/records/{RECORD_ID}", json=RECORD)
 
     assert reply.status_code == status and reply.json()["detail"] == text
+
+
+def test_spending_types_need_a_login(client, calls):
+    assert client.get("/api/records/types?from=2026-12-01&to=2026-12-31").status_code == 401
+
+
+def test_spending_types_use_the_sessions_user_and_have_their_own_limit(logged_in, calls, user, monkeypatch):
+    seen = []
+
+    async def spending_types(user_id, date_from, date_to):
+        seen.append((user_id, date_from, date_to))
+        return {"taxi": "Transport"}
+
+    monkeypatch.setattr(chat_client, "spending_types", spending_types, raising=False)
+    monkeypatch.setattr(records, "spending_types_limiter", SlidingWindowRateLimiter(1, 60))
+    url = "/api/records/types?from=2026-12-01&to=2026-12-31"
+
+    assert logged_in.get(url + "&user_id=someone").json() == {"types": {"taxi": "Transport"}}
+    assert seen == [(user.id, "2026-12-01", "2026-12-31")]
+    assert logged_in.get(url).status_code == 429
+    assert logged_in.get("/api/records/types?from=2026-01-01&to=2026-12-31").status_code == 400
+    assert logged_in.get("/api/records/types?from=2026-12-31&to=2026-12-01").status_code == 400
