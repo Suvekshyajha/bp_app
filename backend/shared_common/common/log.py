@@ -1,11 +1,15 @@
 import logging
 import os
+import re
 import sys
 import uuid
 from contextvars import ContextVar
 
 _request_id: ContextVar[str] = ContextVar("request_id", default="-")
 _service = "app"
+
+# An id from outside is written on every log line and sent on to every service, so only a plain one is kept
+_PLAIN_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
 class _Context(logging.Filter):
@@ -35,8 +39,8 @@ def setup_logging(service: str) -> None:
 
 
 def set_request_id(value: str | None = None) -> str:
-    """Start a trace (no argument) or continue one (pass the incoming ID)."""
-    rid = value or uuid.uuid4().hex[:12]
+    """Start a trace (no argument) or continue one (pass the incoming ID; an odd one is replaced)."""
+    rid = value if value and _PLAIN_ID.fullmatch(value) else uuid.uuid4().hex[:12]
     _request_id.set(rid)
     return rid
 
