@@ -39,6 +39,7 @@ NEW_COLUMNS: list[tuple[str, str, str]] = [
     ("documents", "size_bytes", "INTEGER"),
     ("documents", "has_original", "INTEGER"),
     ("documents", "attempts", "INTEGER"),
+    ("documents", "space_id", "VARCHAR"),
 ]
 
 

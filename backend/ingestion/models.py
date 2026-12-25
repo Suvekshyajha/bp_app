@@ -44,6 +44,10 @@ class Document(Base):
     size_bytes = Column(Integer, nullable=True, default=0)
     has_original = Column(Integer, nullable=True, default=0)
 
+    # The user's space (the records service keeps the names); NULL = in none.
+    # The chunks in Qdrant carry a copy, see doc_spaces.py
+    space_id = Column(String, nullable=True)
+
     # How often a worker has taken this job. NULL (older rows) counts as 0.
     attempts = Column(Integer, nullable=True, default=0)
 

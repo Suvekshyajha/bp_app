@@ -18,6 +18,7 @@ import uuid
 import grpc
 
 import auth
+import doc_spaces
 import file_store
 import image_guard
 import image_strip
@@ -43,6 +44,24 @@ def _not_found() -> Refused:
 
 def _too_large() -> Refused:
     return Refused(Code.OUT_OF_RANGE, f"File is larger than {limits.MAX_UPLOAD_MB} MB.")
+
+
+def _space_id(value: str) -> str:
+    """A space's id, or "" for none. Whether the space is the user's is checked by the orchestrator; here a
+    wrong one can only ever match the user's own rows."""
+
+    if not value:
+        return ""
+
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        raise Refused(Code.INVALID_ARGUMENT, "Invalid space.") from None
+
+
+def _index_unreachable(action: str, error: Exception) -> Refused:
+    logger.error("Could not %s: %s", action, type(error).__name__)
+    return Refused(Code.UNAVAILABLE, "The search index is not reachable. Try again in a moment.")
 
 
 def _megabytes(size: int) -> str:
@@ -92,6 +111,7 @@ def _public(document: dict) -> ingest_pb2.Document:
         size_bytes=document["size_bytes"],
         has_original=document["has_original"],
         scanned=_was_scanned(document["report"]),
+        space_id=document["space_id"],
         created_at=created.isoformat() + "Z" if created else None,
         chunking=_chunking_summary(document["report"]),
     )
@@ -193,6 +213,7 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
         if first is None or first.WhichOneof("part") != "info":
             raise Refused(Code.INVALID_ARGUMENT, "The file name must be sent first.")
 
+        space_id = _space_id(first.info.space_id)
         full_name = _clean_filename(first.info.filename)
         source_type = source_type_from_filename(full_name)
         if not full_name or source_type is None:
@@ -309,7 +330,7 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
 
                 document, created = repository.create_document(
                     user_id, file_hash, filename, source_type,
-                    size_bytes=size, has_original=file_store.enabled(),
+                    size_bytes=size, has_original=file_store.enabled(), space_id=space_id,
                 )
                 if not created and document["status"] not in (limits.PENDING, limits.PROCESSING):
                     logger.debug(f"Upload lost a race with a finished upload of document {document_id}.")
@@ -325,8 +346,37 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
     @_call
     def ListDocuments(self, request, user_id: str):
         return ingest_pb2.ListDocumentsResponse(
-            documents=[_public(document) for document in repository.list_documents(user_id)]
+            documents=[
+                _public(document)
+                for document in repository.list_documents(user_id, _space_id(request.space_id))
+            ]
         )
+
+    @_call
+    def MoveDocument(self, request, user_id: str):
+        space_id = _space_id(request.space_id)
+
+        try:
+            document = doc_spaces.move(user_id, request.document_id, space_id)
+        except Exception as error:
+            raise _index_unreachable("move a document", error) from None
+
+        if document is None:
+            raise _not_found()
+        return _public(document)
+
+    @_call
+    def ClearSpace(self, request, user_id: str):
+        space_id = _space_id(request.space_id)
+        if not space_id:
+            raise Refused(Code.INVALID_ARGUMENT, "Invalid space.")
+
+        try:
+            doc_spaces.clear(user_id, space_id)
+        except Exception as error:
+            raise _index_unreachable("clear a space", error) from None
+
+        return ingest_pb2.ClearSpaceResponse()
 
     @_call
     def GetDocument(self, request, user_id: str):

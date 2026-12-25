@@ -55,6 +55,7 @@ def _to_dict(row: Document) -> dict:
         "chunk_count": row.chunk_count or 0,
         "size_bytes": row.size_bytes or 0,
         "has_original": bool(row.has_original),
+        "space_id": row.space_id or "",
         "analysis": row.analysis,
         "report": row.report,
         "created_at": row.created_at,
@@ -67,13 +68,14 @@ def _to_dict(row: Document) -> dict:
 
 def create_document(
     user_id: str, file_hash: str, filename: str, source_type: str,
-    size_bytes: int = 0, has_original: bool = False,
+    size_bytes: int = 0, has_original: bool = False, space_id: str = "",
 ) -> tuple[dict, bool]:
     """Add a `pending` document. Returns (document, created).
 
     Same user and same file again: nothing new is added and `created` is
     False (the upload is idempotent). A `failed` one is put back to `pending`
-    and `created` is True, so the caller knows work was queued again.
+    and `created` is True, so the caller knows work was queued again. A
+    document that exists keeps the space it is in.
     """
 
     document_id = make_document_id(user_id, file_hash)
@@ -91,6 +93,7 @@ def create_document(
                 chunk_count=0,
                 size_bytes=size_bytes,
                 has_original=int(has_original),
+                space_id=space_id or None,
                 created_at=now,
                 updated_at=now,
             )
@@ -148,14 +151,40 @@ def get_document(user_id: str, document_id: str) -> dict | None:
         return _to_dict(row) if row else None
 
 
-def list_documents(user_id: str) -> list[dict]:
+def list_documents(user_id: str, space_id: str = "") -> list[dict]:
+    """The user's documents, newest first: those of one space, or all of them."""
+
+    query = select(Document).where(Document.user_id == user_id)
+
+    if space_id:
+        query = query.where(Document.space_id == space_id)
+
     with SessionLocal() as db:
-        rows = db.execute(
-            select(Document)
-            .where(Document.user_id == user_id)
-            .order_by(Document.created_at.desc(), Document.id)
-        ).scalars()
+        rows = db.execute(query.order_by(Document.created_at.desc(), Document.id)).scalars()
         return [_to_dict(row) for row in rows]
+
+
+def set_space(user_id: str, document_id: str, space_id: str) -> bool:
+    """False when the document is missing or not the user's. Only the row: see doc_spaces.py."""
+
+    with SessionLocal() as db:
+        result = db.execute(
+            update(Document)
+            .where(Document.id == document_id, Document.user_id == user_id)
+            .values(space_id=space_id or None, updated_at=_now())
+        )
+        db.commit()
+        return result.rowcount > 0
+
+
+def clear_space(user_id: str, space_id: str) -> None:
+    with SessionLocal() as db:
+        db.execute(
+            update(Document)
+            .where(Document.user_id == user_id, Document.space_id == space_id)
+            .values(space_id=None, updated_at=_now())
+        )
+        db.commit()
 
 
 def mark_deleting(user_id: str, document_id: str) -> bool:

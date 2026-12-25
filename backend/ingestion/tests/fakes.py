@@ -67,6 +67,13 @@ class FakeQdrant:
             if self._matches(point, points):
                 point["payload"].update(payload)
 
+    def delete_payload(self, collection_name, keys, points, wait=False):
+        self.calls.append("delete_payload")
+        for point in self.points.values():
+            if self._matches(point, points):
+                for key in keys:
+                    point["payload"].pop(key, None)
+
     def delete(self, collection_name, points_selector, wait=False):
         self.calls.append("delete")
         flt = points_selector.filter

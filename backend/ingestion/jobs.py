@@ -20,6 +20,7 @@ import time
 
 import captions
 import file_store
+import doc_spaces
 import limits
 import qdrant_docs
 import repository
@@ -251,6 +252,8 @@ def process_document(document_id: str) -> None:
         timings["total_ms"] = int((time.monotonic() - started) * 1000)
         repository.save_report(document_id, json.dumps({**result.report, **parsed.notes, "timings": timings}))
 
+        # Before they can be found: the space the document is in now, which may not be the one it was uploaded to
+        doc_spaces.sync(user_id, document_id)
         qdrant_docs.mark_ready(user_id, document_id)
         if not repository.set_ready(document_id, len(result.chunks)):
             raise _Deleted()  # deleted at the last moment

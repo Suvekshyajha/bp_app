@@ -46,6 +46,14 @@ def chunk_point_id(user_id: str, file_hash: str, index: int) -> str:
     return str(uuid.uuid5(DOC_NAMESPACE, f"{user_id}:{file_hash}:{index}"))
 
 
+def _index(field: str) -> None:
+    client.create_payload_index(
+        collection_name=COLLECTION_NAME,
+        field_name=field,
+        field_schema=models.PayloadSchemaType.KEYWORD,
+    )
+
+
 def ensure_collection() -> None:
     """Create the collection and its filter indexes if they are missing."""
 
@@ -57,6 +65,11 @@ def ensure_collection() -> None:
                 f"Collection '{COLLECTION_NAME}' has vectors of size {size}, "
                 f"but the embedding model makes {DENSE_DIM}."
             )
+
+        # Added after the first release: a collection from before it has no index for it
+        if "space_id" not in (info.payload_schema or {}):
+            _index("space_id")
+
         return
 
     client.create_collection(
@@ -72,12 +85,8 @@ def ensure_collection() -> None:
         },
     )
 
-    for field in ("user_id", "document_id", "status"):
-        client.create_payload_index(
-            collection_name=COLLECTION_NAME,
-            field_name=field,
-            field_schema=models.PayloadSchemaType.KEYWORD,
-        )
+    for field in ("user_id", "document_id", "status", "space_id"):
+        _index(field)
 
 
 def upsert_chunks(
@@ -133,6 +142,39 @@ def mark_ready(user_id: str, document_id: str) -> None:
         collection_name=COLLECTION_NAME,
         payload={"status": "ready"},
         points=_document_filter(user_id, document_id),
+        wait=True,
+    )
+
+
+def set_space(user_id: str, document_id: str, space_id: str) -> None:
+    """Write a space on every chunk of the document, or with "" take it off. Called by doc_spaces.py only."""
+
+    if not client.collection_exists(COLLECTION_NAME):
+        return
+
+    chunks = _document_filter(user_id, document_id)
+
+    if space_id:
+        client.set_payload(
+            collection_name=COLLECTION_NAME, payload={"space_id": space_id}, points=chunks, wait=True,
+        )
+    else:
+        client.delete_payload(collection_name=COLLECTION_NAME, keys=["space_id"], points=chunks, wait=True)
+
+
+def clear_space(user_id: str, space_id: str) -> None:
+    """Take a space off every chunk of the user that carries it."""
+
+    if not client.collection_exists(COLLECTION_NAME):
+        return
+
+    client.delete_payload(
+        collection_name=COLLECTION_NAME,
+        keys=["space_id"],
+        points=models.Filter(must=[
+            models.FieldCondition(key="user_id", match=models.MatchValue(value=user_id)),
+            models.FieldCondition(key="space_id", match=models.MatchValue(value=space_id)),
+        ]),
         wait=True,
     )
 

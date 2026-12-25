@@ -52,7 +52,7 @@ MOVES = (
     (
         ("document_chunks_v2", "document_chunks"),
         CHUNKS_COLLECTION,
-        ("user_id", "document_id", "status"),
+        ("user_id", "document_id", "status", "space_id"),
         _chunk_text,
     ),
 )

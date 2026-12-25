@@ -20,6 +20,10 @@ service DocumentService {
     rpc Upload (stream UploadRequest) returns (UploadResponse);
     rpc ListDocuments (ListDocumentsRequest) returns (ListDocumentsResponse);
     rpc GetDocument (GetDocumentRequest) returns (Document);
+    // Put a document in a space ("" = in none). UNAVAILABLE: the search index was not changed, call again
+    rpc MoveDocument (MoveDocumentRequest) returns (Document);
+    // Take every document of the user out of a space that is being deleted; the documents stay. Safe to repeat
+    rpc ClearSpace (ClearSpaceRequest) returns (ClearSpaceResponse);
     rpc DeleteDocument (DeleteDocumentRequest) returns (DeleteDocumentResponse);
     // The original upload, in pieces. NOT_FOUND also when it was not kept.
     rpc GetFile (GetDocumentRequest) returns (stream FilePiece);
@@ -27,6 +31,7 @@ service DocumentService {
 
 message UploadInfo {
     string filename = 1;
+    string space_id = 2;        // for a new document; one that exists keeps its own. "" = no space
 }
 
 message UploadRequest {
@@ -66,9 +71,12 @@ message Document {
     int64 size_bytes = 9;       // of the upload; 0 when unknown
     bool has_original = 10;     // the original can be downloaded
     bool scanned = 11;          // some pages were scans
+    string space_id = 12;       // "" = in no space
 }
 
-message ListDocumentsRequest {}
+message ListDocumentsRequest {
+    string space_id = 1;        // "" = every document
+}
 
 message ListDocumentsResponse {
     repeated Document documents = 1;
@@ -77,6 +85,17 @@ message ListDocumentsResponse {
 message GetDocumentRequest {
     string document_id = 1;
 }
+
+message MoveDocumentRequest {
+    string document_id = 1;
+    string space_id = 2;
+}
+
+message ClearSpaceRequest {
+    string space_id = 1;
+}
+
+message ClearSpaceResponse {}
 
 message DeleteDocumentRequest {
     string document_id = 1;
