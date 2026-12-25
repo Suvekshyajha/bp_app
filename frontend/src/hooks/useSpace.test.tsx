@@ -29,7 +29,14 @@ function open(onAuthError = vi.fn()) {
   return onAuthError;
 }
 
+// The text can be on screen a moment before the effects of that drawing have run
+async function shown(text: string) {
+  await screen.findByText(text);
+  await act(async () => {});
+}
+
 beforeEach(() => {
+  handle.space = null;
   localStorage.clear();
   seen.length = 0;
   vi.mocked(api.getSpaces).mockResolvedValue([EXAMS, HOME]);
@@ -40,7 +47,7 @@ afterEach(cleanup);
 describe("the active space", () => {
   it("starts on All and remembers a choice", async () => {
     open();
-    await screen.findByText("active: all, spaces: 2");
+    await shown("active: all, spaces: 2");
 
     act(() => handle.space!.setActive("s2"));
     expect(screen.getByText("active: s2, spaces: 2")).toBeTruthy();
@@ -54,7 +61,7 @@ describe("the active space", () => {
     localStorage.setItem(KEY, "s1");
     open();
 
-    await screen.findByText("active: s1, spaces: 2");
+    await shown("active: s1, spaces: 2");
     expect(new Set(seen)).toEqual(new Set(["s1"]));
   });
 
@@ -62,14 +69,14 @@ describe("the active space", () => {
     localStorage.setItem(KEY, "gone");
     open();
 
-    await screen.findByText("active: all, spaces: 2");
+    await shown("active: all, spaces: 2");
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 
   it("goes back to All when the active space is deleted", async () => {
     localStorage.setItem(KEY, "s1");
     open();
-    await screen.findByText("active: s1, spaces: 2");
+    await shown("active: s1, spaces: 2");
 
     vi.mocked(api.getSpaces).mockResolvedValue([HOME]);
     await act(() => handle.space!.refresh());
@@ -79,11 +86,11 @@ describe("the active space", () => {
   it("notices a space deleted in another tab when the window gets focus", async () => {
     localStorage.setItem(KEY, "s1");
     open();
-    await screen.findByText("active: s1, spaces: 2");
+    await shown("active: s1, spaces: 2");
 
     vi.mocked(api.getSpaces).mockResolvedValue([]);
     act(() => void window.dispatchEvent(new Event("focus")));
-    await screen.findByText("active: all, spaces: 0");
+    await shown("active: all, spaces: 0");
   });
 
   it("shows everything when the spaces cannot be loaded, and keeps the choice for later", async () => {
@@ -91,13 +98,13 @@ describe("the active space", () => {
     vi.mocked(api.getSpaces).mockRejectedValue(new Error("HTTP 503"));
     open();
 
-    await screen.findByText("active: all, spaces: 0");
+    await shown("active: all, spaces: 0");
     expect(localStorage.getItem(KEY)).toBe("s1");
   });
 
   it("keeps the spaces it has when a later look fails", async () => {
     open();
-    await screen.findByText("active: all, spaces: 2");
+    await shown("active: all, spaces: 2");
     vi.mocked(api.getSpaces).mockRejectedValue(new Error("HTTP 503"));
     await act(() => handle.space!.refresh());
 
