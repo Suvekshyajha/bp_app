@@ -1,14 +1,16 @@
 /* The Study page. Colours come from the page's palette (.library-page in index.css), light and dark. */
 
-.study-inner { display: flex; flex-direction: column; gap: 18px; max-width: 1560px; margin: 0 auto; padding: 26px clamp(14px, 2.4vw, 32px) 48px; }
+.study-inner { display: flex; flex-direction: column; gap: var(--gap); max-width: var(--page); margin: 0 auto; padding: 20px clamp(14px, 2.4vw, 32px) 32px; }
 
-.study-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr) 210px; grid-template-areas: "sources main side"; align-items: start; gap: 20px; }
+.study-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr) 210px; grid-template-areas: "sources main side"; border: 1px solid var(--border-soft); border-radius: var(--radius-lg); background: var(--surface); }
 .study-sources { grid-area: sources; }
 .study-main { grid-area: main; }
 .study-side { grid-area: side; }
-.study-panel, .study-main { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: 0 1px 2px rgb(40 34 60 / 5%); }
+.study-panel, .study-main { min-width: 0; }
+.study-main { border: solid var(--border-soft); border-width: 0 1px; }
+.study-side .study-panel + .study-panel { border-top: 1px solid var(--border-soft); }
 .study-panel { padding: 16px; }
-.study-main { padding: 0 28px 28px; }
+.study-main { padding: 0 24px 20px; }
 .study-panel-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-bottom: 14px; }
 .study-panel h2 { margin: 0; font-size: var(--text-xl); }
 .study-panel-head .study-muted { margin-left: auto; }
@@ -48,13 +50,13 @@
 .study-sources .study-wait, .study-sources-body > .study-muted { margin-top: 12px; }
 
 /* Tabs */
-.study-tabs { display: flex; gap: 4px; margin: 0 -28px 24px; padding: 0 18px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
-.study-tabs button { min-height: 52px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--text-muted); font: inherit; font-size: var(--text-lg); font-weight: 600; white-space: nowrap; cursor: pointer; }
+.study-tabs { display: flex; gap: 4px; margin: 0 -24px 16px; padding: 0 12px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.study-tabs button { min-height: 48px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--text-muted); font: inherit; font-size: var(--text-lg); font-weight: 600; white-space: nowrap; cursor: pointer; }
 .study-tabs button:hover { color: var(--text); }
 .study-tabs button[aria-selected="true"] { border-bottom-color: var(--primary); color: var(--primary); }
 
 /* Ask */
-.study-hello { padding: 8px 0 18px; }
+.study-hello { padding: 4px 0 16px; }
 .study-hello h2 { margin: 0 0 8px; font-size: var(--text-2xl); }
 .study-hello p, .study-hello li { font-size: var(--text-lg); line-height: 1.6; }
 .study-examples { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 0; padding: 0; list-style: none; }
@@ -209,7 +211,7 @@
 .study-guide .markdown-content li { margin: 8px 0; }
 
 /* The right side: today, make, write */
-.study-side { display: grid; min-width: 0; gap: 18px; }
+.study-side { display: grid; min-width: 0; align-content: start; }
 .study-side .study-panel h2 { margin-bottom: 10px; }
 .study-side .study-button { margin-top: 12px; }
 .study-dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 6px 22px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); }
@@ -249,7 +251,8 @@
 }
 
 @media (max-width: 1100px) {
-  .study-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "sources" "main" "side"; grid-template-rows: none; }
+  .study-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "sources" "main" "side"; grid-template-rows: none; gap: var(--gap); border: 0; background: transparent; }
+  .study-main, .study-sources, .study-side { border: 1px solid var(--border-soft); border-radius: var(--radius-lg); background: var(--surface); }
   .study-fold { display: inline-block; }
   .study-sources.is-folded .study-panel-head { margin-bottom: 0; }
   .study-sources.is-folded .study-sources-body { display: none; }

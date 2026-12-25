@@ -40,7 +40,7 @@ export function MoneySection({ spending, summary, units, unit, onUnit, period, m
   const enough = new Set(entries.map((entry) => entry.entryDate)).size >= MIN_SPENT_DAYS;
   const waiting = spending ? entriesOf(spending.waiting, unit, period) : [];
   const assumed = entries.filter((entry) => spending?.assumed.has(entry.id));
-  const hasLeft = summary !== null || entries.length > 0 || budgets.length > 0;
+  const hasLeft = summary !== null || entries.length > 0;
   const before = shiftMonth(month, -1);
   const beforeBounds = monthBounds(before);
 
@@ -68,13 +68,6 @@ export function MoneySection({ spending, summary, units, unit, onUnit, period, m
               Includes {plural(assumed.length, "entry", "entries")} saved without a currency ({money(spentBetween(assumed, unit, period.from, period.to), unit)}), counted as {unitName(unit)} because it is the only currency you use.
             </p>
           )}
-          {budgets.length > 0 && (
-            <div>
-              <h3>{budgetsNow ? "Budgets" : "Budgets, as they are now"}</h3>
-              <BudgetsCard budgets={budgets} />
-            </div>
-          )}
-
           {summary && spending && enough && (
             <details className="insights-how">
               <summary>Day by day</summary>
@@ -87,7 +80,7 @@ export function MoneySection({ spending, summary, units, unit, onUnit, period, m
           )}
           </div>
         )}
-        {(purchases.length > 0 || waiting.length > 0 || noPrice.length > 0 || idle.length > 0) && (
+        {(purchases.length > 0 || waiting.length > 0 || noPrice.length > 0 || budgets.length > 0 || idle.length > 0) && (
           <div className="insights-part">
           {purchases.length > 0 && <PurchaseList key={"bought" + period.from} purchases={purchases} listNames={listNames} assumed={spending?.assumed} />}
           {waiting.length > 0 && (
@@ -97,6 +90,12 @@ export function MoneySection({ spending, summary, units, unit, onUnit, period, m
             </div>
           )}
           {noPrice.length > 0 && <NoPriceList key={"noprice" + period.from} items={noPrice} href={trackerHref} />}
+          {budgets.length > 0 && (
+            <div>
+              <h3>{budgetsNow ? "Budgets" : "Budgets, as they are now"}</h3>
+              <BudgetsCard budgets={budgets} />
+            </div>
+          )}
           {idle.length > 0 && <IdleLists lists={idle} />}
           </div>
         )}

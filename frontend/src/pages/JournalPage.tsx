@@ -474,6 +474,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                   }}
                 />
               </div>
+              <div className="journal-find">
               <div className="journal-filters" role="group" aria-label="Search by">
                 <span aria-hidden="true">Search by</span>
                 {MODES.map((item) => (
@@ -488,6 +489,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                 onAllTags={!!list && list.total > list.items.length && olderTags.length === 0 ? loadAllTags : undefined}
                 moreTags={!!list && list.total > list.items.length}
               />
+              </div>
               {selectedDay && (
                 <p className="journal-active">
                   <span>Showing {readableDate(selectedDay)}</span>
@@ -496,7 +498,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
               )}
 
               <div className="journal-filters" role="group" aria-label="Summarize">
-                <span aria-hidden="true">AI summary</span>
+                <span className="is-short" aria-hidden="true">AI</span>
                 <button type="button" disabled={!list || list.total === 0 || summary?.state === "loading"} onClick={() => summarizePeriod("week")}>Summarize this week</button>
                 <button type="button" disabled={!list || list.total === 0 || summary?.state === "loading"} onClick={() => summarizePeriod("month")}>Summarize this month</button>
                 {typed && (
