@@ -21,7 +21,9 @@ function Question({ item, position, total, picked, onPick, onNext }: {
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   // The button that led here is gone, so reading goes on at the question
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
 
   const answered = picked !== null;
   const note = (option: number) =>
@@ -88,7 +90,9 @@ function Result({ questions, picks, onAgain, onNew, onCardSaved }: {
   onCardSaved: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
   const missed = questions.filter((item, index) => picks[index] !== item.correct);
 
   return (

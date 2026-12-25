@@ -33,7 +33,7 @@ export function ErrorNote({ text, onRetry }: { text: string; onRetry?: () => voi
 }
 
 // Something the model is writing: it can take a while, so the page says that it is at work
-export function WaitingNote({ title, text = "This can take up to a minute." }: { title: string; text?: string }) {
+export function WaitingNote({ title, text = "This can take up to two minutes for long notes." }: { title: string; text?: string }) {
   return (
     <div className="study-wait" role="status">
       <span className="study-spinner" aria-hidden="true" />

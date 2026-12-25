@@ -21,7 +21,7 @@ export function GuidePanel({ chosen }: { chosen: string[] }) {
           <p className="study-kicker">From {guide.documentNames.join(", ")}</p>
           {guide.partial && (
             <p className="study-uncovered">
-              This study guide covers a part, but not all, of your notes. Use Ask for what is missing.
+              This study guide does not cover all of your notes yet. Press Make it again to add more.
             </p>
           )}
           <SafeMarkdown text={guide.guide} sources={guide.sources} />

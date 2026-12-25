@@ -14,7 +14,11 @@ export function KeepCardForm({ question, text, origin, onSaved, onCancel }: {
   onCancel: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => box.current?.scrollIntoView?.({ block: "nearest" }), []);
+  // In braces, so nothing is returned: newer browsers give a promise back from scrollIntoView, and React would
+  // call it as the clean-up when the form closes, which takes the whole page down
+  useEffect(() => {
+    box.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
 
   return (
     <div ref={box}>

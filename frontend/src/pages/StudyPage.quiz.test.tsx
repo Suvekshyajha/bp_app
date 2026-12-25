@@ -53,6 +53,26 @@ async function quiz(...questions: QuizQuestion[]) {
 }
 
 describe("the quiz", () => {
+  it("goes on after a missed question is saved, in a browser whose scrollIntoView gives a promise", async () => {
+    const scroll = vi.fn(() => Promise.resolve());
+    Element.prototype.scrollIntoView = scroll as unknown as typeof Element.prototype.scrollIntoView;
+
+    try {
+      vi.mocked(api.createCard).mockResolvedValue(true);
+      await quiz(question(1));
+      press("Salt");
+      press("See your result");
+      press("Save as flashcard");
+      press("Save card");
+
+      expect(await screen.findByText("Saved as a flashcard.")).toBeTruthy();
+      expect(scroll).toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "New quiz" })).toBeTruthy();
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   it("is made from the ticked documents with the chosen number of questions", async () => {
     vi.mocked(api.makeQuiz).mockResolvedValue([question(1)]);
     await open(/Quiz/);
@@ -175,7 +195,7 @@ describe("the study guide", () => {
     vi.mocked(api.makeGuide).mockResolvedValueOnce({ guide: "### Plants", sources: [], documentNames: ["bio.pdf"], partial: true });
     await open(/Study guide/);
     press("Make a study guide");
-    expect(await screen.findByText(/covers a part, but not all, of your notes/)).toBeTruthy();
+    expect(await screen.findByText(/does not cover all of your notes yet/)).toBeTruthy();
 
     vi.mocked(api.makeGuide).mockRejectedValueOnce(new Error("The study guide could not be made just now."));
     press("Make it again");

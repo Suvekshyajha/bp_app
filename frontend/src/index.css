@@ -1596,3 +1596,9 @@ a.primary-button { text-decoration: none; }
 .kind-books li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
 .kind-title { text-transform: capitalize; font-weight: 600; }
 .kind-books time { color: var(--text-muted); font-size: 13px; }
+
+/* Shown in place of a page that failed */
+.page-guard { display: grid; min-height: 100vh; place-content: center; justify-items: center; gap: 12px; padding: 24px; background: var(--bg); color: var(--text); text-align: center; }
+.page-guard h1 { margin: 0; font-size: 22px; }
+.page-guard p { margin: 0; color: var(--text-muted); }
+.page-guard button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 10px; background: var(--action); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
