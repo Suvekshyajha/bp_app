@@ -1,15 +1,16 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRightIcon } from "../components/Icons";
-import { ActivityCard } from "../components/insights/ActivityCard";
 import { BarList } from "../components/insights/BarList";
 import { BudgetsCard } from "../components/insights/BudgetsCard";
 import { KindsCard } from "../components/insights/KindsCard";
+import { DayPanel } from "../components/insights/DayPanel";
 import { MoneySection } from "../components/insights/MoneySection";
+import { MonthCalendar } from "../components/insights/MonthCalendar";
 import { MoodCard } from "../components/insights/MoodCard";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { isCurrency } from "../services/currencies";
-import { trainingRows } from "../services/insightsActivity";
+import { activityDays, trainingRows } from "../services/insightsActivity";
 import { kindsSummary, thingTiles } from "../services/insightsKinds";
 import { MIN_WEEKS, moodBetween, weeklyMood } from "../services/insightsMood";
 import { periodOf, within } from "../services/insightsPeriod";
@@ -48,6 +49,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
   const today = localDate(new Date());
   const thisMonth = monthOf(today);
   const [month, setMonth] = useState<Month>(thisMonth);
+  const [chosenDay, setDay] = useState<string | null>(null);
   const [chosenUnit, setUnit] = useState<string | null>(null);
   const atNow = sameMonth(month, thisMonth);
   const data = useInsightsData(month, onLogout);
@@ -92,6 +94,11 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
     ...(things.length > 0 ? [{ listId: "things", name: "From your spending lists", tiles: things }] : []),
   ];
 
+  // The calendar opens on the newest day with a mark, so there is something to read at once
+  const calendar = activityDays(records?.items ?? [], workoutIds ?? new Set(), days ?? [], month, spending?.counted);
+  const marked = calendar.filter((entry) => entry.day <= today && (entry.spent || entry.trained || entry.wrote));
+  const day = calendar.some((entry) => entry.day === chosenDay) ? chosenDay : (marked.at(-1)?.day ?? null);
+
   const name = monthName(month);
   const unnamed = spending?.unnamed.filter((record) => within(record.entryDate, period.from, period.to)).length ?? 0;
   const moodNow = days ? moodBetween(days, period.from, period.to) : null;
@@ -122,7 +129,6 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
         info={`Days with something in a workout list, compared with ${same}, and what your other lists come to. A longest run looks back 90 days at most.`}
       >
         {trained && <p className="insights-headline">{daysHeadline("trained", trained, period, name)}</p>}
-        {trained && trained.now > 0 && <ActivityCard records={records?.items ?? []} workoutIds={workoutIds} days={null} month={month} today={today} />}
         {training.length > 0 && (
           <BarList
             key={period.from} rows={training.map((row) => ({ title: row.exercise, value: plural(row.days, "day", "days"), size: row.days, entries: row.entries }))}
@@ -144,7 +150,6 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
         info={`Days with a journal entry, compared with ${same}. Mood is the average of the moods in your journal, from 1 (very low) to 5 (great). The chart covers the 90 days up to the end of the month, and a pattern is mentioned only when enough days show it.`}
       >
         {wrote && <p className="insights-headline">{daysHeadline("wrote", wrote, period, name)}</p>}
-        {wrote && !moodChart && <ActivityCard records={[]} workoutIds={null} days={days} month={month} today={today} />}
         {mood && <p className="insights-line">{mood}</p>}
         {!mood && moodNow && atNow && (
           <p className="insights-quiet">
@@ -187,6 +192,22 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
           )}
           {loading && <p className="insights-quiet" role="status">Adding up your month…</p>}
           {records?.capped && <p className="insights-quiet">Only your newest 1,000 records were read, so older days may be missing.</p>}
+
+          {!loading && (
+            <section className="insights-card insights-month" aria-labelledby="insights-calendar">
+              <div>
+                <h2 id="insights-calendar">Your month, day by day</h2>
+                <p className="insights-quiet">Choose a day to see what you saved.</p>
+                <MonthCalendar key={period.from} days={calendar} month={month} today={today} selected={day} onSelect={setDay} />
+              </div>
+              {day ? (
+                <DayPanel
+                  key={day} day={day} records={records?.items ?? []} lists={lists ?? []} spentIds={new Set(spending?.counted.map((record) => record.id))}
+                  written={days?.find((entry) => entry.date === day)?.count ?? 0} onLogout={onLogout}
+                />
+              ) : <p className="insights-day insights-quiet">Nothing is marked in {name} yet. A day gets a mark when you spend, train or write.</p>}
+            </section>
+          )}
 
           {nothing && (
             <section className="insights-card insights-nothing">

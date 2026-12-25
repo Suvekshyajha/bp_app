@@ -1,12 +1,15 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { longDay } from "../services/insightsPeriod";
 import type { ExpenseRecord, JournalDay, TrackerList } from "../types";
 import { InsightsPage } from "./InsightsPage";
 import type { InsightsData } from "./useInsightsData";
 
 // The loading itself is tested with the hook
 const { state } = vi.hoisted(() => ({ state: { data: {} as unknown } }));
+const { getJournal } = vi.hoisted(() => ({ getJournal: vi.fn() }));
+vi.mock("../api", async (original) => ({ ...(await original<typeof import("../api")>()), getJournal }));
 vi.mock("./useInsightsData", () => ({ useInsightsData: () => state.data }));
 
 const list = (id: string, name: string, kind: TrackerList["kind"]): TrackerList => ({ id, name, kind, isDefault: false, count: 0, checklist: false });
@@ -18,6 +21,7 @@ const RECORDS = [
   rec("7", "w", "run", "5", "km", "2026-12-05"), rec("8", "h", "meditate", "1", "", "2026-12-05"),
 ];
 const DAYS: JournalDay[] = [1, 2, 3, 8].map((n) => ({ date: `2026-12-0${n}`, count: 1, mood: 4 }));
+const MONTH = "Your month, day by day";
 const retry = vi.fn();
 
 const give = (more: Partial<InsightsData> = {}, lists = LISTS, items = RECORDS, days = DAYS) => {
@@ -36,7 +40,10 @@ const headline = (name: string) => part(name).querySelector(".insights-headline"
 const spent = (id: string, unit: string, day: number, category = "Food") => rec(id, "s", category, "10", unit, `2026-12-${String(day).padStart(2, "0")}`);
 const headings = () => screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
 
-beforeEach(() => give());
+beforeEach(() => {
+  give();
+  getJournal.mockResolvedValue({ items: [{ id: "j", title: "A good run", entryDate: "2026-12-08", preview: "Felt light." }], total: 1, matched: 1 });
+});
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -47,7 +54,7 @@ describe("the Insights page", () => {
   it("answers three questions, one sentence each: the same days compared, spellings joined, currencies apart", () => {
     open();
 
-    expect(headings()).toEqual(["Money", "Habits", "Journal and mood"]);
+    expect(headings()).toEqual([MONTH, longDay("2026-12-08"), "Money", "Habits", "Journal and mood"]);
     expect(headline("Money")).toMatch(/^You spent 450 Rs in December 2026, 200 Rs more than by /); // 28 November is not compared yet, 20 USD is not added
     expect(headline("Habits")).toBe("You trained on 1 day in December 2026.");
     expect(headline("Journal and mood")).toBe("You wrote on 4 days in December 2026.");
@@ -84,7 +91,7 @@ describe("the Insights page", () => {
     give({}, [LISTS[0]], [rec("1", "s", "Milk", "62", "packets", "2026-12-08")], []);
     open();
 
-    expect(headings()).toEqual(["Habits"]);
+    expect(headings()).toEqual([MONTH, "Habits"]);
   });
 
   it("shows the categories from the first entry, and the line and a daily average from five days", () => {
@@ -121,7 +128,7 @@ describe("the Insights page", () => {
     give({}, [LISTS[0]], RECORDS, []);
     open();
 
-    expect(headings()).toEqual(["Money"]);
+    expect(headings()).toEqual([MONTH, longDay("2026-12-08"), "Money"]);
   });
 
   it("says where to start when there is nothing at all", () => {
@@ -155,6 +162,72 @@ describe("the Insights page", () => {
     open();
 
     expect(screen.getByText(/Only your newest 1,000 records were read/)).toBeTruthy();
+  });
+});
+
+describe("the calendar", () => {
+  const dayButton = (day: number) => screen.getByRole("button", { name: new RegExp("^" + longDay(`2026-12-${String(day).padStart(2, "0")}`) + ":") }) as HTMLButtonElement;
+
+  it("shows the whole month even with nothing saved, and says when a day gets a mark", () => {
+    give({}, [LISTS[0]], [], []);
+    open();
+
+    expect(within(screen.getByRole("list", { name: "Days of the month" })).getAllByRole("button")).toHaveLength(31);
+    expect(screen.getByText(/A day gets a mark when you spend, train or write/)).toBeTruthy();
+    expect(dayButton(25).disabled).toBe(true); // still to come
+  });
+
+  it("marks money, training and writing, in words too", () => {
+    open();
+
+    expect(dayButton(5).getAttribute("aria-label")).toBe(longDay("2026-12-05") + ": spent money, trained");
+    expect(dayButton(8).getAttribute("aria-label")).toBe(longDay("2026-12-08") + ": spent money, wrote");
+    expect(dayButton(9).getAttribute("aria-label")).toBe(longDay("2026-12-09") + ": nothing marked");
+  });
+
+  it("opens on the newest day with a mark and reads the journal of that day only", async () => {
+    open();
+
+    expect(dayButton(8).getAttribute("aria-pressed")).toBe("true");
+    expect(await within(part(longDay("2026-12-08"))).findByText("A good run")).toBeTruthy();
+    expect(getJournal.mock.calls).toEqual([[{ from: "2026-12-08", to: "2026-12-08", limit: 20 }]]);
+  });
+
+  it("shows what was saved on the day that is chosen", () => {
+    open();
+    fireEvent.click(dayButton(5));
+    const panel = within(part(longDay("2026-12-05")));
+
+    expect(panel.getByRole("group", { name: "Spent" }).textContent).toMatch(/Food300 Rs/);
+    expect(panel.getByRole("group", { name: "Trained" }).textContent).toMatch(/Run5 km/);
+    expect(panel.getByRole("group", { name: "Also saved" }).textContent).toMatch(/MeditateDone/);
+    expect(panel.queryByRole("group", { name: "Wrote" })).toBeNull();
+
+    fireEvent.click(dayButton(9));
+    expect(part(longDay("2026-12-09")).textContent).toMatch(/Nothing saved on this day/);
+  });
+
+  it("is one stop for Tab, and the arrow keys stay inside the days that have been", () => {
+    open();
+    const grid = screen.getByRole("list", { name: "Days of the month" });
+    expect(within(grid).getAllByRole("button").filter((button) => button.tabIndex === 0)).toEqual([dayButton(8)]);
+
+    fireEvent.keyDown(dayButton(8), { key: "ArrowUp" });
+    expect(document.activeElement).toBe(dayButton(1));
+    fireEvent.keyDown(dayButton(1), { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(dayButton(1));
+    fireEvent.keyDown(dayButton(1), { key: "End" });
+    expect(document.activeElement).toBe(dayButton(24));
+    fireEvent.keyDown(dayButton(24), { key: "ArrowRight" });
+    expect(document.activeElement).toBe(dayButton(24));
+  });
+
+  it("tries the journal again after a failure", async () => {
+    getJournal.mockRejectedValueOnce(new Error("down"));
+    open();
+    fireEvent.click(await within(part(longDay("2026-12-08"))).findByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("A good run")).toBeTruthy();
   });
 });
 

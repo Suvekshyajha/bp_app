@@ -16,6 +16,8 @@ const dateOf = (day: string) => new Date(Number(day.slice(0, 4)), Number(day.sli
 
 export const shortDay = (day: string): string => dateOf(day).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
+export const longDay = (day: string): string => dateOf(day).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+
 export const within = (day: string, from: string, to: string): boolean => from <= day && day <= to;
 
 export function periodOf(month: Month, today: string): Period {

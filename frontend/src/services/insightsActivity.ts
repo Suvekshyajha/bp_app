@@ -4,30 +4,33 @@ import type { Month } from "./journalStats";
 
 export interface ActivityDay {
   day: string; // YYYY-MM-DD
+  spent: boolean; // money was spent, in any currency
   trained: boolean; // a record in a workout list
   wrote: boolean; // at least one journal entry
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
-// One entry per day of the month: whether the user trained and whether they wrote. Dates are compared as text.
+// One entry per day of the month: whether the user spent money, trained and wrote. `money` is spendingOf().counted. Dates are compared as text.
 export function activityDays(
   records: ExpenseRecord[],
   workoutListIds: ReadonlySet<string>,
   journalDays: JournalDay[],
   month: Month,
+  money: ExpenseRecord[] = [],
 ): ActivityDay[] {
   const key = `${month.year}-${pad(month.month + 1)}`;
   const trained = new Set(
     records.filter((r) => r.listId !== undefined && workoutListIds.has(r.listId) && r.entryDate.startsWith(key)).map((r) => r.entryDate),
   );
   const wrote = new Set(journalDays.filter((d) => d.count > 0 && d.date.startsWith(key)).map((d) => d.date));
+  const spent = new Set(money.filter((r) => Number(r.amount) > 0 && r.entryDate.startsWith(key)).map((r) => r.entryDate));
   const length = new Date(month.year, month.month + 1, 0).getDate();
 
   return Array.from({ length }, (_, index) => {
     const day = `${key}-${pad(index + 1)}`;
 
-    return { day, trained: trained.has(day), wrote: wrote.has(day) };
+    return { day, spent: spent.has(day), trained: trained.has(day), wrote: wrote.has(day) };
   });
 }
 

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import { NotFoundError, UnauthorizedError, getBudget, getJournalDays, getRecords, getTrackerLists } from "../api";
+import { useState } from "react";
+import { NotFoundError, getBudget, getJournalDays, getRecords, getTrackerLists } from "../api";
+import { FAILED, useLoad, type Load } from "../hooks/useLoad";
 import { addDays, monthBounds, type Month } from "../services/journalStats";
 import type { BudgetCardData, ExpenseRecord, JournalDay, TrackerList } from "../types";
 
-export type Load<T> = { status: "loading" } | { status: "error" } | { status: "ready"; data: T };
+export type { Load };
 
 export interface RecordsWindow {
   items: ExpenseRecord[];
@@ -28,43 +29,6 @@ export function windowFor(month: Month): { from: string; to: string } {
   const { to } = monthBounds(month);
 
   return { from: addDays(to, 1 - WINDOW_DAYS), to };
-}
-
-const LOADING: Load<never> = { status: "loading" };
-const FAILED: Load<never> = { status: "error" };
-
-// Runs `load` again whenever `key` changes (a null key waits). An answer for an older key is dropped, so a slow
-// reply for the month before can never replace the month shown now.
-function useLoad<T>(key: string | null, load: () => Promise<T>, onLogout: () => void): Load<T> {
-  const [state, setState] = useState<{ key: string | null; result: Load<T> }>({ key: null, result: LOADING });
-  const latest = useRef({ load, onLogout });
-
-  useEffect(() => {
-    latest.current = { load, onLogout };
-  });
-
-  useEffect(() => {
-    if (key === null) return;
-
-    let current = true;
-
-    latest.current.load().then(
-      (data) => {
-        if (current) setState({ key, result: { status: "ready", data } });
-      },
-      (failure: unknown) => {
-        if (!current) return;
-        if (failure instanceof UnauthorizedError) latest.current.onLogout();
-        setState({ key, result: FAILED });
-      },
-    );
-
-    return () => {
-      current = false;
-    };
-  }, [key]);
-
-  return state.key === key && key !== null ? state.result : LOADING;
 }
 
 // Each source loads and fails on its own, so one failed request blanks one card only.

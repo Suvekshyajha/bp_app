@@ -26,6 +26,12 @@ describe("activityDays", () => {
     expect(days.filter((d) => d.trained).map((d) => d.day)).toEqual(["2026-12-02"]);
   });
 
+  it("marks a day spent from the money it is given, and not from a price of 0", () => {
+    const days = activityDays([], WORKOUT, [], DEC, [rec("2026-12-03", "s1"), { ...rec("2026-12-04", "s1"), amount: "0" }, rec("2026-11-03", "s1")]);
+
+    expect(days.filter((d) => d.spent).map((d) => d.day)).toEqual(["2026-12-03"]);
+  });
+
   it("marks a day written when the journal has entries that day", () => {
     const days = activityDays([], WORKOUT, [day("2026-12-05", 2), day("2026-12-06", 0)], DEC);
 
@@ -41,7 +47,7 @@ describe("activityDays", () => {
   it("marks both on a day with a workout and an entry", () => {
     const days = activityDays([rec("2026-12-05")], WORKOUT, [day("2026-12-05")], DEC);
 
-    expect(days[4]).toEqual({ day: "2026-12-05", trained: true, wrote: true });
+    expect(days[4]).toEqual({ day: "2026-12-05", spent: false, trained: true, wrote: true });
   });
 
   it("knows how long each month is", () => {
