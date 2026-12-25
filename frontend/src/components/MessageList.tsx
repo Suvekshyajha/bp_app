@@ -4,6 +4,7 @@ import type { HistoryStatus } from "../hooks/useChatMessages";
 import { newestCardMessages } from "./budgetCards";
 import { MessageBubble } from "./MessageBubble";
 import { TypingIndicator } from "./TypingIndicator";
+import { greetingFor } from "../services/personal";
 import { LogoIcon } from "./Icons";
 
 const prompts = [
@@ -20,6 +21,7 @@ function liveListsOf(message: ChatMessage, newest: Map<string, string>): Readonl
 }
 
 export function MessageList({
+  displayName = "",
   messages,
   isSending,
   historyStatus,
@@ -38,6 +40,7 @@ export function MessageList({
   actionsDisabled,
   onPrompt,
 }: {
+  displayName?: string; // greeted by name in an empty chat
   messages: ChatMessage[];
   isSending: boolean;
   historyStatus: HistoryStatus;
@@ -130,8 +133,8 @@ export function MessageList({
         ) : messages.length === 0 ? (
           <section className="empty-state" aria-labelledby="welcome-title">
             <div className="empty-mark" aria-hidden="true"><LogoIcon /></div>
-            <p className="eyebrow">INFOMATE</p>
-            <h1 id="welcome-title">A clearer place to think.</h1>
+            <p className="eyebrow">{displayName ? "A CLEARER PLACE TO THINK" : "INFOMATE"}</p>
+            <h1 id="welcome-title">{displayName ? greetingFor(displayName, new Date()) : "A clearer place to think."}</h1>
             <p className="empty-copy">Ask a question. When it helps, related messages from your past conversations can add context.</p>
             <div className="prompt-list" aria-label="Example prompts">
               {prompts.map((prompt) => (

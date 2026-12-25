@@ -2,6 +2,9 @@ import { useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ChartIcon, ChatIcon, FileIcon, JournalIcon, StudyIcon, LogoIcon, LogoutIcon, MenuIcon, PlusIcon, PulseIcon, UsersIcon, WalletIcon } from "./Icons";
 import { getIdentity } from "../services/identity";
+import { Avatar } from "./Avatar";
+import { QuickJump } from "./QuickJump";
+import { usePageTitle } from "../hooks/usePageTitle";
 import { SpaceSwitcher } from "./SpaceSwitcher";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -42,6 +45,7 @@ export function WorkspaceShell({
 }) {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
+  usePageTitle(title);
 
   const guard = (event: MouseEvent, target: string) => {
     if (target !== current && !canLeave()) event.preventDefault();
@@ -69,6 +73,7 @@ export function WorkspaceShell({
           >
             <PlusIcon /> New chat
           </button>
+          <QuickJump canLeave={canLeave} onDone={() => setOpen(false)} />
           {IN_SPACES.includes(current) && <SpaceSwitcher />}
           <nav className="workspace-nav" aria-label="Sections">
             {(getIdentity()?.isAdmin ? [...LINKS, ...ADMIN_LINKS] : LINKS).map((link) => (
@@ -85,7 +90,7 @@ export function WorkspaceShell({
           </nav>
           <div className="sidebar-bottom">
             <div className="account-row">
-              <div className="account-avatar" aria-hidden="true">{displayName.slice(0, 1).toUpperCase()}</div>
+              <Avatar name={displayName} />
               <Link
                 to="/account"
                 className="account-copy account-link"

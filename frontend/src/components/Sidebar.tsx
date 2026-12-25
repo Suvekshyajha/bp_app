@@ -2,8 +2,10 @@ import { Link } from "react-router-dom";
 import type { Conversation } from "../types";
 import type { ListStatus } from "../hooks/useConversations";
 import { MoveToSpace } from "./MoveToSpace";
+import { Avatar } from "./Avatar";
+import { QuickJump } from "./QuickJump";
 import { SpaceSwitcher } from "./SpaceSwitcher";
-import { FileIcon, InfoIcon, LogoIcon, JournalIcon, LogoutIcon, PlusIcon, ThreadIcon, TrashIcon, StudyIcon, WalletIcon } from "./Icons";
+import { ChartIcon, FileIcon, InfoIcon, LogoIcon, JournalIcon, LogoutIcon, PlusIcon, ThreadIcon, TrashIcon, StudyIcon, WalletIcon } from "./Icons";
 
 export function Sidebar({
   conversations,
@@ -48,6 +50,7 @@ export function Sidebar({
       <button type="button" className="new-chat-button" onClick={onNew} disabled={locked}>
         <PlusIcon /> New chat
       </button>
+      <QuickJump disabled={locked || answering} onNewChat={onNew} />
       <SpaceSwitcher disabled={locked || answering} />
       {answering ? (
         // Leaving the chat now would cut the answer off
@@ -56,6 +59,7 @@ export function Sidebar({
           <button type="button" className="library-link" disabled title="Wait for the answer to finish"><JournalIcon /> Journal</button>
           <button type="button" className="library-link" disabled title="Wait for the answer to finish"><WalletIcon /> Tracker</button>
           <button type="button" className="library-link" disabled title="Wait for the answer to finish"><StudyIcon /> Study</button>
+          <button type="button" className="library-link" disabled title="Wait for the answer to finish"><ChartIcon /> Insights</button>
         </div>
       ) : (
         <div className="section-links">
@@ -63,6 +67,7 @@ export function Sidebar({
           <Link to="/journal" className="library-link"><JournalIcon /> Journal</Link>
           <Link to="/expenses" className="library-link"><WalletIcon /> Tracker</Link>
           <Link to="/study" className="library-link"><StudyIcon /> Study</Link>
+          <Link to="/insights" className="library-link"><ChartIcon /> Insights</Link>
         </div>
       )}
       <div className="conversation-heading">YOUR CHATS <span>{conversations.length}{hasMore ? "+" : ""}</span></div>
@@ -123,7 +128,7 @@ export function Sidebar({
         )}
         <div className="demo-note"><InfoIcon /><p>Your chats are saved on the server and load as you scroll.</p></div>
         <div className="account-row">
-          <div className="account-avatar" aria-hidden="true">{displayName.slice(0, 1).toUpperCase()}</div>
+          <Avatar name={displayName} />
           {locked || answering ? (
             // Leaving now would cut the answer off
             <div className="account-copy"><strong>{displayName}</strong><span>Account settings</span></div>

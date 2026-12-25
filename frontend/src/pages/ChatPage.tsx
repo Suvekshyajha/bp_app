@@ -26,6 +26,7 @@ import { webModeToSend, type WebChoice } from "../components/webMode";
 import { ContinueBanner } from "../components/ContinueBanner";
 import { ContinuedFromLink } from "../components/ContinuedFromLink";
 import { DocumentPanel } from "../components/DocumentPanel";
+import { usePageTitle } from "../hooks/usePageTitle";
 import { Toasts } from "../components/toasts";
 import { MemoryPanel } from "../components/MemoryPanel";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -47,6 +48,7 @@ export function ChatPage({
 }) {
   // "New chat" pressed on the Library or Journal page
   const location = useLocation();
+  usePageTitle("Chat");
   const navigate = useNavigate();
   const askedForNew = (location.state as { newChat?: boolean } | null)?.newChat === true;
 
@@ -1061,6 +1063,7 @@ export function ChatPage({
 
         <MessageList
           key={selectedId}
+          displayName={identity.displayName}
           messages={messages}
           isSending={isSending}
           historyStatus={historyStatus}

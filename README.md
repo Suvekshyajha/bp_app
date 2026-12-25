@@ -37,6 +37,8 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 - **Facts tab:** **What the AI remembers → Facts** lists every fact. Add, edit or delete any of them, or delete them all. Facts waiting for your approval are listed there too. A fact goes away when the messages it came from are forgotten or deleted, unless you edited it yourself.
 
 - **Light and dark mode:** the sun or moon button at the top switches between them. The choice is remembered in the browser; until you choose, the device setting is used.
+- **Go to (Ctrl+K, or ⌘K on a Mac):** a small search box that opens any page. It also knows other words for a page, so "mood" finds the Journal and "budget" finds the Tracker. It keeps to the same rules as the menu: unsaved writing is asked about first, and it stays closed while an answer is being written.
+- **Small touches:** a greeting by name and time of day in an empty chat, a colour of your own for your initial, the page name on the browser tab, and a short burst when you finish a habit, a checklist item or the day's flashcards. All movement is left out when the device asks for less motion.
 
 - **What the AI remembers:** the button in the sidebar lists your questions from all chats. You can search them by topic, use **Find related** to spot the same information elsewhere, and **Forget** or **Remember** each one.
 
