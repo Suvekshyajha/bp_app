@@ -18,6 +18,7 @@ import documents
 import ingest_client
 import journal
 import budgets
+import spaces
 import study
 import records
 import routes
@@ -217,6 +218,9 @@ app.include_router(budgets.router, prefix="/api")
 
 # Study cards: /api/study ...
 app.include_router(study.router, prefix="/api")
+
+# Spaces: /api/spaces ...
+app.include_router(spaces.router, prefix="/api")
 
 # The administrator's routes: only accounts made administrator with make_admin.py reach them
 app.include_router(admin.router, prefix="/api")
