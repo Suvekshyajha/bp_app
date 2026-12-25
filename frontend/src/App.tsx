@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactElement } from "react";
-import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { Suspense, lazy, useEffect, useState, type ReactElement } from "react";
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import type { Identity } from "./types";
 import {
   clearIdentity,
@@ -8,20 +8,60 @@ import {
 } from "./services/identity";
 import { UnauthorizedError, getMe, logoutRequest } from "./api";
 import { SpaceProvider } from "./components/SpaceProvider";
+import { ConfirmDialog } from "./components/ConfirmDialog";
 import { useKeepAlive } from "./hooks/useKeepAlive";
 import { clearJournalDraft } from "./services/journalDraft";
 import { LoginPage } from "./pages/LoginPage";
-import { ChatPage } from "./pages/ChatPage";
-import { InsightsPage } from "./pages/InsightsPage";
-import { LibraryPage } from "./pages/LibraryPage";
-import { JournalPage } from "./pages/JournalPage";
-import { StudyPage } from "./pages/StudyPage";
-import { ExpensePage } from "./pages/ExpensePage";
-import { SystemPage } from "./pages/SystemPage";
-import { UsagePage } from "./pages/UsagePage";
-import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
-import { ResetPasswordPage } from "./pages/ResetPasswordPage";
-import { AccountPage } from "./pages/AccountPage";
+
+// Each page is its own file, fetched when it is first opened
+const LOAD = {
+  Chat: () => import("./pages/ChatPage").then((page) => ({ default: page.ChatPage })),
+  Insights: () => import("./pages/InsightsPage").then((page) => ({ default: page.InsightsPage })),
+  Library: () => import("./pages/LibraryPage").then((page) => ({ default: page.LibraryPage })),
+  Journal: () => import("./pages/JournalPage").then((page) => ({ default: page.JournalPage })),
+  Study: () => import("./pages/StudyPage").then((page) => ({ default: page.StudyPage })),
+  Expense: () => import("./pages/ExpensePage").then((page) => ({ default: page.ExpensePage })),
+  System: () => import("./pages/SystemPage").then((page) => ({ default: page.SystemPage })),
+  Usage: () => import("./pages/UsagePage").then((page) => ({ default: page.UsagePage })),
+  ForgotPassword: () => import("./pages/ForgotPasswordPage").then((page) => ({ default: page.ForgotPasswordPage })),
+  ResetPassword: () => import("./pages/ResetPasswordPage").then((page) => ({ default: page.ResetPasswordPage })),
+  Account: () => import("./pages/AccountPage").then((page) => ({ default: page.AccountPage })),
+};
+const ChatPage = lazy(LOAD.Chat);
+const InsightsPage = lazy(LOAD.Insights);
+const LibraryPage = lazy(LOAD.Library);
+const JournalPage = lazy(LOAD.Journal);
+const StudyPage = lazy(LOAD.Study);
+const ExpensePage = lazy(LOAD.Expense);
+const SystemPage = lazy(LOAD.System);
+const UsagePage = lazy(LOAD.Usage);
+const ForgotPasswordPage = lazy(LOAD.ForgotPassword);
+const ResetPasswordPage = lazy(LOAD.ResetPassword);
+const AccountPage = lazy(LOAD.Account);
+
+const Loading = () => (
+  <main className="login-page">
+    <p className="app-loading">
+      <span className="app-loading-spinner" aria-hidden="true" />
+      Loading…
+    </p>
+  </main>
+);
+
+// Not signed in: the login page, which remembers the page asked for
+function ToLogin() {
+  const { pathname, search } = useLocation();
+
+  return <Navigate to="/login" replace state={{ from: pathname + search }} />;
+}
+
+// Signed in: on to the page asked for before the login, else the chat
+function AfterLogin({ forced }: { forced: boolean }) {
+  const from: unknown = (useLocation().state as { from?: unknown } | null)?.from;
+  const own = typeof from === "string" && /^\/(?![/\\])/.test(from); // a page of this app, never another site
+
+  return <Navigate to={forced ? "/account" : own ? from : "/chat"} replace />;
+}
 
 export default function App() {
   const [identity, setIdentity] = useState<Identity | null>(getIdentity);
@@ -78,21 +118,25 @@ export default function App() {
 
   useKeepAlive(identity !== null && !checking, logOut);
 
-  if (checking) {
-    return (
-      <main className="login-page">
-        <p className="app-loading">
-          <span className="app-loading-spinner" aria-hidden="true" />
-          Loading…
-        </p>
-      </main>
-    );
-  }
+  // The other pages are fetched once this one has settled, so going to them does not wait
+  const inside = identity !== null && !checking;
+
+  useEffect(() => {
+    if (!inside) return;
+
+    const timer = window.setTimeout(() => {
+      for (const load of [LOAD.Chat, LOAD.Library, LOAD.Journal, LOAD.Expense, LOAD.Study, LOAD.Insights]) load().catch(() => undefined);
+    }, 2500);
+
+    return () => window.clearTimeout(timer);
+  }, [inside]);
+
+  if (checking) return <Loading />;
 
   // Not signed in: the login page. Signed in after an administrator's reset: only the password page
   // (the server refuses everything else too). Otherwise the page asked for.
   const gate = (page: (me: Identity) => ReactElement) =>
-    !identity ? <Navigate to="/login" replace /> : identity.mustChangePassword ? <Navigate to="/account" replace /> : page(identity);
+    !identity ? <ToLogin /> : identity.mustChangePassword ? <Navigate to="/account" replace /> : page(identity);
 
   const passwordChanged = () => {
     if (!identity) return;
@@ -104,8 +148,9 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      <Suspense fallback={<Loading />}>
       <Routes>
-        <Route path="/login" element={identity ? <Navigate to={identity.mustChangePassword ? "/account" : "/chat"} replace /> : <LoginPage onAuthenticated={setIdentity} />} />
+        <Route path="/login" element={identity ? <AfterLogin forced={identity.mustChangePassword === true} /> : <LoginPage onAuthenticated={setIdentity} />} />
         {/* No login needed: these are for someone who cannot log in */}
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
@@ -135,7 +180,7 @@ export default function App() {
                 onChanged={passwordChanged}
               />
             ) : (
-              <Navigate to="/login" replace />
+              <ToLogin />
             )
           }
         />
@@ -144,6 +189,8 @@ export default function App() {
         <Route path="/usage" element={gate((me) => (me.isAdmin ? <UsagePage displayName={me.displayName} onLogout={logOut} /> : <Navigate to="/chat" replace />))} />
         <Route path="*" element={<Navigate to={identity ? (identity.mustChangePassword ? "/account" : "/chat") : "/login"} replace />} />
       </Routes>
+      </Suspense>
+      <ConfirmDialog />
     </BrowserRouter>
   );
 }
