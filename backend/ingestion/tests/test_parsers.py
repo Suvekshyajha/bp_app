@@ -648,3 +648,49 @@ def test_elements_in_any_part_of_a_docx_count(tmp_path, monkeypatch):
         parsers.parse_file(path, "docx")
 
     assert error.value.code == limits.ERR_TOO_LARGE
+
+
+# ---------- one small file must not keep the worker busy ----------
+
+@pytest.mark.parametrize("line", [
+    "# " + " " * 100_000 + "x",
+    "# a" + " " * 100_000 + "x",
+    "# a" + " #" * 50_000 + "x",
+    "a | b\n" + " " * 100_000 + "|x",
+    "a | b\n|---" + " " * 100_000 + "x",
+    "a | b\n" + "|---" * 25_000 + "|x",
+])
+def test_md_with_long_runs_is_read_quickly(tmp_path, line):
+    started = time.perf_counter()
+    parsers.parse_file(write(tmp_path, "slow.md", line), "md")
+
+    assert time.perf_counter() - started < 2
+
+
+@pytest.mark.parametrize("line, level, text", [
+    ("# Title", 1, "Title"),
+    ("  ### Title ###  ", 3, "Title"),
+    ("## C#", 2, "C#"),
+    ("## About C # ##", 2, "About C #"),
+    ("# #", 1, "#"),
+    ("#\tTabs\t#", 1, "Tabs"),
+])
+def test_md_heading_text(tmp_path, line, level, text):
+    block = parsers._parse_md(write(tmp_path, "h.md", line))[0][0]
+
+    assert (block.type, block.level, block.text) == ("heading", level, text)
+
+
+@pytest.mark.parametrize("line", ["#NoSpace", "####### seven", "    # code", "text # x"])
+def test_md_lines_that_are_no_heading(tmp_path, line):
+    assert parsers._parse_md(write(tmp_path, "h.md", line))[0][0].type == "paragraph"
+
+
+@pytest.mark.parametrize("line, table", [
+    ("|---|---|", True), ("  --- | :---: ", True), ("| --- | ---: |  ", True), ("|---|", True),
+    ("|--|--|", False), ("| --- | x |", False), ("| --- || --- |", False),
+])
+def test_md_table_line(tmp_path, line, table):
+    blocks = parsers._parse_md(write(tmp_path, "t.md", f"a | b\n{line}\n1 | 2"))[0]
+
+    assert (blocks[0].type == "table") is table

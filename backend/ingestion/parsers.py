@@ -168,10 +168,21 @@ def _parse_txt(path: str) -> tuple[list[Block], int | None]:
 
 # ---------- md ----------
 
-_MD_HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
+# No pattern here may hold two runs of spaces with only optional parts between them: on a line of 100,000
+# spaces it would try every way to share them out, and one small file would keep the only worker busy.
+_MD_HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+")
 _MD_FENCE = re.compile(r"^\s*(```|~~~)")
 _MD_LIST = re.compile(r"^\s*(?:[-*]|\d+\.)\s+\S")
-_MD_TABLE_SEPARATOR = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
+_MD_TABLE_SEPARATOR = re.compile(r"^\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?$")  # for a line without outer spaces
+
+
+def _md_heading_text(rest: str) -> str:
+    """The text of a heading line after its "#" marks, without closing marks ("## Title ##"; "C#" keeps its own)."""
+
+    rest = rest.strip()
+    title = rest.rstrip("#")
+
+    return title.rstrip() if title != title.rstrip() else rest
 
 
 def _md_row(line: str) -> str:
@@ -216,10 +227,9 @@ def _parse_md(path: str) -> tuple[list[Block], int | None]:
         heading = _MD_HEADING.match(line)
         if heading:
             flush_paragraph()
-            if heading.group(2).strip():
-                blocks.append(
-                    Block("heading", heading.group(2).strip(), level=len(heading.group(1)))
-                )
+            title = _md_heading_text(line[heading.end():])
+            if title:
+                blocks.append(Block("heading", title, level=len(heading.group(1))))
             i += 1
             continue
 
@@ -227,7 +237,7 @@ def _parse_md(path: str) -> tuple[list[Block], int | None]:
             "|" in line
             and i + 1 < len(lines)
             and "|" in lines[i + 1]
-            and bool(_MD_TABLE_SEPARATOR.match(lines[i + 1]))
+            and bool(_MD_TABLE_SEPARATOR.match(lines[i + 1].strip()))
         )
         if is_table:
             flush_paragraph()
