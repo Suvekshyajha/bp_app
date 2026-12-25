@@ -1494,9 +1494,44 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .record-list select { width: auto; max-width: 220px; margin-left: 4px; padding: 3px 8px; }
 
 /* The account page: change password */
-.account-card { display: grid; max-width: 460px; gap: 16px; padding: 22px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-xs); }
-.account-form-title { margin: 0; font-size: 17px; }
-.account-show { display: inline-flex; width: fit-content; align-items: center; gap: 8px; padding: 6px 4px; border: 0; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 13.5px; }
+.account-page .journal-inner { max-width: 1040px; }
+.account-page .journal-head p { font-size: 15px; }
+.account-columns { display: grid; grid-template-columns: minmax(230px, 290px) minmax(0, 1fr); align-items: start; gap: 18px; }
+.account-card { --auth-bg: var(--bg); --field-border: var(--control-border, var(--border)); display: grid; min-width: 0; gap: 16px; padding: 24px 26px 26px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.account-card label { font-size: 14.5px; font-weight: 600; }
+.account-card input { width: 100%; height: 48px; padding: 0 14px; border: 1px solid var(--field-border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; font-size: 16px; }
+.account-card input:hover:not(:disabled) { border-color: var(--accent); }
+.account-card input:focus { border-color: var(--primary); outline: 2px solid var(--primary); outline-offset: 1px; }
+.account-card input:disabled { opacity: 0.6; }
+.account-card .auth-rules { font-size: 14.5px; }
+.account-profile { justify-items: center; gap: 14px; text-align: center; }
+.account-profile .account-avatar { width: 76px; height: 76px; font-size: 30px; }
+.account-profile > div:not(.account-avatar) { display: grid; min-width: 0; max-width: 100%; gap: 3px; }
+.account-profile strong { font-size: 19px; overflow-wrap: anywhere; }
+.account-profile div span { color: var(--text-muted); font-size: 14.5px; overflow-wrap: anywhere; }
+.account-logout { display: inline-flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; gap: 9px; margin-top: 4px; border: 1px solid var(--control-border, var(--border)); border-radius: 10px; background: transparent; color: var(--text); font-size: 14.5px; font-weight: 600; cursor: pointer; }
+.account-logout:hover { border-color: var(--primary); color: var(--primary); }
+.account-logout .icon { width: 17px; height: 17px; }
+.account-title { display: flex; align-items: center; gap: 14px; }
+.account-title h2 { margin: 0 0 3px; font-size: 19px; letter-spacing: -0.01em; }
+.account-title p, .account-tip { margin: 0; color: var(--text-muted); font-size: 14.5px; line-height: 1.5; }
+.account-badge { display: grid; width: 44px; height: 44px; flex: none; place-items: center; border-radius: 12px; background: var(--lavender); color: var(--primary); }
+.account-badge .icon { width: 21px; height: 21px; }
+.account-forgot { margin: -10px 0 0; font-size: 14.5px; }
+.account-forgot a { display: inline-flex; min-height: 40px; align-items: center; color: var(--primary); font-weight: 600; }
+.account-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px; }
+.account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.account-save { min-width: 190px; }
+.account-success .icon { width: 18px; height: 18px; flex: none; margin: 1px 9px 0 0; }
+.account-page .account-forced { margin: 0; }
+@media (max-width: 900px) {
+  .account-columns { grid-template-columns: minmax(0, 1fr); }
+  .account-profile { grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; text-align: left; }
+  .account-profile .account-avatar { width: 54px; height: 54px; font-size: 21px; }
+  .account-logout { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) { .account-card { padding: 18px 16px 20px; } .account-save { width: 100%; } }
+.account-show { display: inline-flex; width: fit-content; align-items: center; gap: 8px; padding: 6px 4px; border: 0; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 14.5px; }
 .account-show:hover { color: var(--primary); }
 .account-show .icon { width: 17px; height: 17px; }
 .account-success { display: flex; margin: 0; padding: 11px 13px; border: 1px solid var(--success); border-radius: 9px; background: var(--success-soft); color: var(--success-ink); font-size: 14px; font-weight: 500; line-height: 1.5; }

@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
+import { clearIdentity, setIdentity } from "../services/identity";
 import { AccountPage } from "./AccountPage";
 
 vi.mock("../api", async (original) => ({
@@ -35,13 +36,16 @@ beforeEach(() => {
   vi.mocked(api.changePassword).mockReset();
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearIdentity();
+});
 
 describe("the account page", () => {
   it("is titled, and the button waits until all three boxes have something", () => {
     open();
 
-    expect(screen.getByRole("heading", { name: "Change password", level: 1 })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Account settings", level: 1 })).toBeTruthy();
     expect(submit().disabled).toBe(true);
 
     type("Current password", OLD);
@@ -50,6 +54,23 @@ describe("the account page", () => {
 
     type("Repeat the new password", NEW);
     expect(submit().disabled).toBe(false);
+  });
+
+  it("shows whose account it is, ticks off the rules while typing, and logs out", () => {
+    setIdentity({ userId: "u1", displayName: "Asha", email: "asha@example.com" });
+    const { onLogout } = open();
+    const met = () => within(screen.getByRole("list", { name: "Password requirements" })).getAllByRole("listitem").map((rule) => /\(done\)/.test(rule.textContent ?? ""));
+
+    expect(within(screen.getByRole("region", { name: "Your details" })).getByText("asha@example.com")).toBeTruthy();
+    expect(met()).toEqual([false, false, false]);
+    fillAll(OLD, OLD, NEW);
+    expect(met()).toEqual([true, false, false]);
+    fillAll();
+    expect(met()).toEqual([true, true, true]);
+
+    expect(screen.getByRole("link", { name: "Forgot your current password?" }).getAttribute("href")).toBe("/forgot-password");
+    fireEvent.click(screen.getByRole("button", { name: "Log out of this browser" }));
+    expect(onLogout).toHaveBeenCalledOnce();
   });
 
   it("keeps the passwords hidden until asked, and hides them again", () => {
@@ -98,7 +119,7 @@ describe("the account page", () => {
 
     fillAll();
     fireEvent.click(submit());
-    fireEvent.submit(screen.getByRole("form", { name: "Password" }));
+    fireEvent.submit(screen.getByRole("form", { name: "Change password" }));
     fireEvent.click(submit());
 
     const busy = await screen.findByRole("button", { name: "Saving…" });
@@ -193,14 +214,14 @@ describe("the account page is an address, so Back and Forward work", () => {
     render(<RouterProvider router={router} />);
 
     await router.navigate("/account");
-    expect(await screen.findByRole("heading", { name: "Change password", level: 1 })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Account settings", level: 1 })).toBeTruthy();
 
     await router.navigate(-1);
     expect(await screen.findByText("the chat")).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Change password" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Account settings" })).toBeNull();
 
     await router.navigate(1);
-    expect(await screen.findByRole("heading", { name: "Change password", level: 1 })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Account settings", level: 1 })).toBeTruthy();
   });
 
   it("links back to the chat and shows the account link as the current page", () => {

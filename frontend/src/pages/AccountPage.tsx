@@ -1,10 +1,13 @@
 import { useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { UnauthorizedError, changePassword } from "../api";
-import { EyeIcon, EyeOffIcon } from "../components/Icons";
+import { Avatar } from "../components/Avatar";
+import { CheckIcon, EyeIcon, EyeOffIcon, LockIcon, LogoutIcon } from "../components/Icons";
 import { WorkspaceShell } from "../components/WorkspaceShell";
-import { changedMessage, checkNewPassword } from "../services/passwordCheck";
+import { getEmail } from "../services/identity";
+import { MIN_PASSWORD_CHARS, changedMessage, checkNewPassword } from "../services/passwordCheck";
 
-// Where the user changes their password. It is a page with its own address (/account), so the
+// Who is signed in, and where the user changes their password. It is a page with its own address (/account), so the
 // browser's Back and Forward buttons work here like on every other page.
 export function AccountPage({
   onLogout,
@@ -67,6 +70,12 @@ export function AccountPage({
   };
 
   const type = shown ? "text" : "password";
+  const email = getEmail();
+  const rules = [
+    { text: `At least ${MIN_PASSWORD_CHARS} characters`, met: next.length >= MIN_PASSWORD_CHARS },
+    { text: "Different from your current password", met: next.length > 0 && current.length > 0 && next !== current },
+    { text: "Both new passwords match", met: next.length > 0 && next === confirm },
+  ];
 
   return (
     <WorkspaceShell current="account" title="Account" displayName={displayName} onLogout={onLogout}>
@@ -75,85 +84,106 @@ export function AccountPage({
           <header className="journal-head">
             <div>
               <span className="journal-kicker">YOUR ACCOUNT</span>
-              <h1>Change password</h1>
-              <p>
-                Choosing a new password signs you out on every other device. This browser stays signed in.
-              </p>
-              {forced && (
-                <p className="account-forced" role="status">
-                  An administrator reset your password. Choose a new one to continue. Use the temporary password
-                  you were given as the current password.
-                </p>
-              )}
+              <h1>Account settings</h1>
+              <p>Your details, and the password you log in with.</p>
             </div>
           </header>
 
-          <form className="account-card" onSubmit={submit} aria-labelledby="account-form-title" noValidate>
-            <h2 id="account-form-title" className="account-form-title">Password</h2>
+          {forced && (
+            <p className="account-forced" role="status">
+              An administrator reset your password. Choose a new one to continue. Use the temporary password
+              you were given as the current password.
+            </p>
+          )}
 
-            <div className="form-field">
-              <label htmlFor="current-password">Current password</label>
-              <input
-                id="current-password"
-                type={type}
-                autoComplete="current-password"
-                value={current}
-                onChange={(event) => setCurrent(event.target.value)}
-                disabled={saving}
-              />
-            </div>
+          <div className="account-columns">
+            <section className="account-card account-profile" aria-labelledby="account-profile-title">
+              <h2 id="account-profile-title" className="sr-only">Your details</h2>
+              <Avatar name={displayName} />
+              <div>
+                <strong>{displayName}</strong>
+                {email && <span>{email}</span>}
+              </div>
+              <button type="button" className="account-logout" onClick={onLogout}><LogoutIcon /> Log out of this browser</button>
+            </section>
 
-            <div className="form-field">
-              <label htmlFor="new-password">New password</label>
-              <input
-                id="new-password"
-                type={type}
-                autoComplete="new-password"
-                value={next}
-                onChange={(event) => setNext(event.target.value)}
-                aria-describedby="new-password-hint"
-                disabled={saving}
-              />
-              <p className="field-hint" id="new-password-hint">Use at least 8 characters.</p>
-            </div>
+            <form className="account-card" onSubmit={submit} aria-labelledby="account-form-title" noValidate>
+              <div className="account-title">
+                <span className="account-badge" aria-hidden="true"><LockIcon /></span>
+                <div>
+                  <h2 id="account-form-title">Change password</h2>
+                  <p>Changing it signs you out on every other device. This browser stays signed in.</p>
+                </div>
+              </div>
 
-            <div className="form-field">
-              <label htmlFor="confirm-password">Repeat the new password</label>
-              <input
-                id="confirm-password"
-                type={type}
-                autoComplete="new-password"
-                value={confirm}
-                onChange={(event) => setConfirm(event.target.value)}
-                disabled={saving}
-              />
-            </div>
+              <div className="form-field">
+                <label htmlFor="current-password">Current password</label>
+                <input
+                  id="current-password"
+                  type={type}
+                  autoComplete="current-password"
+                  value={current}
+                  onChange={(event) => setCurrent(event.target.value)}
+                  disabled={saving}
+                />
+              </div>
+              {!forced && <p className="account-forgot"><Link to="/forgot-password">Forgot your current password?</Link></p>}
 
-            <button
-              type="button"
-              className="account-show"
-              aria-pressed={shown}
-              onClick={() => setShown((value) => !value)}
-            >
-              {shown ? <EyeOffIcon /> : <EyeIcon />} {shown ? "Hide passwords" : "Show passwords"}
-            </button>
+              <div className="account-pair">
+                <div className="form-field">
+                  <label htmlFor="new-password">New password</label>
+                  <input
+                    id="new-password"
+                    type={type}
+                    autoComplete="new-password"
+                    value={next}
+                    onChange={(event) => setNext(event.target.value)}
+                    aria-describedby="password-rules"
+                    disabled={saving}
+                  />
+                </div>
+                <div className="form-field">
+                  <label htmlFor="confirm-password">Repeat the new password</label>
+                  <input
+                    id="confirm-password"
+                    type={type}
+                    autoComplete="new-password"
+                    value={confirm}
+                    onChange={(event) => setConfirm(event.target.value)}
+                    aria-describedby="password-rules"
+                    disabled={saving}
+                  />
+                </div>
+              </div>
 
-            {/* announced when it appears, so a screen reader hears the result */}
-            <div aria-live="polite">
-              {error && <p className="error-message" role="alert">{error}</p>}
-              {notice && <p className="account-success" role="status">{notice}</p>}
-            </div>
+              <ul className="auth-rules" id="password-rules" aria-label="Password requirements">
+                {rules.map((rule) => (
+                  <li key={rule.text} className={rule.met ? "is-met" : undefined}>
+                    <span className="auth-rule-mark" aria-hidden="true">{rule.met && <CheckIcon />}</span>
+                    {rule.text}
+                    <span className="sr-only">{rule.met ? " (done)" : " (not yet)"}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="account-tip">Tip: a few random words are easier to remember and harder to guess than one short word.</p>
 
-            <button
-              type="submit"
-              className="primary-button account-save"
-              aria-busy={saving}
-              disabled={saving || !current || !next || !confirm}
-            >
-              {saving ? "Saving…" : "Change password"}
-              {saving && <span className="button-spinner" aria-hidden="true" />}
-            </button>
-          </form>
+              {/* announced when it appears, so a screen reader hears the result */}
+              <div aria-live="polite">
+                {error && <p className="error-message" role="alert">{error}</p>}
+                {notice && <p className="account-success" role="status"><CheckIcon />{notice}</p>}
+              </div>
+
+              <div className="account-actions">
+                <button type="submit" className="primary-button account-save" aria-busy={saving} disabled={saving || !current || !next || !confirm}>
+                  {saving ? "Saving…" : "Change password"}
+                  {saving && <span className="button-spinner" aria-hidden="true" />}
+                </button>
+                <button type="button" className="account-show" aria-pressed={shown} onClick={() => setShown((value) => !value)}>
+                  {shown ? <EyeOffIcon /> : <EyeIcon />} {shown ? "Hide passwords" : "Show passwords"}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       </main>
     </WorkspaceShell>
