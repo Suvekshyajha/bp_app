@@ -600,7 +600,7 @@ a.web-row:focus-visible, .web-more:focus-visible { outline: 2px solid var(--prim
   --shadow-primary: none;
   --focus-ring: 0 0 0 3px rgba(81, 70, 200, 0.28);
   --page: 1240px;            /* every page but the chat */
-  --gap: 12px;               /* between any two boxes */
+  --gap: 20px;               /* between any two boxes */
   --column: 760px;           /* conversation and composer */
 }
 
@@ -918,17 +918,17 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 /* Library */
 /* Library page, and the frame of the other pages beside the chat */
 .library-page { width: 100%; height: 100dvh; overflow-y: auto; background: var(--bg); color: var(--text); }
-.lib-inner { display: flex; flex-direction: column; gap: var(--gap); max-width: var(--page); margin: 0 auto; padding: 20px clamp(14px, 2.4vw, 32px) 32px; }
+.lib-inner { display: flex; flex-direction: column; gap: var(--gap); max-width: var(--page); margin: 0 auto; padding: 28px clamp(14px, 2.4vw, 32px) 48px; }
 .lib-nav { display: flex; align-items: center; justify-content: space-between; }
 .library-page .theme-toggle { width: 40px; height: 40px; flex-basis: 40px; }
 .lib-back { display: inline-flex; min-height: 40px; align-items: center; gap: 7px; color: var(--primary); font-size: var(--text-sm); font-weight: 600; text-decoration: none; }
 .lib-back:hover { text-decoration: underline; text-underline-offset: 3px; }
 .lib-body { display: grid; grid-template-columns: 230px minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "rail panel" "side panel"; align-items: stretch; border: 1px solid var(--border-soft); border-radius: var(--radius-lg); background: var(--surface); }
-.lib-rail { grid-area: rail; min-width: 0; padding: 12px 8px 8px; }
+.lib-rail { grid-area: rail; min-width: 0; padding: 16px 10px 12px; }
 .lib-rail h2 { margin: 0 0 8px; padding: 0 8px; font-size: var(--text-md); font-weight: 600; line-height: 1.4; }
 .lib-panel { grid-area: panel; min-width: 0; border-left: 1px solid var(--border-soft); }
 .lib-side { display: grid; grid-area: side; align-content: start; align-items: start; gap: 16px; }
-.lib-side-card { padding: 14px 16px; border-top: 1px solid var(--border-soft); }
+.lib-side-card { padding: 18px; border-top: 1px solid var(--border-soft); }
 .lib-side-card h2 { margin: 0; font-size: var(--text-md); font-weight: 600; line-height: 1.4; }
 .lib-storage { display: flex; flex-direction: column; gap: 10px; }
 .lib-storage-text { display: flex; flex-direction: column; gap: 4px; }
@@ -1044,13 +1044,14 @@ button.workspace-link { border: 0; background: transparent; font-family: inherit
 .workspace-link.is-active::before { content: ""; position: absolute; top: 9px; bottom: 9px; left: 0; width: 3px; border-radius: var(--radius-pill); background: var(--primary); }
 
 /* Journal: uses the Library's warm palette (.library-page) */
-.journal-inner { display: flex; max-width: var(--page); flex-direction: column; gap: var(--gap); margin: 0 auto; padding: 20px clamp(14px, 2.4vw, 32px) 32px; }
+.journal-inner { display: flex; max-width: var(--page); flex-direction: column; gap: var(--gap); margin: 0 auto; padding: 28px clamp(14px, 2.4vw, 32px) 48px; }
 /* The heading of every page (components/PageHead.tsx) */
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 24px; }
 .page-head h1 { margin: 0; font-size: var(--text-3xl); letter-spacing: -0.02em; line-height: 1.2; }
-.page-head p { margin: 4px 0 0; color: var(--text-muted); font-size: var(--text-lg); line-height: 1.5; }
+.page-head { margin-bottom: 6px; }
+.page-head p { margin: 6px 0 0; color: var(--text-muted); font-size: var(--text-lg); line-height: 1.5; }
 .journal-body { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: var(--gap); }
-.journal-card { display: flex; min-width: 0; flex-direction: column; gap: 12px; padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.journal-card { display: flex; min-width: 0; flex-direction: column; gap: 14px; padding: 20px 22px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .journal-card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
 .journal-card-head h2 { margin: 0; font-size: var(--text-base); }
 .journal-card-head time, .journal-card-head span { color: var(--text-muted); font-size: var(--text-xs); }
@@ -1140,7 +1141,7 @@ button.workspace-link { border: 0; background: transparent; font-family: inherit
 .journal-list .journal-item-tags { color: var(--primary); font-size: var(--text-xs); }
 .journal-list strong .journal-item-mood { display: inline; margin-left: 6px; color: inherit; font-size: inherit; font-weight: 400; }
 .journal-active { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; padding: 8px 12px; border-radius: var(--radius-md); background: var(--lavender-soft); color: var(--text); font-size: var(--text-sm); font-weight: 600; }
-.journal-month-body { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; }
+.journal-month-body { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 28px; }
 .cal-nav { display: flex; align-items: center; gap: 6px; font-size: var(--text-md); }
 .cal-nav .doc-link { min-width: 32px; min-height: 32px; font-size: var(--text-xl); }
 .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: auto; grid-auto-rows: minmax(40px, 1fr); gap: 4px; }
@@ -1258,7 +1259,7 @@ button.workspace-link { border: 0; background: transparent; font-family: inherit
 
 /* ---------- Tracker dashboard (scoped: the Journal shares the journal-* classes) ---------- */
 .tracker-page .journal-inner { width: 100%; }
-.tracker-page .journal-card { gap: 12px; }
+.tracker-page .journal-card { gap: 16px; }
 .tracker-page .budget-summary { max-width: none; margin: 0; padding: 18px 22px; }
 .tracker-page .journal-card-head h2 { font-size: var(--text-lg); }
 
@@ -1333,9 +1334,8 @@ button.workspace-link { border: 0; background: transparent; font-family: inherit
 .tracker-filters .expense-hint { flex: 1 1 100%; order: 4; }
 
 /* One line of figures */
-.tracker-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 6px 0; }
+.tracker-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 18px 2px; }
 .tracker-stat-card { display: grid; align-content: start; gap: 2px; padding: 4px 20px; }
-.tracker-stat-card:first-child { padding-left: 0; }
 .tracker-stat-card + .tracker-stat-card { border-left: 1px solid var(--border-soft); }
 .tracker-stat-card h2 { margin: 0; color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
 .tracker-stat-value { overflow-wrap: anywhere; }
@@ -1384,6 +1384,8 @@ button.workspace-link { border: 0; background: transparent; font-family: inherit
 @media (max-width: 1100px) {
   .tracker-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tracker-stat-card:nth-child(3) { border-left: 0; }
+  .tracker-stats { padding: 6px 0; }
+  .tracker-stat-card { padding-block: 12px; }
   .tracker-stat-card:nth-child(n + 3) { border-top: 1px solid var(--border-soft); }
   .tracker-analytics { grid-template-columns: minmax(0, 1fr); }
   .tracker-page .tracker-analytics > .journal-card + .journal-card { border-top: 1px solid var(--border-soft); border-left: 0; }
@@ -1421,7 +1423,7 @@ button.workspace-link { border: 0; background: transparent; font-family: inherit
 
 /* The account page: change password */
 .account-columns { display: grid; grid-template-columns: minmax(230px, 290px) minmax(0, 1fr); border: 1px solid var(--border-soft); border-radius: var(--radius-lg); background: var(--surface); }
-.account-card { --auth-bg: var(--bg); --field-border: var(--control-border, var(--border)); display: grid; min-width: 0; align-content: start; gap: 14px; padding: 20px 22px; }
+.account-card { --auth-bg: var(--bg); --field-border: var(--control-border, var(--border)); display: grid; min-width: 0; align-content: start; gap: 16px; padding: 24px 26px; }
 .account-card + .account-card { border-left: 1px solid var(--border-soft); }
 .account-card label { font-size: var(--text-md); font-weight: 600; }
 .account-card input { width: 100%; height: 48px; padding: 0 14px; border: 1px solid var(--field-border); border-radius: var(--radius-md); background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-lg); }
@@ -1592,7 +1594,8 @@ a.primary-button { text-decoration: none; }
 /* ---------- Fewer lines: a border is for what can be filled in or floats ---------- */
 .journal-card, .lib-panel, .lib-rail, .lib-side-card, .insights-card, .account-card, .budget-card, .study-card { border-color: var(--border-soft); }
 .lib-card + .lib-card, .lib-section { border-color: var(--border-soft); }
-.expense-lists { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; }
+.expense-lists { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 14px 18px; }
+.expense-lists, .tracker-stats { border: 1px solid var(--border-soft); border-radius: var(--radius-lg); background: var(--surface); }
 .expense-tabs { gap: 4px; }
 .expense-tabs button, .journal-filters button, .journal-filter-box > summary { border-color: transparent; background: color-mix(in srgb, var(--text), transparent 95%); }
 .expense-tabs button { background: transparent; }
@@ -1622,7 +1625,7 @@ a.primary-button { text-decoration: none; }
 /* The figures keep to their own column, and line up with the page on a small screen */
 .tracker-stat-card { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 900px) {
-  .tracker-stats .tracker-stat-card:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .tracker-stats .tracker-stat-card:nth-child(odd) { border-left: 0; }
 }
 .expense-tabs button { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tracker-units button { border-color: transparent; background: color-mix(in srgb, var(--text), transparent 95%); }
@@ -1631,10 +1634,10 @@ a.primary-button { text-decoration: none; }
 @media (min-width: 761px) { .tracker-page .tracker-lists-bar { flex-wrap: nowrap; align-items: flex-end; } .tracker-new { flex: none; } }
 
 /* ---------- Boxes that belong together share one frame, with a line between them instead of a gap ---------- */
-@media (max-width: 640px) { :root { --gap: 10px; } }
+@media (max-width: 640px) { :root { --gap: 14px; } }
 .journal-card > .lib-search-wrap { flex: none; }
-.tracker-page .tracker-table li { padding-block: 6px; }
-.tracker-page .journal-card > .journal-empty { padding: 4px 0; }
+.tracker-page .tracker-table li { padding-block: 9px; }
+.tracker-page .journal-card > .journal-empty { padding: 8px 0; }
 .journal-find { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .journal-find .journal-filter-box[open] { flex: 1 1 100%; }
 .journal-filters > .is-short { min-width: 0; }

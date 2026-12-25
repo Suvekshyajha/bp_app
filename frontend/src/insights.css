@@ -1,5 +1,5 @@
 /* The Insights page. Its colours are the ones of .library-page in index.css. */
-.insights-inner { display: grid; max-width: var(--page); gap: var(--gap); margin: 0 auto; padding: 20px clamp(14px, 2.4vw, 32px) 32px; }
+.insights-inner { display: grid; max-width: var(--page); gap: var(--gap); margin: 0 auto; padding: 28px clamp(14px, 2.4vw, 32px) 48px; }
 .insights-inner > * { min-width: 0; }
 .workspace-main:has(> .insights-page) .workspace-crumb { font-size: var(--text-md); }
 .insights-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -30,7 +30,7 @@
 .insights-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
 .insights-columns > :first-child, .insights-columns > :nth-child(2):last-child { grid-column: 1 / -1; }
 .insights-money-box { container-type: inline-size; }
-.insights-money { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px 32px; }
+.insights-money { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 24px 40px; }
 .insights-money > :only-child { grid-column: 1 / -1; }
 .insights-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 14px 16px; border: 1px solid var(--border-soft); border-radius: var(--radius-md); background: var(--bg); }
 .insights-empty p { flex: 1 1 220px; margin: 0; font-size: var(--text-base); line-height: 1.5; }
@@ -50,9 +50,9 @@
 .insights-tiles small { color: var(--text-muted); font-size: var(--text-md); line-height: 1.4; overflow-wrap: anywhere; }
 
 /* Sections */
-.insights-card { display: grid; min-width: 0; align-content: start; gap: 12px; padding: 14px 18px 18px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.insights-card { display: grid; min-width: 0; align-content: start; gap: 16px; padding: 20px 24px 24px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .insights-card h2 { margin: 0; font-size: var(--text-xl); letter-spacing: -0.01em; }
-.insights-card h3 { margin: 4px 0 6px; font-size: var(--text-lg); }
+.insights-card h3 { margin: 4px 0 8px; font-size: var(--text-lg); }
 .insights-card #insights-mood { margin-bottom: 0; }
 .insights-title { display: flex; min-height: 36px; align-items: center; gap: 10px; margin-right: -10px; }
 .insights-title h2 { flex: 1; }
@@ -64,7 +64,7 @@
 .insights-headline { margin: 0; font-size: var(--text-xl); font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
 .insights-currency { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: var(--text-muted); font-size: var(--text-base); font-weight: 600; }
 .insights-card .insights-quiet a { display: inline-flex; min-height: 44px; align-items: center; color: var(--primary); font-weight: 600; }
-.insights-part { display: grid; min-width: 0; gap: 12px; }
+.insights-part { display: grid; min-width: 0; gap: 16px; }
 .insights-line { margin: 0; font-size: var(--text-lg); line-height: 1.55; }
 .insights-how { border-top: 1px solid var(--border-soft); }
 .insights-how summary { display: flex; min-height: 44px; align-items: center; color: var(--primary); font-size: var(--text-base); font-weight: 600; cursor: pointer; }

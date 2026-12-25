@@ -1,16 +1,16 @@
 /* The Study page. Colours come from the page's palette (.library-page in index.css), light and dark. */
 
-.study-inner { display: flex; flex-direction: column; gap: var(--gap); max-width: var(--page); margin: 0 auto; padding: 20px clamp(14px, 2.4vw, 32px) 32px; }
+.study-inner { display: flex; flex-direction: column; gap: var(--gap); max-width: var(--page); margin: 0 auto; padding: 28px clamp(14px, 2.4vw, 32px) 48px; }
 
-.study-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr) 210px; grid-template-areas: "sources main side"; border: 1px solid var(--border-soft); border-radius: var(--radius-lg); background: var(--surface); }
+.study-grid { display: grid; grid-template-columns: 236px minmax(0, 1fr) 224px; grid-template-areas: "sources main side"; border: 1px solid var(--border-soft); border-radius: var(--radius-lg); background: var(--surface); }
 .study-sources { grid-area: sources; }
 .study-main { grid-area: main; }
 .study-side { grid-area: side; }
 .study-panel, .study-main { min-width: 0; }
 .study-main { border: solid var(--border-soft); border-width: 0 1px; }
 .study-side .study-panel + .study-panel { border-top: 1px solid var(--border-soft); }
-.study-panel { padding: 16px; }
-.study-main { padding: 0 24px 20px; }
+.study-panel { padding: 20px 18px; }
+.study-main { padding: 0 28px 24px; }
 .study-panel-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-bottom: 14px; }
 .study-panel h2 { margin: 0; font-size: var(--text-xl); }
 .study-panel-head .study-muted { margin-left: auto; }
@@ -50,7 +50,7 @@
 .study-sources .study-wait, .study-sources-body > .study-muted { margin-top: 12px; }
 
 /* Tabs */
-.study-tabs { display: flex; gap: 4px; margin: 0 -24px 16px; padding: 0 12px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.study-tabs { display: flex; gap: 4px; margin: 0 -28px 22px; padding: 0 16px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
 .study-tabs button { min-height: 48px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--text-muted); font: inherit; font-size: var(--text-lg); font-weight: 600; white-space: nowrap; cursor: pointer; }
 .study-tabs button:hover { color: var(--text); }
 .study-tabs button[aria-selected="true"] { border-bottom-color: var(--primary); color: var(--primary); }

@@ -1,5 +1,5 @@
 /* The administrator's System page. Its colours are the ones of .library-page in index.css. */
-.system-inner { display: grid; max-width: var(--page); gap: var(--gap); margin: 0 auto; padding: 20px clamp(14px, 2.4vw, 32px) 32px; }
+.system-inner { display: grid; max-width: var(--page); gap: var(--gap); margin: 0 auto; padding: 28px clamp(14px, 2.4vw, 32px) 48px; }
 .system-inner > *, .system-card > * { min-width: 0; }
 .system-page h1 { margin: 0; font-size: var(--text-3xl); letter-spacing: -0.02em; line-height: 1.2; }
 .system-page header p { margin: 6px 0 0; color: var(--text-muted); font-size: var(--text-lg); }
@@ -13,7 +13,7 @@
 
 .system-services { display: flex; flex-wrap: wrap; overflow: hidden; gap: 1px; margin: 8px 0 0; border: 1px solid var(--border-soft); border-radius: var(--radius-lg); background: var(--border-soft); padding: 0; list-style: none; }
 .system-card { border: 1px solid var(--border-soft); border-radius: var(--radius-lg); background: var(--surface); }
-.system-services li { display: grid; flex: 1 1 170px; align-content: start; gap: 4px; padding: 14px 16px; background: var(--surface); font-size: var(--text-base); }
+.system-services li { display: grid; flex: 1 1 170px; align-content: start; gap: 4px; padding: 18px; background: var(--surface); font-size: var(--text-base); }
 .system-services strong { margin-top: 4px; font-size: var(--text-xl); }
 .system-services small { margin-top: 4px; }
 .system-state { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-base); font-weight: 600; white-space: nowrap; }
@@ -24,7 +24,7 @@
 .system-state.is-warn i { border-radius: 2px; background: var(--warning-ink); transform: rotate(45deg); }
 .system-state.is-idle { color: var(--text-muted); font-weight: 400; }
 
-.system-card { display: grid; align-content: start; gap: 12px; padding: 14px 18px; }
+.system-card { display: grid; align-content: start; gap: 14px; padding: 20px 22px; }
 .system-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
 .system-card summary { min-height: 44px; margin: -10px 0; font-size: var(--text-xl); font-weight: 700; line-height: 44px; cursor: pointer; }
 .system-page :is(summary, [tabindex]):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
