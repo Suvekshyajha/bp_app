@@ -181,16 +181,17 @@ def _document(message: ingest_pb2.Document) -> dict:
         "size_bytes": message.size_bytes,
         "has_original": message.has_original,
         "scanned": message.scanned,
+        "space_id": message.space_id or None,
     }
 
 
-async def upload(user_id: str, filename: str, stream) -> tuple[int, dict]:
-    """Send one file. `stream` is a file object (documents.py has already
+async def upload(user_id: str, filename: str, stream, space_id: str = "") -> tuple[int, dict]:
+    """Send one file, for a space or ("") for none. `stream` is a file object (documents.py has already
     limited its size). Returns (status, body): 202 for a new document, 200 for
     one that already exists."""
 
     def pieces():
-        yield ingest_pb2.UploadRequest(info=ingest_pb2.UploadInfo(filename=filename))
+        yield ingest_pb2.UploadRequest(info=ingest_pb2.UploadInfo(filename=filename, space_id=space_id))
 
         while block := stream.read(UPLOAD_BLOCK):
             yield ingest_pb2.UploadRequest(chunk=block)
@@ -204,9 +205,11 @@ async def upload(user_id: str, filename: str, stream) -> tuple[int, dict]:
     return 202 if answer.queued else 200, body
 
 
-async def list_documents(user_id: str) -> list[dict]:
+async def list_documents(user_id: str, space_id: str = "") -> list[dict]:
+    """The documents of one space, or with "" all of them."""
+
     answer = await _call(
-        "ListDocuments", ingest_pb2.ListDocumentsRequest(), user_id, REQUEST_TIMEOUT_SECONDS
+        "ListDocuments", ingest_pb2.ListDocumentsRequest(space_id=space_id), user_id, REQUEST_TIMEOUT_SECONDS
     )
     return [_document(message) for message in answer.documents]
 
@@ -219,6 +222,24 @@ async def get_document(user_id: str, document_id: str) -> dict:
         REQUEST_TIMEOUT_SECONDS,
     )
     return _document(answer)
+
+
+async def move_document(user_id: str, document_id: str, space_id: str) -> dict:
+    """Put a document in a space, or with "" in none. Safe to repeat after a failure."""
+
+    answer = await _call(
+        "MoveDocument",
+        ingest_pb2.MoveDocumentRequest(document_id=document_id, space_id=space_id),
+        user_id,
+        REQUEST_TIMEOUT_SECONDS,
+    )
+    return _document(answer)
+
+
+async def clear_space(user_id: str, space_id: str) -> None:
+    """Take every document out of a space that is about to be deleted."""
+
+    await _call("ClearSpace", ingest_pb2.ClearSpaceRequest(space_id=space_id), user_id, REQUEST_TIMEOUT_SECONDS)
 
 
 async def get_file(user_id: str, document_id: str) -> bytes:

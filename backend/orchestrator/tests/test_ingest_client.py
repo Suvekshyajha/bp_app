@@ -55,6 +55,14 @@ class FakeService(ingest_pb2_grpc.DocumentServiceServicer):
         await self._record("GetDocument", request, context)
         return ingest_pb2.Document(id=request.document_id)
 
+    async def MoveDocument(self, request, context):
+        await self._record("MoveDocument", request, context)
+        return ingest_pb2.Document(id=request.document_id, space_id=request.space_id)
+
+    async def ClearSpace(self, request, context):
+        await self._record("ClearSpace", request, context)
+        return ingest_pb2.ClearSpaceResponse()
+
     async def GetFile(self, request, context):
         await self._record("GetFile", request, context)
         yield ingest_pb2.FilePiece(chunk=b"hello ")
@@ -102,8 +110,24 @@ async def test_a_document_keeps_the_shape_the_browser_knows(service):
         "id": DOC, "filename": "a.txt", "status": "ready", "stage": None,
         "error": None, "chunk_count": 3, "created_at": None, "chunking": None,
         "size_bytes": 0,
-        "has_original": False, "scanned": False,
+        "has_original": False, "scanned": False, "space_id": None,
     }]
+
+
+@pytest.mark.asyncio
+async def test_the_space_is_sent_with_each_call(service):
+    await real.upload("alice-id", "notes.txt", io.BytesIO(b"hello"), "space-1")
+    await real.list_documents("alice-id", "space-1")
+    moved = await real.move_document("alice-id", DOC, "space-1")
+    out = await real.move_document("alice-id", DOC, "")
+    await real.clear_space("alice-id", "space-1")
+
+    assert (moved["space_id"], out["space_id"]) == ("space-1", None)
+    assert service.calls[0][2][0].info.space_id == "space-1"
+    assert [(method, request.space_id) for method, _, request in service.calls[1:]] == [
+        ("ListDocuments", "space-1"), ("MoveDocument", "space-1"), ("MoveDocument", ""), ("ClearSpace", "space-1"),
+    ]
+    assert {metadata["x-user-id"] for _, metadata, _ in service.calls} == {"alice-id"}
 
 
 @pytest.mark.asyncio

@@ -10,6 +10,7 @@ import grpc
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, StringConstraints
 
+import ingest_client
 import records_client
 import records_pb2
 from auth import get_current_user
@@ -105,9 +106,18 @@ async def rename_space(space_id: str, body: SpaceBody, user: User = Depends(spac
 
 @router.delete("/{space_id}", status_code=204)
 async def delete_space(space_id: str, user: User = Depends(spaces_user)):
-    """Delete a space. What was in it stays, in no space."""
+    """Delete a space. What was in it stays, in no space.
 
-    space_id = _checked_id(space_id)
+    The other services let go of it first and the space itself goes last, so when one of them cannot be
+    reached the space is still there and the delete can be tried again."""
+
+    space_id = await verified_space(_checked_id(space_id), user)
+
+    try:
+        await ingest_client.clear_space(user.id, space_id)
+    except ingest_client.IngestError:
+        raise HTTPException(status_code=503, detail=UNAVAILABLE) from None
+
     found = await _ask("DeleteSpace", records_pb2.SpaceIdRequest(id=space_id), user.id)
 
     if not found.deleted:

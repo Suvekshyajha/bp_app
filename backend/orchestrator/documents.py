@@ -15,6 +15,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel
 from starlette.datastructures import UploadFile
 
 import chat_client
@@ -23,6 +24,7 @@ from auth import get_current_user
 from ingest_client import IngestError
 from models import User
 from rate_limit import doc_upload_limiter
+from spaces import spaces_user, verified_space
 
 logger = logging.getLogger(__name__)
 
@@ -97,8 +99,12 @@ def checked_document_id(document_id: str) -> str:
         raise HTTPException(status_code=404, detail="Document not found.") from None
 
 
+class SpaceChoice(BaseModel):
+    space_id: str | None  # null = in no space; it must be named, so an empty body changes nothing
+
+
 @router.post("")
-async def upload_document(request: Request, user: User = Depends(get_current_user)):
+async def upload_document(request: Request, space_id: str = "", user: User = Depends(get_current_user)):
     # 1. The cheapest check first: a flood of uploads costs almost nothing
     allowed, retry_after = doc_upload_limiter.allow(user.id)
 
@@ -118,6 +124,8 @@ async def upload_document(request: Request, user: User = Depends(get_current_use
 
     if int(declared) > MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD:
         raise HTTPException(status_code=413, detail=f"File is larger than {MAX_UPLOAD_MB} MB.")
+
+    space = await verified_space(space_id, user)
 
     # 3. Read the form: one file, a few small fields (which we ignore)
     try:
@@ -173,6 +181,7 @@ async def upload_document(request: Request, user: User = Depends(get_current_use
                 user.id,
                 _shortened(full_name),
                 spool,
+                space or "",
             )
         except IngestError as error:
             raise to_http_error(error) from None
@@ -186,9 +195,13 @@ async def upload_document(request: Request, user: User = Depends(get_current_use
 
 
 @router.get("")
-async def list_documents(user: User = Depends(get_current_user)):
+async def list_documents(space_id: str = "", user: User = Depends(get_current_user)):
+    """The documents of one space, or all of them."""
+
+    space = await verified_space(space_id, user)
+
     try:
-        return await ingest_client.list_documents(user.id)
+        return await ingest_client.list_documents(user.id, space or "")
     except IngestError as error:
         raise to_http_error(error) from None
 
@@ -226,6 +239,19 @@ async def download_document(document_id: str, user: User = Depends(get_current_u
             "Cache-Control": "private, no-store",
         },
     )
+
+
+@router.put("/{document_id}/space")
+async def move_document(document_id: str, body: SpaceChoice, user: User = Depends(spaces_user)):
+    """Put a document in one of the user's spaces, or in none."""
+
+    document_id = checked_document_id(document_id)
+    space = await verified_space(body.space_id, user)
+
+    try:
+        return await ingest_client.move_document(user.id, document_id, space or "")
+    except IngestError as error:
+        raise to_http_error(error) from None
 
 
 @router.delete("/{document_id}", status_code=204)

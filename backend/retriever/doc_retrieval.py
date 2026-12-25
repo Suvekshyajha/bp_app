@@ -75,12 +75,15 @@ def build_filter(
     user_id: str,
     document_ids: list[str] | None = None,
     ready_only: bool = True,
+    space_id: str = "",
 ) -> models.Filter:
     """A filter that always holds the user id.
 
     With `document_ids` only those documents match. With `ready_only` only
     chunks of finished documents match (the ingestion worker marks a
     document's chunks "ready" in one call, after the last one is stored).
+    With `space_id` only documents in that space match, unless documents are
+    named: what the user ticked is read wherever it is.
     """
 
     # Without a user id the filter would be too wide: refuse instead of leaking
@@ -102,6 +105,11 @@ def build_filter(
     if ready_only:
         must.append(
             models.FieldCondition(key="status", match=models.MatchValue(value=READY))
+        )
+
+    if space_id and document_ids is None:
+        must.append(
+            models.FieldCondition(key="space_id", match=models.MatchValue(value=space_id))
         )
 
     return models.Filter(must=must)
@@ -370,6 +378,7 @@ def retrieve_document_chunks(
     limit: int = 6,
     min_similarity: float | None = None,
     query: str | None = None,
+    space_id: str = "",
 ) -> list[dict]:
     """The chunks of the user's documents that best match the question.
 
@@ -379,7 +388,8 @@ def retrieve_document_chunks(
     `document_ids` says where to look:
 
       - a list of ids: only those documents (the user chose them);
-      - None:          every finished document of this user;
+      - None:          every finished document of this user, or of one of
+                       their spaces when `space_id` is given;
       - an empty list: nothing is searched. This is deliberately NOT the
                        same as None, so a caller that loses its ids by mistake
                        gets no results instead of the whole library.
@@ -453,7 +463,7 @@ def retrieve_document_chunks(
         values=query_vectors["sparse"]["values"],
     )
 
-    query_filter = build_filter(user_id, document_ids, ready_only=True)
+    query_filter = build_filter(user_id, document_ids, ready_only=True, space_id=space_id)
 
     results = client.query_points(
         collection_name=CHUNKS_COLLECTION,
@@ -539,8 +549,9 @@ def retrieve_document_chunks(
     return kept + extra
 
 
-def list_documents(user_id: str, limit: int = MAX_LISTED_DOCUMENTS) -> list[dict]:
-    """The finished documents of this user: [{"document_id", "filename"}], by name.
+def list_documents(user_id: str, limit: int = MAX_LISTED_DOCUMENTS, space_id: str = "") -> list[dict]:
+    """The finished documents of this user, or of one of their spaces:
+    [{"document_id", "filename"}], by name.
 
     One chunk per document is read (chunk number 0), so this stays cheap. Used
     to tell the model which documents exist when the user chose none, and to
@@ -553,7 +564,7 @@ def list_documents(user_id: str, limit: int = MAX_LISTED_DOCUMENTS) -> list[dict
     if not _collection_exists():
         return []
 
-    query_filter = build_filter(user_id, None, ready_only=True)
+    query_filter = build_filter(user_id, None, ready_only=True, space_id=space_id)
     query_filter.must.append(
         models.FieldCondition(key="chunk_index", match=models.MatchValue(value=0))
     )

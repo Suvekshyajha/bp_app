@@ -82,8 +82,8 @@ async def _check_documents(user_id: str, document_ids: list[str]) -> None:
         raise DocumentNotReady()
 
 
-async def _list_library(user_id: str) -> list[dict]:
-    """The user's finished documents: [{"document_id", "filename"}].
+async def _list_library(user_id: str, space_id: str = "") -> list[dict]:
+    """The user's finished documents, or those of one space: [{"document_id", "filename"}].
 
     Used when the user chose no document. A failure is logged and means "no
     documents": the chat still answers, as it did before documents existed.
@@ -91,7 +91,9 @@ async def _list_library(user_id: str) -> list[dict]:
 
     try:
         async with _jobs:
-            return await asyncio.to_thread(doc_retrieval.list_documents, user_id)
+            return await asyncio.to_thread(
+                doc_retrieval.list_documents, user_id, **({"space_id": space_id} if space_id else {}),
+            )
     except Exception:
         logger.exception("Could not list the documents; answering without them")
         return []
@@ -104,9 +106,10 @@ async def _retrieve_documents(
     limit: int,
     query: str | None = None,
     min_similarity: float | None = None,
+    space_id: str = "",
 ) -> list[dict]:
     """The best excerpts of the chosen documents, or of ALL the user's documents
-    when `document_ids` is None. `min_similarity` overrides the cutoff (only
+    (all those of `space_id`, when given) when `document_ids` is None. `min_similarity` overrides the cutoff (only
     the retry of a whole-library search uses it). A failing search must not stop the chat, so it
     is logged and the answer is written without it."""
 
@@ -123,6 +126,7 @@ async def _retrieve_documents(
                 limit=limit,
                 query=query,
                 **({"min_similarity": min_similarity} if min_similarity is not None else {}),
+                **({"space_id": space_id} if space_id else {}),
             )
     except Exception:
         logger.exception("Document search failed; answering without it")

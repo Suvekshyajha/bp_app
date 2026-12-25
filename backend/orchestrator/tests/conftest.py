@@ -178,6 +178,7 @@ class FakeIngestService:
         self.uploads = []      # {"user_id", "filename", "content"} of every upload
         self.upload_result = None   # (status, body); None = a normal 202
         self.documents = []    # what list_documents returns
+        self.spaces = []       # (name, space_id) of every upload, list and move
         self.file = b"content"  # what get_file returns
         self.document = {"id": "x", "filename": "a.txt", "status": "ready"}
 
@@ -185,7 +186,8 @@ class FakeIngestService:
 ingest_service = FakeIngestService()
 
 
-async def fake_upload(user_id, filename, stream, content_type="application/octet-stream"):
+async def fake_upload(user_id, filename, stream, space_id=""):
+    ingest_service.spaces.append(("upload", space_id))
     ingest_service.calls.append(("upload", user_id, filename))
 
     if ingest_service.error:
@@ -201,7 +203,8 @@ async def fake_upload(user_id, filename, stream, content_type="application/octet
     )
 
 
-async def fake_list_documents(user_id):
+async def fake_list_documents(user_id, space_id=""):
+    ingest_service.spaces.append(("list", space_id))
     ingest_service.calls.append(("list", user_id))
 
     if ingest_service.error:
@@ -226,6 +229,24 @@ async def fake_delete_document(user_id, document_id):
         raise ingest_service.error
 
 
+async def fake_move_document(user_id, document_id, space_id):
+    ingest_service.calls.append(("move", user_id, document_id))
+
+    if ingest_service.error:
+        raise ingest_service.error
+
+    ingest_service.spaces.append(("move", space_id))
+
+    return {**ingest_service.document, "space_id": space_id or None}
+
+
+async def fake_clear_space(user_id, space_id):
+    ingest_service.calls.append(("clear_space", user_id, space_id))
+
+    if ingest_service.error:
+        raise ingest_service.error
+
+
 async def fake_get_file(user_id, document_id):
     ingest_service.calls.append(("file", user_id, document_id))
 
@@ -241,6 +262,8 @@ fake_ingest_client.upload = fake_upload
 fake_ingest_client.list_documents = fake_list_documents
 fake_ingest_client.get_document = fake_get_document
 fake_ingest_client.delete_document = fake_delete_document
+fake_ingest_client.move_document = fake_move_document
+fake_ingest_client.clear_space = fake_clear_space
 fake_ingest_client.close = fake_close
 sys.modules["ingest_client"] = fake_ingest_client
 

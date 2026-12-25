@@ -83,7 +83,7 @@ def test_a_space_is_renamed_and_deleted(signed_in, calls):
     assert client.patch(f"/api/spaces/{SPACE_ID}", json={"name": "Exams"}).json() == {"id": SPACE_ID, "name": "Exams"}
     assert client.delete(f"/api/spaces/{SPACE_ID}").status_code == 204
     assert [(m, u, r.id) for m, u, r in calls.seen] == [
-        ("RenameSpace", user_id, SPACE_ID), ("DeleteSpace", user_id, SPACE_ID),
+        ("RenameSpace", user_id, SPACE_ID), ("GetSpace", user_id, SPACE_ID), ("DeleteSpace", user_id, SPACE_ID),
     ]
 
     calls.fail["deleted"] = False
