@@ -237,6 +237,7 @@ async def chat(
     document_ids=(),
     web_mode: str = "",
     time_zone: str = "",
+    space_id: str = "",
 ) -> AsyncIterator[tuple[str, object]]:
     """Ask one question and yield what comes back, as (kind, value) pairs:
 
@@ -251,6 +252,7 @@ async def chat(
     `regenerate=True` asks for a new answer to the same question.
     `document_ids` are the documents to search besides the chat (the chat
     service checks that they belong to this user).
+    `space_id` is the space a new chat is made in; a chat that exists keeps its own.
 
     Closing this generator (or cancelling the task reading it) cancels the
     gRPC call, and the service stops writing the answer.
@@ -270,6 +272,7 @@ async def chat(
             document_ids=list(document_ids),
             web_mode=web_mode,
             time_zone=time_zone,
+            space_id=space_id,
         ),
         timeout=CHAT_TIMEOUT_SECONDS,
         metadata=_metadata() + ((TICKET_HEADER, ticket),),
@@ -316,7 +319,10 @@ async def list_conversations(
     user_id: str,
     limit: int,
     cursor: str | None,
+    space_id: str = "",
 ) -> dict:
+    """The user's chats, or those of one space."""
+
     _, history_stub = _stubs()
 
     try:
@@ -325,6 +331,7 @@ async def list_conversations(
                 user_id=user_id,
                 page_size=limit,
                 page_token=cursor or "",
+                space_id=space_id,
             ),
             timeout=HISTORY_TIMEOUT_SECONDS,
             metadata=_metadata(),
@@ -341,6 +348,7 @@ async def list_conversations(
                 "updated_at": _iso(item.updated_at),
                 "continued_from": item.continued_from or None,
                 "continued_to": item.continued_to or None,
+                "space_id": item.space_id,
             }
             for item in response.conversations
         ],
@@ -662,6 +670,14 @@ async def erase_document(user_id: str, document_id: str) -> int:
         chat_pb2.EraseDocumentRequest(user_id=user_id, document_id=document_id),
     )
     return response.messages
+
+
+async def move_conversation(user_id: str, conversation_id: str, space_id: str) -> None:
+    """Put a chat in a space, or in none (""). NOT_FOUND for a chat that is not the user's."""
+
+    await _history_call("MoveConversation", chat_pb2.MoveConversationRequest(
+        user_id=user_id, conversation_id=conversation_id, space_id=space_id,
+    ))
 
 
 async def clear_space(user_id: str, space_id: str) -> None:

@@ -144,7 +144,10 @@ async def node_split_question(state: TurnState) -> dict:
         scope = chosen_ids
         names = [f"document {number}" for number in range(1, len(scope) + 1)]
     else:
-        library = state["library"] if "library" in state else await search._list_library(state["user_id"])
+        library = (
+            state["library"] if "library" in state
+            else await search._list_library(state["user_id"], **search.in_space(state))
+        )
         found["library"] = library  # plan_search reuses it
         scope = [d["document_id"] for d in library]
         names = [
@@ -212,6 +215,7 @@ async def node_retrieve_part(state: TurnState) -> dict:
             vectors, state["user_id"], None if document_ids is None else list(document_ids),
             max(3, search.DOCUMENT_CONTEXT_LIMIT // total) if total > 1 else search.DOCUMENT_CONTEXT_LIMIT,
             part["question"],
+            **search.in_space(state),
         )
 
     try:

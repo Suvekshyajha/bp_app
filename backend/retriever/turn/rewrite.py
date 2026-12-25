@@ -144,7 +144,7 @@ async def node_rewrite_question(state: TurnState) -> dict:
 
     if not history and not state.get("document_ids"):
         # Passed on, so plan_search does not list the documents a second time
-        found["library"] = await search._list_library(state["user_id"])
+        found["library"] = await search._list_library(state["user_id"], **search.in_space(state))
 
         if not found["library"]:
             return {**found, "search_query": query}

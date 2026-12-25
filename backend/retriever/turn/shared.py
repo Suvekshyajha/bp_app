@@ -115,6 +115,7 @@ class TurnState(TypedDict, total=False):
     user_message_id: str | None
     regenerate: bool
     document_ids: list[str]
+    space_id: str  # the chat's own space: what is searched stays inside it ("" = everything of the user's)
     web_mode: str  # "" (off), "auto" or "always"
     journal_asked: dict | None  # a journal question the model recognised: from, to, topic as text
     time_zone: str  # the browser's zone name, for journal dates ("" = UTC)

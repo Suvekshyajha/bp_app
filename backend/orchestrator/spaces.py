@@ -72,16 +72,22 @@ async def _ask(method: str, message, user_id: str):
     raise HTTPException(status_code=503, detail=UNAVAILABLE)
 
 
-async def verified_space(space_id: str | None, user: User) -> str | None:
-    """The space to pass on to another service: None when none was named, a 404 when it is not this user's."""
+async def owned_space(space_id: str | None, user_id: str) -> str | None:
+    """verified_space for a caller that knows only the id of the signed-in user (the WebSocket)."""
 
     if not space_id:
         return None
 
     space_id = _checked_id(space_id)
-    await _ask("GetSpace", records_pb2.SpaceIdRequest(id=space_id), user.id)
+    await _ask("GetSpace", records_pb2.SpaceIdRequest(id=space_id), user_id)
 
     return space_id
+
+
+async def verified_space(space_id: str | None, user: User) -> str | None:
+    """The space to pass on to another service: None when none was named, a 404 when it is not this user's."""
+
+    return await owned_space(space_id, user.id)
 
 
 async def move_item(method: str, item_id: str, choice: SpaceChoice, user: User) -> dict:

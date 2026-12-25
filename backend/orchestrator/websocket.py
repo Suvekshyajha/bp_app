@@ -7,7 +7,7 @@ import uuid
 
 import grpc
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
 import chat_client
@@ -24,6 +24,7 @@ from auth import (
     must_change_password,
 )
 from common.log import set_request_id
+from spaces import NOT_FOUND as SPACE_NOT_FOUND, owned_space
 import time
 
 
@@ -173,6 +174,7 @@ async def answer_question(
     document_ids: list[str] = (),
     web_mode: str = "",
     time_zone: str = "",
+    space_id: str = "",
 ) -> None:
     """Ask the chat service and pass what it says on to the browser.
 
@@ -209,6 +211,10 @@ async def answer_question(
     # Dates journal entries offered from this question
     if time_zone:
         extra["time_zone"] = time_zone
+
+    # The space a new chat is made in, already checked to be the user's
+    if space_id:
+        extra["space_id"] = space_id
 
     events = chat_client.chat(user_id, conversation_id, query, **extra)
 
@@ -556,6 +562,18 @@ async def chat(websocket: WebSocket):
                 })
                 continue
 
+            # The space a new chat is made in. Records says whether it is this user's, before anything is saved
+            space_id = data.get("space_id") or None
+
+            try:
+                if space_id is not None and not isinstance(space_id, str):
+                    raise HTTPException(status_code=404, detail=SPACE_NOT_FOUND)
+
+                space_id = await owned_space(space_id, user_id)
+            except HTTPException as error:
+                await send({"error": error.detail, "conversation_id": conversation_id})
+                continue
+
             # Forget answers that have finished. One that is only proposing
             # facts no longer blocks its chat (it finishes by itself).
             for key in [k for k, t in turns.items() if not t.running or t.answered]:
@@ -605,6 +623,7 @@ async def chat(websocket: WebSocket):
                     document_ids,
                     "" if web_mode == "off" else web_mode,
                     _time_zone(data.get("time_zone")),
+                    space_id or "",
                 )
             )
 

@@ -140,6 +140,9 @@ async def run_turn(
     if not allowed:
         raise ConversationNotFound(conversation_id)
 
+    # The chat's own space, not the one in the request: a chat that exists keeps its own
+    space_id = await asyncio.to_thread(repository.conversation_space, user_id, conversation_id) or ""
+
     document_ids = list(dict.fromkeys(document_ids or ()))
 
     if document_ids:
@@ -168,6 +171,7 @@ async def run_turn(
             "user_message_id": user_message_id,
             "regenerate": regenerate,
             "document_ids": document_ids,
+            "space_id": space_id,
             "web_mode": web_mode,
             "time_zone": time_zone,
             "thread_id": thread_id,

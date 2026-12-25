@@ -27,6 +27,12 @@ RETRIEVAL_LIMIT = 5
 DOCUMENT_CONTEXT_LIMIT = 6
 
 
+def in_space(state: TurnState) -> dict:
+    """The chat's space as a search argument; empty when it has none, so everything of the user's is searched."""
+
+    return {"space_id": state["space_id"]} if state.get("space_id") else {}
+
+
 def drop_messages_already_in_history(
     results: list[dict],
     history: list[dict],
@@ -148,7 +154,7 @@ async def node_plan_search(state: TurnState) -> dict:
     if not document_ids:
         library = (
             state["library"] if "library" in state
-            else await _list_library(state["user_id"])
+            else await _list_library(state["user_id"], **in_space(state))
         )
 
     query = state.get("search_query") or state["query"]
@@ -165,7 +171,10 @@ async def node_retrieve_chat(state: TurnState) -> dict:
     query = state.get("search_query") or state["query"]
 
     found, known = await asyncio.gather(
-        memory._retrieve(query, state["user_id"], RETRIEVAL_LIMIT + len(history), state.get("vectors")),
+        memory._retrieve(
+            query, state["user_id"], RETRIEVAL_LIMIT + len(history), state.get("vectors"),
+            **in_space(state),
+        ),
         facts.relevant_facts(state["user_id"], query, state.get("vectors")),
     )
 
@@ -238,7 +247,7 @@ async def node_retry_search(state: TurnState) -> dict:
     else:
         found = await _retrieve_documents(
             vectors, state["user_id"], None, DOCUMENT_CONTEXT_LIMIT, again,
-            min_similarity=RETRY_MIN_SIMILARITY,
+            min_similarity=RETRY_MIN_SIMILARITY, **in_space(state),
         )
 
     logger.info("Search retry: %d excerpt(s)", len(found))  # a count, never the text

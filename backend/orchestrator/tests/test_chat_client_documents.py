@@ -167,3 +167,34 @@ async def test_a_quiz_and_a_guide_come_back_in_the_pages_shape(monkeypatch):
     assert guide["sources"][0]["payload"]["filename"] == "report.pdf"
     assert (guide["guide"], guide["document_names"], guide["partial"]) == ("A [C1].", ["report.pdf"], True)
     assert [(m, r.user_id, list(r.document_ids)) for m, r in asked] == [("StudyQuiz", "u1", [DOC]), ("StudyGuide", "u1", [DOC])]
+
+
+# ---------- spaces ----------
+
+SPACE = "22222222-2222-4333-8444-555555555555"
+
+
+@pytest.mark.asyncio
+async def test_the_space_is_sent_with_the_question_the_list_and_a_move(stub, monkeypatch):
+    class History:
+        requests = []
+
+        async def ListConversations(self, request, **_):
+            self.requests.append(request)
+            return chat_pb2.ListConversationsResponse(conversations=[chat_pb2.Conversation(id="c", space_id=SPACE)])
+
+        async def MoveConversation(self, request, **_):
+            self.requests.append(request)
+
+    await collect(space_id=SPACE)
+    await collect()
+    assert [request.space_id for request in stub.requests] == [SPACE, ""]
+
+    monkeypatch.setattr(real, "_stubs", lambda: (None, History()))
+    listed = await real.list_conversations("alice-id", 20, None, SPACE)
+    await real.move_conversation("alice-id", "chat-0001", SPACE)
+    asked, moved = History.requests
+
+    assert listed["items"][0]["space_id"] == SPACE
+    assert (asked.user_id, asked.space_id) == ("alice-id", SPACE)
+    assert (moved.user_id, moved.conversation_id, moved.space_id) == ("alice-id", "chat-0001", SPACE)

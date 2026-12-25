@@ -72,6 +72,7 @@ async def fake_chat(
     regenerate=False,
     document_ids=(),
     web_mode="",
+    space_id="",
 ):
     service.calls.append((user_id, conversation_id, query))
     service.chat_options.append({
@@ -79,6 +80,7 @@ async def fake_chat(
         "regenerate": regenerate,
         "document_ids": list(document_ids),
         **({"web_mode": web_mode} if web_mode else {}),
+        **({"space_id": space_id} if space_id else {}),
     })
 
     if service.error:
@@ -102,8 +104,8 @@ async def fake_chat(
         yield "budget_card", shown
 
 
-async def fake_list_conversations(user_id, limit, cursor):
-    service.calls.append(("list_conversations", user_id, limit, cursor))
+async def fake_list_conversations(user_id, limit, cursor, **more):
+    service.calls.append(("list_conversations", user_id, limit, cursor, *more.values()))
 
     if service.history_error:
         raise service.history_error
@@ -161,6 +163,16 @@ async def fake_clear_chat_space(user_id, space_id):
 
 
 fake_chat_client.clear_space = fake_clear_chat_space
+
+
+async def fake_move_conversation(user_id, conversation_id, space_id):
+    service.calls.append(("move", user_id, conversation_id, space_id))
+
+    if service.history_error:
+        raise service.history_error
+
+
+fake_chat_client.move_conversation = fake_move_conversation
 fake_chat_client.close = fake_close
 sys.modules["chat_client"] = fake_chat_client
 

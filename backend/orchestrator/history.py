@@ -16,6 +16,7 @@ import chat_client
 from auth import get_current_user
 from chat_client import ChatServiceError
 from models import User
+from spaces import SpaceChoice, spaces_user, verified_space, within
 from rate_limit import ai_write_limiter, memory_search_limiter, too_many, use_shared_ai
 import logging
 
@@ -49,16 +50,19 @@ def to_http_error(error: ChatServiceError) -> HTTPException:
 async def list_conversations(
     limit: int = Query(CONVERSATIONS_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
     cursor: str | None = Query(None),
+    space_id: str | None = Query(None),
     user: User = Depends(get_current_user),
 ):
-    """The user's chats, most recently active first.
+    """The user's chats, most recently active first; with `space_id` only that space's.
 
     Pass the `next_cursor` of one page as `cursor` to get the next page.
     `next_cursor` is null on the last page.
     """
 
+    space = await within(space_id, user)
+
     try:
-        return await chat_client.list_conversations(user.id, limit, cursor)
+        return await chat_client.list_conversations(user.id, limit, cursor, **space)
     except ChatServiceError as error:
         raise to_http_error(error)
 
@@ -103,6 +107,23 @@ async def delete_conversation(
         raise to_http_error(error)
 
     return Response(status_code=204)
+
+
+@router.put("/conversations/{conversation_id}/space")
+async def move_conversation(conversation_id: str, choice: SpaceChoice, user: User = Depends(spaces_user)):
+    """Put a chat in one of the user's spaces, or in none (null)."""
+
+    if not CONVERSATION_ID_PATTERN.match(conversation_id):
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+
+    space_id = await verified_space(choice.space_id, user) or ""
+
+    try:
+        await chat_client.move_conversation(user.id, conversation_id, space_id)
+    except ChatServiceError as error:
+        raise to_http_error(error)
+
+    return {"id": conversation_id, "space_id": space_id}
 
 
 def limited_user(user: User = Depends(get_current_user)) -> User:
