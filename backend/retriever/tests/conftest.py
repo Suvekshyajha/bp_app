@@ -5,8 +5,11 @@ throw-away encryption key and a throw-away SQLite file, so tests never touch
 the real chat.db.
 """
 
+import asyncio
 import os
+import sys
 import tempfile
+import warnings
 
 from cryptography.fernet import Fernet
 
@@ -26,6 +29,16 @@ os.environ["RERANK_ENABLED"] = "false"
 os.environ["UNDERSTAND_ENABLED"] = "false"  # another model call: off unless a test turns it on
 os.environ["GROQ_FALLBACK_API_KEY"] = ""  # never a real second client
 os.environ["CARE_GROQ_API_KEY"] = ""  # the care step uses the faked main client
+
+
+# On Windows, gRPC hands out the events of every loop in the process from one thread. An event for a loop that
+# has already closed ends that thread, and every later gRPC call waits forever. Tests open and close a loop
+# each, so this made the suite hang now and then. With the selector loop (what Linux uses) gRPC reads its
+# events on the loops themselves and survives it. A service has one loop for its gRPC, so it is not affected.
+if sys.platform == "win32":
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 
 # ---------------------------------------------------------------------------
