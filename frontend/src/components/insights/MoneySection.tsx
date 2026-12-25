@@ -16,7 +16,8 @@ import { SpendingLine } from "./SpendingLine";
 
 export const MIN_SPENT_DAYS = 5; // days with spending before a chart or an average a day says anything
 
-// What was spent, in one currency at a time: a sentence and one picture, then the purchases themselves and the budgets
+// What was spent, in one currency at a time: a sentence, one picture and the budgets on the left. The purchases start at
+// the top on the right, so nothing that appears on the left moves them.
 export function MoneySection({ spending, summary, units, unit, onUnit, period, month, noPrice, idle, types, listNames, trackerHref, budgets, budgetsNow }: {
   spending: Spending | null;
   summary: SpendingSummary | null; // null: no money saved in this month or the one before
@@ -39,23 +40,22 @@ export function MoneySection({ spending, summary, units, unit, onUnit, period, m
   const enough = new Set(entries.map((entry) => entry.entryDate)).size >= MIN_SPENT_DAYS;
   const waiting = spending ? entriesOf(spending.waiting, unit, period) : [];
   const assumed = entries.filter((entry) => spending?.assumed.has(entry.id));
-  const hasLeft = entries.length > 0 || budgets.length > 0;
+  const hasLeft = summary !== null || entries.length > 0 || budgets.length > 0;
   const before = shiftMonth(month, -1);
   const beforeBounds = monthBounds(before);
 
   return (
-    <div className="insights-part">
-      {summary && <p className="insights-headline">{spentHeadline(summary, unit, period, monthName(month))}</p>}
-      {units.length > 1 && (
-        <div className="insights-currency">
-          <span aria-hidden="true">Currency</span>
-          <UnitSwitch units={units} value={unit} onChange={onUnit} label="Currency" nameOf={unitName} />
-        </div>
-      )}
-
+    <div className="insights-money-box">
       <div className="insights-money">
         {hasLeft && (
           <div className="insights-part">
+          {summary && <p className="insights-headline">{spentHeadline(summary, unit, period, monthName(month))}</p>}
+          {units.length > 1 && (
+            <div className="insights-currency">
+              <span aria-hidden="true">Currency</span>
+              <UnitSwitch units={units} value={unit} onChange={onUnit} label="Currency" nameOf={unitName} />
+            </div>
+          )}
           {spending && entries.length > 0 && (
               <SpendingCard
                 key={unit + period.from} records={spending.counted} unit={unit} period={period} types={types} listNames={listNames}
