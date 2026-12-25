@@ -9,7 +9,7 @@ afterEach(cleanup);
 const goToSignup = () => fireEvent.click(screen.getByRole("button", { name: /sign up|create (an )?account/i }));
 
 describe("the Forgot password link on the login page", () => {
-  it("is shown on the log in form and leads to the page that asks for an e-mail", () => {
+  it("is shown on the log in form and leads to the page that asks for an email", () => {
     render(<MemoryRouter><LoginPage onAuthenticated={() => undefined} /></MemoryRouter>);
 
     expect(screen.getByRole("link", { name: "Forgot your password?" }).getAttribute("href")).toBe("/forgot-password");

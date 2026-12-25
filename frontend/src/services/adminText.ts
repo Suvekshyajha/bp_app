@@ -18,7 +18,7 @@ export function statusText(user: AdminUser): string {
   return "Active";
 }
 
-// Newest trouble first: blocked accounts on top, then the busiest, then by e-mail
+// Newest trouble first: blocked accounts on top, then the busiest, then by email
 export function sortUsers(users: AdminUser[]): AdminUser[] {
   return [...users].sort(
     (a, b) =>

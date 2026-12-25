@@ -48,7 +48,7 @@ describe("the reset password page", () => {
   it("without a usable link says what to do and offers a new one", () => {
     openWith("");
 
-    expect(screen.getByRole("alert").textContent).toMatch(/needs the link from your e-mail/);
+    expect(screen.getByRole("alert").textContent).toMatch(/needs the link from your email/);
     expect(screen.getByRole("link", { name: "Send me a new link" }).getAttribute("href")).toBe("/forgot-password");
     expect(screen.queryByLabelText("New password")).toBeNull();
   });

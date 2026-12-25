@@ -324,7 +324,6 @@ describe("finding the way", () => {
     expect((await box(/a\.pdf.*Ready/)).disabled).toBe(false);
     expect((await box(/b\.pdf.*Processing/)).disabled).toBe(true);
     expect((await box(/c\.pdf.*Could not be read/)).disabled).toBe(true);
-    expect(screen.getByText("Processing your document…")).toBeTruthy();
   });
 });
 

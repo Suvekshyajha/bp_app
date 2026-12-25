@@ -3,7 +3,8 @@ import type { KindsList } from "../../services/insightsKinds";
 import { capital } from "../../services/insightsSummary";
 import { BookIcon, CheckIcon, DropIcon, MoonIcon, PulseIcon } from "../Icons";
 
-const FIRST = 8; // tiles shown before "Show all"
+// Tiles shown before "Show all": fewer on a phone, where each row is a scroll
+const FIRST = typeof window !== "undefined" && window.matchMedia?.("(max-width: 640px)").matches ? 4 : 8;
 
 // "In total, logged on 1 day", "On average a day, over 3 days logged", "Finished: Dune"
 const JOIN: Partial<Record<KindsList["kind"], string>> = { average: " ", reading: ": " };

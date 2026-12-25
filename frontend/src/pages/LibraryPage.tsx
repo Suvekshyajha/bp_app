@@ -16,6 +16,8 @@ import { FileIcon, SearchIcon, TrashIcon, UploadIcon } from "../components/Icons
 import { makeCardsLink } from "../components/study/makeLink";
 import { MoveToSpace } from "../components/MoveToSpace";
 import { useSpace } from "../hooks/useSpace";
+import { PageHead } from "../components/PageHead";
+import { MoreMenu } from "../components/MoreMenu";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 
 // How long a downloaded file stays readable for the tab or the download
@@ -68,10 +70,11 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
   const [openError, setOpenError] = useState<string | null>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
 
+  const known = status === "ready" || allDocuments.length > 0; // before that a 0 would say the files are gone
   const shown = filterDocuments(documents, tab, query);
   // The storage limit is for the whole library, whatever the space
   const usedBytes = allDocuments.reduce((sum, d) => sum + (d.sizeBytes ?? 0), 0);
-  const usedText = usedBytes ? sizeText(usedBytes) : "0 MB";
+  const usedText = !known ? "–" : usedBytes ? sizeText(usedBytes) : "0 MB";
   const usedPercent = Math.min(100, Math.round((usedBytes / 1024 / 1024 / MAX_TOTAL_MB) * 100));
   // A few KB are far below 1%: any stored file still fills a visible bit
   const barPercent = usedBytes ? Math.max(2, usedPercent) : 0;
@@ -123,18 +126,7 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
       <main className="library-page">
         <div className="lib-inner">
 
-          <header className="lib-head">
-            <div>
-              <h1>Library</h1>
-              <p>Everything you have uploaded, in one place.</p>
-            </div>
-            {status === "ready" && (
-              <p className="lib-summary">
-                <span>{active ? "This space" : "Your library"}</span>
-                <strong>{documents.length === 1 ? "1 document" : documents.length + " documents"}</strong>
-              </p>
-            )}
-          </header>
+          <PageHead title="Library" text="Everything you have uploaded, in one place." />
 
           <div className="lib-toolbar">
             <div className="lib-search-wrap">
@@ -204,7 +196,7 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
                   >
                     {item.label}
                     <span className="lib-count" data-testid="count">
-                      {filterDocuments(documents, item.id, "").length}
+                      {known ? filterDocuments(documents, item.id, "").length : "–"}
                     </span>
                   </button>
                 ))}
@@ -213,8 +205,7 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
 
             <section className="lib-panel" aria-labelledby="lib-recent">
               <div className="lib-section">
-                <h2 id="lib-recent">Recent files</h2>
-                {status === "ready" && <span>{shown.length === 1 ? "1 file" : shown.length + " files"}</span>}
+                <h2 id="lib-recent">{LIBRARY_TABS.find((item) => item.id === tab)?.label ?? "Recent"} files</h2>
               </div>
 
               {uploading && (
@@ -326,6 +317,7 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
                               {isPdf ? "Open" : "Download"}
                             </button>
                           )}
+                          <MoreMenu label={"More for " + item.filename}>
                           <MoveToSpace
                             kind="document"
                             id={item.id}
@@ -339,7 +331,6 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
                             type="button"
                             className="doc-delete"
                             aria-label={"Delete " + item.filename}
-                            title="Delete document"
                             disabled={item.status === "deleting"}
                             onClick={() => {
                               void ask({ title: `Delete "${item.filename}"?`, text: "This cannot be undone.", action: "Delete", danger: true }).then((yes) => {
@@ -347,8 +338,9 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
                               });
                             }}
                           >
-                            <TrashIcon />
+                            <TrashIcon /> Delete
                           </button>
+                          </MoreMenu>
                         </div>
                       </li>
                     );
@@ -376,6 +368,7 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
                 </div>
               </section>
 
+              {status === "ready" && allDocuments.length === 0 && (
               <section className="lib-side-card lib-guide">
                 <h2>Use a document in chat</h2>
                 <p>Files in your library can give your conversations context.</p>
@@ -385,6 +378,7 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
                   <li>Ask a question about its contents.</li>
                 </ol>
               </section>
+              )}
             </aside>
           </div>
         </div>

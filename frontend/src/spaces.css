@@ -2,14 +2,14 @@
 /* The name and "Manage spaces" on one line, the choice under them */
 .space-switcher { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; margin: 0 4px 14px; }
 .space-switcher label { display: contents; }
-.space-switcher label span { color: var(--text-muted); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
-.space-switcher select { grid-row: 2; grid-column: 1 / -1; width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--surface); color: var(--text); font: inherit; font-size: 14px; text-overflow: ellipsis; }
-.space-switcher .doc-link { grid-row: 1; grid-column: 2; min-height: 28px; font-size: 13px; }
+.space-switcher label span { color: var(--text-muted); font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.space-switcher select { grid-row: 2; grid-column: 1 / -1; width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-md); text-overflow: ellipsis; }
+.space-switcher .doc-link { grid-row: 1; grid-column: 2; min-height: 28px; font-size: var(--text-sm); }
 .space-switcher :disabled { cursor: not-allowed; opacity: 0.6; }
 
-.space-move { position: relative; display: inline-flex; min-width: 0; min-height: 40px; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; color: var(--text-muted); }
+.space-move { position: relative; display: inline-flex; min-width: 0; min-height: 40px; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-muted); }
 .space-move svg { width: 16px; height: 16px; flex: none; }
-.space-move select { min-width: 0; max-width: 130px; border: 0; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; text-overflow: ellipsis; }
+.space-move select { min-width: 0; max-width: 130px; border: 0; background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-sm); text-overflow: ellipsis; }
 .space-move:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 /* In the chat list: only the icon, with the select lying over it unseen */
@@ -18,24 +18,17 @@
 .conversation-item:hover .space-move.is-compact, .conversation-item:focus-within .space-move.is-compact { display: inline-flex; }
 .space-move.is-compact:hover { border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
 
-.space-dialog { width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 20px 22px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); color: var(--text); }
+.space-dialog { width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 20px 22px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); }
 .space-dialog::backdrop { background: rgb(20 18 30 / 55%); }
-.space-dialog h2 { margin: 0 0 6px; font-size: 20px; }
-.space-dialog p { margin: 0 0 14px; color: var(--text-muted); font-size: 14px; line-height: 1.5; }
+.space-dialog h2 { margin: 0 0 6px; font-size: var(--text-xl); }
+.space-dialog p { margin: 0 0 14px; color: var(--text-muted); font-size: var(--text-md); line-height: 1.5; }
 .space-dialog ul { display: grid; gap: 8px; margin: 0 0 18px; padding: 0; list-style: none; }
 .space-dialog > form { margin-bottom: 16px; }
-.space-dialog > form label { display: block; margin-bottom: 4px; font-size: 13px; font-weight: 600; }
+.space-dialog > form label { display: block; margin-bottom: 4px; font-size: var(--text-sm); font-weight: 600; }
 .space-dialog .memory-error { color: var(--error-ink); }
 .space-row { display: flex; align-items: center; gap: 8px; }
-.space-row input { min-width: 0; min-height: 40px; flex: 1; padding: 0 10px; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
+.space-row input { min-width: 0; min-height: 40px; flex: 1; padding: 0 10px; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); font: inherit; font-size: var(--text-md); }
 
 /* Touch: nothing hovers, and a finger needs room */
 @media (hover: none) { .space-move.is-compact { display: inline-flex; } }
-@media (max-width: 800px) { .space-move.is-compact { display: inline-flex; width: 40px; min-height: 40px; flex-basis: 40px; } }
-
-/* The Library card: its buttons go under the name when they do not fit beside it (narrower screens stack them already) */
-@media (min-width: 481px) {
-  .lib-card { flex-wrap: wrap; }
-  .lib-card-top { flex: 1 1 260px; }
-  .lib-card-foot { flex: 0 1 auto; flex-wrap: wrap; margin-left: auto; }
-}
+@media (max-width: 900px) { .space-move.is-compact { display: inline-flex; width: 40px; min-height: 40px; flex-basis: 40px; } }

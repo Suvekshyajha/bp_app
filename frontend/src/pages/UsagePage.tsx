@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { NotFoundError, UnauthorizedError, blockUser, getAdminUsers, resetUserPassword, unblockUser } from "../api";
+import { PageHead } from "../components/PageHead";
+import { SearchIcon } from "../components/Icons";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { filterUsers, sortUsers, statusText, usageShare, usageText } from "../services/adminText";
 import type { AdminUser, AdminUsers } from "../types";
@@ -18,6 +20,7 @@ export function UsagePage({ onLogout, displayName = "" }: { onLogout: () => void
   const [data, setData] = useState<AdminUsers | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error" | "denied">("loading");
   const [query, setQuery] = useState("");
+  const opener = useRef<HTMLButtonElement | null>(null);
   const [asking, setAsking] = useState<Action | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
@@ -77,19 +80,24 @@ export function UsagePage({ onLogout, displayName = "" }: { onLogout: () => void
     }
   };
 
+  // The question takes the focus (Cancel), and Cancel gives it back
+  const open = (event: MouseEvent<HTMLButtonElement>, question: NonNullable<typeof asking>) => {
+    opener.current = event.currentTarget;
+    setAsking(question);
+  };
+
+  const close = () => {
+    setAsking(null);
+    opener.current?.focus();
+  };
+
   const shown = data ? sortUsers(filterUsers(data.users, query)) : [];
 
   return (
     <WorkspaceShell current="usage" title="Usage" displayName={displayName} onLogout={onLogout}>
       <main className="library-page journal-page usage-page">
         <div className="journal-inner">
-          <header className="journal-head">
-            <div>
-              <span className="journal-kicker">ADMINISTRATOR</span>
-              <h1>Usage</h1>
-              <p>Numbers only: no message, document or journal entry is shown here.</p>
-            </div>
-          </header>
+          <PageHead title="Usage" text="Numbers only: no message, document or journal entry is shown here." />
 
           {status === "loading" && <p className="list-note">Loading accounts…</p>}
           {status === "denied" && <p className="error-message" role="alert">This page is for administrators.</p>}
@@ -116,13 +124,13 @@ export function UsagePage({ onLogout, displayName = "" }: { onLogout: () => void
           )}
 
           {asking && (
-            <section className="usage-confirm" role="alertdialog" aria-label="Please confirm">
+            <section key={asking.kind + asking.user.id} className="usage-confirm" role="alertdialog" aria-label="Please confirm">
               <p>{QUESTION[asking.kind](asking.user)}</p>
               <div className="usage-confirm-buttons">
-                <button type="button" className="primary-button" onClick={confirm} disabled={working} aria-busy={working}>
+                <button type="button" className={"primary-button" + (asking.kind === "unblock" ? "" : " is-danger")} onClick={confirm} disabled={working} aria-busy={working}>
                   {working ? "Working…" : asking.kind === "block" ? "Block" : asking.kind === "unblock" ? "Unblock" : "Reset password"}
                 </button>
-                <button type="button" className="load-more-button" onClick={() => setAsking(null)} disabled={working}>
+                <button type="button" className="load-more-button" autoFocus onClick={close} disabled={working}>
                   Cancel
                 </button>
               </div>
@@ -133,14 +141,18 @@ export function UsagePage({ onLogout, displayName = "" }: { onLogout: () => void
             <>
               <div className="usage-tools">
                 <label htmlFor="usage-search" className="usage-search-label">Find an account</label>
+                <div className="lib-search-wrap">
+                <SearchIcon />
                 <input
                   id="usage-search"
+                  className="lib-search"
                   type="search"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Name or e-mail"
+                  placeholder="Name or email"
                   maxLength={100}
                 />
+                </div>
                 <p className="field-hint">
                   {shown.length} of {data.total} accounts. Daily limit: {data.dailyLimit} messages each.
                 </p>
@@ -165,15 +177,15 @@ export function UsagePage({ onLogout, displayName = "" }: { onLogout: () => void
                         <span className="usage-email">{user.email}</span>
                         {user.isAdmin && <span className="usage-badge">Administrator</span>}
                       </td>
-                      <td>
+                      <td data-label="Messages today">
                         {usageText(user, data.dailyLimit)}
                         <span className="usage-bar" aria-hidden="true">
                           <span style={{ width: Math.round(usageShare(user, data.dailyLimit) * 100) + "%" }} />
                         </span>
                       </td>
-                      <td>{user.openSessions}</td>
-                      <td>{statusText(user)}</td>
-                      <td className="usage-actions">
+                      <td data-label="Open sessions">{user.openSessions}</td>
+                      <td data-label="Status">{statusText(user)}</td>
+                      <td><div className="usage-actions">
                         {user.isAdmin ? (
                           <span className="field-hint">Not changed here</span>
                         ) : (
@@ -182,7 +194,7 @@ export function UsagePage({ onLogout, displayName = "" }: { onLogout: () => void
                               type="button"
                               className="load-more-button"
                               aria-label={(user.isBlocked ? "Unblock " : "Block ") + user.email}
-                              onClick={() => setAsking({ kind: user.isBlocked ? "unblock" : "block", user })}
+                              onClick={(event) => open(event, { kind: user.isBlocked ? "unblock" : "block", user })}
                             >
                               {user.isBlocked ? "Unblock" : "Block"}
                             </button>
@@ -190,13 +202,13 @@ export function UsagePage({ onLogout, displayName = "" }: { onLogout: () => void
                               type="button"
                               className="load-more-button"
                               aria-label={"Reset password of " + user.email}
-                              onClick={() => setAsking({ kind: "reset", user })}
+                              onClick={(event) => open(event, { kind: "reset", user })}
                             >
                               Reset password
                             </button>
                           </>
                         )}
-                      </td>
+                      </div></td>
                     </tr>
                   ))}
                 </tbody>

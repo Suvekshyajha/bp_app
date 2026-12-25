@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRightIcon, ChartIcon, DumbbellIcon, PencilIcon, WalletIcon } from "../components/Icons";
+import { ArrowRightIcon, DumbbellIcon, PencilIcon, WalletIcon } from "../components/Icons";
 import { BarList } from "../components/insights/BarList";
 import { KindsCard } from "../components/insights/KindsCard";
 import { DayPanel } from "../components/insights/DayPanel";
@@ -10,6 +10,7 @@ import { MoodCard } from "../components/insights/MoodCard";
 import { SummaryTiles, type SummaryTile } from "../components/insights/SummaryTiles";
 import { getSpendingTypes } from "../api";
 import { useLoad } from "../hooks/useLoad";
+import { PageHead } from "../components/PageHead";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { activityDays, trainingRows } from "../services/insightsActivity";
 import { kindsSummary } from "../services/insightsKinds";
@@ -161,12 +162,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
     <WorkspaceShell current="insights" title="Insights" displayName={displayName} onLogout={onLogout}>
       <main className="library-page insights-page">
         <div className="insights-inner">
-          <header className="insights-head">
-            <div>
-              <h1><ChartIcon /> Insights</h1>
-              <p>Your spending, habits and mood in one place, added up from what you saved.</p>
-            </div>
-
+          <PageHead title="Insights" text="Your spending, habits and mood in one place, added up from what you saved.">
             <div className="insights-picker" role="group" aria-label="Month">
               <button type="button" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}>
                 <span className="insights-flip"><ArrowRightIcon /></span>
@@ -177,7 +173,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
               </button>
               {!atNow && <button type="button" onClick={() => setMonth(thisMonth)}>This month</button>}
             </div>
-          </header>
+          </PageHead>
 
           {failed.length > 0 && (
             <div className="insights-failed">

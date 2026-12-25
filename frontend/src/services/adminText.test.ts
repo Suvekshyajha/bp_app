@@ -36,13 +36,13 @@ describe("sorting and finding", () => {
     user({ id: "d", email: "d@x.test", messagesToday: 9 }),
   ];
 
-  it("puts blocked accounts first, then the busiest, then by e-mail, without changing the input", () => {
+  it("puts blocked accounts first, then the busiest, then by email, without changing the input", () => {
     const copy = [...all];
     expect(sortUsers(all).map((u) => u.id)).toEqual(["c", "b", "d", "a"]);
     expect(all).toEqual(copy);
   });
 
-  it("finds by name or e-mail, ignoring capitals and spaces around", () => {
+  it("finds by name or email, ignoring capitals and spaces around", () => {
     expect(filterUsers(all, "  B@X ").map((u) => u.id)).toEqual(["b"]);
     expect(filterUsers(all, "alice").length).toBe(4);
     expect(filterUsers(all, "nobody")).toEqual([]);

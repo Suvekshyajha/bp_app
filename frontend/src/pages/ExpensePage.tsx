@@ -24,10 +24,10 @@ import { ExpenseMonths } from "../components/ExpenseMonths";
 import { ExpenseTotals } from "../components/ExpenseTotals";
 import { KindForm } from "../components/KindForm";
 import { KindOverview } from "../components/KindOverview";
-import { FileIcon, JournalIcon, SearchIcon, WalletIcon } from "../components/Icons";
 import { StatCard } from "../components/StatCard";
 import { WorkoutOverview } from "../components/WorkoutOverview";
 import { useSpace } from "../hooks/useSpace";
+import { PageHead } from "../components/PageHead";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { addAmounts, monthlyTotals, monthsBack, type MonthTotal } from "../services/expenseMonths";
 import { cleanCategory, formatAmount } from "../services/expenseText";
@@ -125,6 +125,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
 
   // Your own dates win over the buttons
   const custom = from !== "" || to !== "";
+  const backwards = from !== "" && to !== "" && from > to;
   const range = custom ? { from: from || undefined, to: to || undefined } : dateRange(filter, new Date());
   const rangeFrom = range.from;
   const rangeTo = range.to;
@@ -171,6 +172,24 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     loadLists();
   }, [loadLists]);
 
+  // Where the open list's budget stands: shown only for a spending list that has one. It is looked at
+  // again after every load of the records (a tick, a save, a delete) and when the window gets focus,
+  // since a budget can be set or changed in the chat.
+  const loadBudget = useCallback(() => {
+    const turn = ++budgetTurn.current;
+
+    if (!selectedId || kind !== "spending") return; // a workout list has no budget
+
+    getBudget(selectedId)
+      .then((found) => {
+        if (turn === budgetTurn.current) setBudget(found);
+      })
+      .catch((failure: unknown) => {
+        // No budget on this list (not found) or a busy server: no summary, and the page works as before
+        if (!signedOut(failure) && turn === budgetTurn.current) setBudget(null);
+      });
+  }, [selectedId, kind, signedOut]);
+
   const load = useCallback(() => {
     if (!selectedId) return;
 
@@ -200,38 +219,17 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
           recent && kind !== null && EXTRA_KINDS.includes(kind) ? { items: recent.items, capped: recent.matched > recent.items.length } : null,
         );
         setLoadError("");
+        loadBudget();
       })
       .catch((failure: unknown) => {
         if (signedOut(failure) || turn !== wanted.current) return;
         setLoadError("Could not load your records. Please try again.");
       });
-  }, [rangeFrom, rangeTo, category, selectedId, kind, signedOut]);
+  }, [rangeFrom, rangeTo, category, selectedId, kind, signedOut, loadBudget]);
 
   useEffect(() => {
     load();
   }, [load]);
-
-  // Where the open list's budget stands: shown only for a spending list that has one. It is looked at
-  // again after every load of the records (a tick, a save, a delete) and when the window gets focus,
-  // since a budget can be set or changed in the chat.
-  const loadBudget = useCallback(() => {
-    const turn = ++budgetTurn.current;
-
-    if (!selectedId || kind !== "spending") return; // a workout list has no budget
-
-    getBudget(selectedId)
-      .then((found) => {
-        if (turn === budgetTurn.current) setBudget(found);
-      })
-      .catch((failure: unknown) => {
-        // No budget on this list (not found) or a busy server: no summary, and the page works as before
-        if (!signedOut(failure) && turn === budgetTurn.current) setBudget(null);
-      });
-  }, [selectedId, kind, signedOut]);
-
-  useEffect(() => {
-    loadBudget();
-  }, [loadBudget, list]);
 
   useEffect(() => {
     window.addEventListener("focus", loadBudget);
@@ -456,6 +454,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     try {
       await setRecordDone(record.id, done);
       if (done) burst();
+      loadBudget();
     } catch (failure) {
       show(!done);
       if (!signedOut(failure)) setTickError(failure instanceof Error ? failure.message : "Could not update the item.");
@@ -513,13 +512,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     <WorkspaceShell current="expenses" title="Tracker" displayName={displayName} onLogout={onLogout}>
       <main className="library-page journal-page tracker-page">
         <div className="journal-inner">
-          <header className="journal-head">
-            <div>
-              <span className="journal-kicker">YOUR NUMBERS</span>
-              <h1>Tracker</h1>
-              <p>Manage your spending, shopping, workouts and everyday lists.</p>
-            </div>
-          </header>
+          <PageHead title="Tracker" text="Manage your spending, shopping, workouts and everyday lists." />
 
           {shownLists !== null && (selected !== null || active !== null) && (
             <ExpenseLists
@@ -595,11 +588,11 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
             <div className="expense-filter-row">
               <div className="expense-field">
                 <label htmlFor="expense-from">From</label>
-                <input id="expense-from" type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
+                <input id="expense-from" type="date" value={from} max={to || undefined} aria-invalid={backwards} aria-describedby={backwards ? "expense-dates" : undefined} onChange={(event) => setFrom(event.target.value)} />
               </div>
               <div className="expense-field">
                 <label htmlFor="expense-to">To</label>
-                <input id="expense-to" type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
+                <input id="expense-to" type="date" value={to} min={from || undefined} aria-invalid={backwards} aria-describedby={backwards ? "expense-dates" : undefined} onChange={(event) => setTo(event.target.value)} />
               </div>
               <div className="expense-field">
                 <label htmlFor="expense-filter-category">Filter by category</label>
@@ -607,12 +600,12 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
                   value={categoryText} onChange={(event) => setCategoryText(event.target.value)} />
               </div>
             </div>
+            {backwards && <p className="expense-hint is-problem" id="expense-dates" role="alert">The From date is after the To date, so nothing can match.</p>}
           </section>
 
           {!extra && (
           <div className="tracker-stats">
-            <StatCard icon={<WalletIcon />}
-              title={workout ? "Workouts" : checklist ? "Total price" : "Total spending"}
+            <StatCard title={workout ? "Workouts" : checklist ? "Total price" : "Total spending"}
               label={workout ? "Workouts logged" : "Total of this list"}
               hint={rangeLabel}>
               {workout ? (
@@ -631,37 +624,37 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
             </StatCard>
             {workout ? (
               <>
-                <StatCard icon={<JournalIcon />} title="Training days" hint="last 12 months">
+                <StatCard title="Training days" hint="last 12 months">
                   <strong>{training ? trainingDays(training.items).size : waiting}</strong>
                 </StatCard>
-                <StatCard icon={<SearchIcon />} title="Exercises" hint={rangeLabel}>
+                <StatCard title="Exercises" hint={rangeLabel}>
                   <strong>{categoryCount ?? waiting}</strong>
                 </StatCard>
-                <StatCard icon={<FileIcon />} title="Bests on record" hint="last 12 months">
+                <StatCard title="Bests on record" hint="last 12 months">
                   <strong>{training ? personalBests(training.items).length : waiting}</strong>
                 </StatCard>
               </>
             ) : (
               <>
-                <StatCard icon={<FileIcon />} title={checklist ? "Items" : "Total records"} hint={rangeLabel}>
+                <StatCard title={checklist ? "Items" : "Total records"} hint={rangeLabel}>
                   <strong>{list ? list.matched : waiting}</strong>
                 </StatCard>
                 {checklist ? (
                   <>
-                    <StatCard icon={<JournalIcon />} title="Ticked off" hint={capped ? "of the newest " + shownItems.length : "bought so far"}>
+                    <StatCard title="Ticked off" hint={capped ? "of the newest " + shownItems.length : "bought so far"}>
                       <strong>{list ? bought : waiting}</strong>
                     </StatCard>
-                    <StatCard icon={<SearchIcon />} title="Still to buy" hint={capped ? "of the newest " + shownItems.length : "left on the list"}>
+                    <StatCard title="Still to buy" hint={capped ? "of the newest " + shownItems.length : "left on the list"}>
                       <strong>{list ? shownItems.length - bought : waiting}</strong>
                     </StatCard>
                   </>
                 ) : (
                   <>
-                    <StatCard icon={<JournalIcon />} title="Highest expense"
+                    <StatCard title="Highest expense"
                       hint={highest ? highest.category + (capped ? " (newest " + shownItems.length + ")" : "") + (unitUse.size > 1 ? " · " + (mainUnit || "no unit") + " only" : "") : rangeLabel}>
                       <strong>{highest ? formatAmount(highest.amount) + (highest.unit ? " " + highest.unit : "") : list ? "–" : waiting}</strong>
                     </StatCard>
-                    <StatCard icon={<SearchIcon />} title="Categories" hint={rangeLabel}>
+                    <StatCard title="Categories" hint={rangeLabel}>
                       <strong>{categoryCount ?? waiting}</strong>
                     </StatCard>
                   </>
@@ -726,7 +719,8 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
               </p>
             ) : (
               <>
-              <div className="tracker-table-head" aria-hidden="true">
+              <div className={"tracker-table-head" + (checklist ? " has-ticks" : "")} aria-hidden="true">
+                {checklist && <span />}
                 <span>Date</span><span>{workout ? "Exercise" : kind === "habit" ? "Habit" : kind === "reading" ? "Title" : "Category"}</span><span>{workout ? "Details" : simple ? "" : "Amount"}</span><span>Actions</span>
               </div>
               <ul className={"expense-list tracker-table" + (checklist ? " has-ticks" : "")}>

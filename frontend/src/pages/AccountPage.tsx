@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { UnauthorizedError, changePassword } from "../api";
 import { Avatar } from "../components/Avatar";
 import { CheckIcon, EyeIcon, EyeOffIcon, LockIcon, LogoutIcon } from "../components/Icons";
+import { PageHead } from "../components/PageHead";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { getEmail } from "../services/identity";
 import { MIN_PASSWORD_CHARS, changedMessage, checkNewPassword } from "../services/passwordCheck";
@@ -81,13 +82,7 @@ export function AccountPage({
     <WorkspaceShell current="account" title="Account" displayName={displayName} onLogout={onLogout}>
       <main className="library-page journal-page account-page">
         <div className="journal-inner">
-          <header className="journal-head">
-            <div>
-              <span className="journal-kicker">YOUR ACCOUNT</span>
-              <h1>Account settings</h1>
-              <p>Your details, and the password you log in with.</p>
-            </div>
-          </header>
+          <PageHead title="Account settings" text="Your details, and the password you log in with." />
 
           {forced && (
             <p className="account-forced" role="status">

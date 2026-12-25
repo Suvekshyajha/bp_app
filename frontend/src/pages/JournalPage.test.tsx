@@ -135,12 +135,16 @@ describe("JournalPage", () => {
     confirm.mockRestore();
   });
 
-  it("moves focus to the editor for a new entry", () => {
+  it("moves focus to the editor for a new entry", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     open();
+    expect(screen.queryByRole("button", { name: "New entry" })).toBeNull(); // an empty one is already open
 
+    write("old thoughts");
     fireEvent.click(screen.getByRole("button", { name: "New entry" }));
 
-    expect(document.activeElement).toBe(title());
+    await waitFor(() => expect(document.activeElement).toBe(title()));
+    confirm.mockRestore();
   });
 
   it("offers all entries when more match than are shown", async () => {

@@ -1,10 +1,11 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { forgotPassword } from "../api";
+import { getIdentity } from "../services/identity";
 import { AuthBadge, AuthLayout } from "../components/AuthLayout";
 import { ArrowRightIcon, MailIcon } from "../components/Icons";
 
-// Asks for an e-mail with a link to choose a new password. It says the same thing whether or not the
+// Asks for an email with a link to choose a new password. It says the same thing whether or not the
 // address has an account (the server does too), so it cannot be used to find out who is registered.
 export function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
@@ -38,7 +39,7 @@ export function ForgotPasswordPage() {
       {answer ? (
         <div className="auth-panel">
           <AuthBadge tone="success"><MailIcon /></AuthBadge>
-          <h1 id="forgot-title">Check your e-mail</h1>
+          <h1 id="forgot-title">Check your email</h1>
           <p className="login-description" role="status">{answer}</p>
           <p className="field-hint auth-tip">
             Nothing arrived? Look in your spam folder, or wait a few minutes and ask again.
@@ -53,7 +54,7 @@ export function ForgotPasswordPage() {
           <div className="login-intro">
             <h1 id="forgot-title">Forgot your password?</h1>
             <p className="login-description">
-              Type the e-mail address of your account. If it has one, we send a link to choose a new password.
+              Type the email address of your account. If it has one, we send a link to choose a new password.
             </p>
           </div>
 
@@ -83,7 +84,7 @@ export function ForgotPasswordPage() {
         </div>
       )}
 
-      <p className="privacy-footnote"><Link to="/login">Back to log in</Link></p>
+      <p className="privacy-footnote">{getIdentity() ? <Link to="/account">Back to account settings</Link> : <Link to="/login">Back to log in</Link>}</p>
     </AuthLayout>
   );
 }

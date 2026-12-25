@@ -7,7 +7,7 @@ import { clearIdentity } from "../services/identity";
 import { checkNewPassword, MIN_PASSWORD_CHARS } from "../services/passwordCheck";
 import { readResetToken } from "../services/resetLink";
 
-// Where the link in the e-mail lands (/reset-password#token=...). The secret is read once from the part
+// Where the link in the email lands (/reset-password#token=...). The secret is read once from the part
 // after the #, which the browser never sends anywhere, and is then taken out of the address bar.
 export function ResetPasswordPage() {
   const [token] = useState(() => readResetToken(window.location.hash));
@@ -73,7 +73,7 @@ export function ResetPasswordPage() {
           <AuthBadge tone="warning"><AlertIcon /></AuthBadge>
           <h1 id="reset-title">This link can't be used</h1>
           <p className="error-message" role="alert">
-            This page needs the link from your e-mail. Open that link again, or ask for a new one.
+            This page needs the link from your email. Open that link again, or ask for a new one.
           </p>
           <Link to="/forgot-password" className="primary-button">Send me a new link <ArrowRightIcon /></Link>
         </div>

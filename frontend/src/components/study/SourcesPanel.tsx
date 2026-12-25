@@ -4,7 +4,7 @@ import { ACCEPTED_EXTENSIONS, LIMITS_TEXT, MAX_SELECTED_DOCUMENTS } from "../../
 import { describeProgress, isBusy } from "../documentStatus";
 import { Link } from "react-router-dom";
 import { FileIcon, UploadIcon } from "../Icons";
-import { EmptyState, WaitingNote } from "./StudyNotes";
+import { EmptyState } from "./StudyNotes";
 
 const kindOf = (filename: string) => (filename.split(".").pop() ?? "").toUpperCase().replace("JPEG", "JPG").slice(0, 4);
 
@@ -12,8 +12,8 @@ const kindOf = (filename: string) => (filename.split(".").pop() ?? "").toUpperCa
 export function SourcesPanel({ sources }: { sources: StudySources }) {
   const { documents, status, chosen, full, uploading, uploadProgress, uploadName, error } = sources;
   const picker = useRef<HTMLInputElement>(null);
-  // Only a phone folds the list. Coming with documents already chosen, it starts folded there.
-  const [open, setOpen] = useState(() => !new URLSearchParams(window.location.search).has("docs"));
+  // Only a phone or tablet folds the list, and starts folded, so the tabs are on the first screen
+  const [open, setOpen] = useState(() => !window.matchMedia?.("(max-width: 1100px)").matches);
 
   return (
     <section className={"study-panel study-sources" + (open ? "" : " is-folded")} aria-labelledby="study-sources-title">
@@ -23,7 +23,7 @@ export function SourcesPanel({ sources }: { sources: StudySources }) {
           {chosen.length} of {MAX_SELECTED_DOCUMENTS} chosen
         </span>
         <button type="button" className="study-fold" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-          {open ? "Hide" : "Change"}
+          {open ? "Hide" : chosen.length === 0 ? "Choose" : "Change"}
         </button>
       </div>
 
@@ -107,9 +107,6 @@ export function SourcesPanel({ sources }: { sources: StudySources }) {
             );
           })}
         </ul>
-        {documents.some((item) => isBusy(item.status)) && (
-          <WaitingNote title="Processing your document…" />
-        )}
         {documents.some((item) => !isBusy(item.status) && item.status.toLowerCase() === "failed") && (
           <p className="study-muted">A file that could not be read can be uploaded again, or deleted in your Library.</p>
         )}

@@ -109,11 +109,11 @@ describe("the new list kinds on the Tracker page", () => {
     expect(record).toMatchObject({ amount: "1", unit: "", category: "read", entryDate: today, listId: "h1" });
   });
 
-  it("Done today marks a habit done with one click", async () => {
+  it("Mark as done marks a habit done with one click", async () => {
     vi.mocked(api.getRecords).mockResolvedValue(page(rec("2", "meditate", yesterday)));
     open();
     await choose("Habits");
-    fireEvent.click(await screen.findByRole("button", { name: "Mark meditate done today" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Mark as done: meditate" }));
 
     await waitFor(() => expect(api.saveRecord).toHaveBeenCalled());
     expect(vi.mocked(api.saveRecord).mock.calls[0][1]).toMatchObject({ category: "meditate", amount: "1", entryDate: today, listId: "h1" });

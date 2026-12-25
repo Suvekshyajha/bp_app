@@ -77,6 +77,7 @@ export function ExpenseForm({
   const hasAmount = checked !== null && Number(checked) > 0;
   const something = !workout || hasAmount || hasDetail; // a workout needs a distance or at least one detail
 
+  const badAmount = amount !== "" && checked === null;
   const valid = checked !== null && detailsOk && something && tidyCategory !== "" && DAY.test(day) && day <= today;
 
   const submit = (event: FormEvent) => {
@@ -101,7 +102,7 @@ export function ExpenseForm({
       <div className="expense-field">
         <label htmlFor="expense-amount">{workout ? "Distance (optional)" : priceOptional ? "Price (optional)" : "Amount"}</label>
         <input id="expense-amount" name="expense-amount" type="text" inputMode="decimal" autoComplete="off"
-          value={amount} aria-invalid={amount !== "" && checked === null} disabled={saving}
+          value={amount} aria-invalid={badAmount} aria-describedby={badAmount ? "expense-amount-hint" : undefined} disabled={saving}
           onChange={(event) => setAmount(event.target.value)} />
       </div>
       <div className="expense-field">
@@ -159,17 +160,17 @@ export function ExpenseForm({
           <div className="expense-field">
             <label htmlFor="workout-sets">Sets</label>
             <input id="workout-sets" name="workout-sets" type="text" inputMode="numeric" autoComplete="off"
-              value={sets} aria-invalid={setsNumber === null} disabled={saving} onChange={(event) => setSets(event.target.value)} />
+              value={sets} aria-invalid={setsNumber === null} aria-describedby={setsNumber === null ? "workout-hint" : undefined} disabled={saving} onChange={(event) => setSets(event.target.value)} />
           </div>
           <div className="expense-field">
             <label htmlFor="workout-reps">Reps</label>
             <input id="workout-reps" name="workout-reps" type="text" inputMode="numeric" autoComplete="off"
-              value={reps} aria-invalid={repsNumber === null} disabled={saving} onChange={(event) => setReps(event.target.value)} />
+              value={reps} aria-invalid={repsNumber === null} aria-describedby={repsNumber === null ? "workout-hint" : undefined} disabled={saving} onChange={(event) => setReps(event.target.value)} />
           </div>
           <div className="expense-field">
             <label htmlFor="workout-weight">Weight</label>
             <input id="workout-weight" name="workout-weight" type="text" inputMode="decimal" autoComplete="off"
-              value={weight} aria-invalid={!weightOk} disabled={saving} onChange={(event) => setWeight(event.target.value)} />
+              value={weight} aria-invalid={!weightOk} aria-describedby={!weightOk ? "workout-hint" : undefined} disabled={saving} onChange={(event) => setWeight(event.target.value)} />
           </div>
           <div className="expense-field">
             <label htmlFor="workout-weight-unit">Weight unit</label>
@@ -179,16 +180,16 @@ export function ExpenseForm({
           <div className="expense-field">
             <label htmlFor="workout-minutes">Minutes</label>
             <input id="workout-minutes" name="workout-minutes" type="text" inputMode="numeric" autoComplete="off"
-              value={minutes} aria-invalid={minutesNumber === null} disabled={saving} onChange={(event) => setMinutes(event.target.value)} />
+              value={minutes} aria-invalid={minutesNumber === null} aria-describedby={minutesNumber === null ? "workout-hint" : undefined} disabled={saving} onChange={(event) => setMinutes(event.target.value)} />
           </div>
           {!detailsOk && (
-            <p className="expense-hint">Sets, reps and minutes are whole numbers, and weight has up to 2 decimals.</p>
+            <p className="expense-hint is-problem" id="workout-hint" role="alert">Sets, reps and minutes are whole numbers, and weight has up to 2 decimals.</p>
           )}
         </>
       )}
 
-      {amount !== "" && checked === null && (
-        <p className="expense-hint">{workout ? "Enter a distance with up to 2 decimals." : "Enter an amount above 0 with up to 2 decimals."}</p>
+      {badAmount && (
+        <p className="expense-hint is-problem" id="expense-amount-hint" role="alert">{workout ? "Enter a distance with up to 2 decimals." : "Enter an amount above 0 with up to 2 decimals."}</p>
       )}
       {error && <p className="memory-error" role="alert">{error}</p>}
 

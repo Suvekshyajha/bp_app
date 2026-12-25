@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { PageHead } from "../components/PageHead";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import {
   OUTCOME_TEXT, SERVICE_TEXT, percentText, secondsText, slicesOf, systemView, uptimeText,
@@ -102,10 +103,7 @@ export function SystemPage({ onLogout, displayName = "" }: { onLogout: () => voi
     <WorkspaceShell current="system" title="System" displayName={displayName} onLogout={onLogout}>
       <main className="library-page system-page">
         <div className="system-inner">
-          <header>
-            <h1>System</h1>
-            <p>Every service on one page. Counts and times only: nothing anyone wrote is shown here.</p>
-          </header>
+          <PageHead title="System" text="Every service on one page. Counts and times only: nothing anyone wrote is shown here." />
 
           {status === "denied" && <p className="error-message" role="alert">This page is for administrators.</p>}
           {status === "loading" && <p className="system-quiet" role="status">Asking every service…</p>}

@@ -83,7 +83,7 @@ describe("the forgot password page", () => {
     typeEmail("alice@example.com");
     fireEvent.click(send());
 
-    expect(await screen.findByRole("heading", { name: "Check your e-mail" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Check your email" })).toBeTruthy();
     const steps = screen.getAllByRole("listitem").filter((item) => item.classList.contains("auth-step"));
     expect(steps.map((item) => item.className.replace("auth-step auth-step--", ""))).toEqual(["done", "current", "todo"]);
     expect(screen.getByRole("link", { name: "Back to log in" }).getAttribute("href")).toBe("/login");

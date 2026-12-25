@@ -10,6 +10,7 @@ import { TagInput } from "../components/TagInput";
 import { MoveToSpace } from "../components/MoveToSpace";
 import { useSpace } from "../hooks/useSpace";
 import { SummaryText } from "../components/SummaryText";
+import { PageHead } from "../components/PageHead";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { plainText } from "../services/richText";
 import { countWords, dateRange, localDate, readableDate, type DateFilter } from "../services/journalText";
@@ -516,6 +517,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   };
 
   const narrowed = Boolean(typed) || filter !== "all" || Boolean(moodFilter || tagFilter || selectedDay);
+  const filtersOn = [filter !== "all" && !selectedDay, moodFilter, tagFilter].filter(Boolean).length;
   const tagsSeen = [...new Set([...(list?.items ?? []).flatMap((item) => item.tags ?? []), ...olderTags, ...(tagFilter ? [tagFilter] : [])])];
   const month = monthResult && monthResult.key === monthKey ? monthResult : null;
 
@@ -523,16 +525,14 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     <WorkspaceShell current="journal" title="Journal" displayName={displayName} onLogout={onLogout} canLeave={mayDiscard}>
       <main className="library-page journal-page">
         <div className="journal-inner">
-          <header className="journal-head">
-            <div>
-              <span className="journal-kicker">YOUR SPACE</span>
-              <h1>Journal</h1>
-              <p>A place to capture thoughts and return to them later.</p>
-            </div>
-            <button type="button" className="lib-upload" onClick={startNew} disabled={saving}>
-              <PlusIcon /> New entry
-            </button>
-          </header>
+          <PageHead title="Journal" text="A place to capture thoughts and return to them later.">
+            {/* An empty new entry is already open otherwise */}
+            {(draft.stored || hasText || opening) && (
+              <button type="button" className="lib-upload" onClick={startNew} disabled={saving}>
+                <PlusIcon /> New entry
+              </button>
+            )}
+          </PageHead>
 
           {pending && (
             <p className="journal-restore" role="status">
@@ -593,7 +593,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
               {problem && <p className="doc-error" role="alert"><span>{problem}</span></p>}
               <div className="journal-foot">
                 <span role="status">
-                  {opening ? "Opening…" : saved ? "Saved" : dirty && hasText ? (draftKept ? "Not saved yet · draft kept on this device" : "Not saved yet") : "This entry belongs in your Journal."}
+                  {opening ? "Opening…" : saved ? "Saved" : dirty && hasText ? (draftKept ? "Not saved yet · draft kept on this device" : "Not saved yet") : ""}
                 </span>
                 {draft.stored && !dirty && (
                   <button
@@ -650,7 +650,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                   }}
                 />
               </div>
-              <div className="journal-filters" role="group" aria-label="Search by">
+                            <div className="journal-filters" role="group" aria-label="Search by">
                 <span aria-hidden="true">Search by</span>
                 {MODES.map((item) => (
                   <button key={item.id} type="button" aria-pressed={mode === item.id} onClick={() => chooseMode(item.id)}>
@@ -658,6 +658,9 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                   </button>
                 ))}
               </div>
+              <details className="journal-filter-box">
+                <summary className={filtersOn > 0 ? "is-set" : undefined}>Filter{filtersOn > 0 ? ` (${filtersOn} on)` : ""}</summary>
+                <div>
               <div className="journal-filters" role="group" aria-label="Filter by date">
                 <span aria-hidden="true">Date</span>
                 {FILTERS.map((item) => (
@@ -695,6 +698,8 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                   )}
                 </div>
               )}
+                </div>
+              </details>
               {selectedDay && (
                 <p className="journal-active">
                   <span>Showing {readableDate(selectedDay)}</span>

@@ -21,6 +21,7 @@ export function SpendingPie({ slices, total, label }: { slices: Slice[]; total: 
   return (
     <div className="insights-pie">
       <svg viewBox="0 0 200 200" role="img" aria-label={`${label}: ${slices.map((slice) => `${capital(slice.title)} ${Math.round(slice.share)}%`).join(", ")}`}>
+        <circle className="insights-pie-edge" cx="100" cy="100" r={RADIUS} />
         {slices.map((slice, index) => (
           <circle
             key={slice.title} cx="100" cy="100" r={RADIUS} pathLength={100} transform="rotate(-90 100 100)"
@@ -32,7 +33,7 @@ export function SpendingPie({ slices, total, label }: { slices: Slice[]; total: 
       </svg>
       <p aria-hidden="true">
         <span>{shown ? capital(shown.title) : "Total"}</span>
-        <strong>{shown ? shown.value : total}</strong>
+        <strong>{(shown ? shown.value : total).replace(/ /g, "\u00a0")}</strong>
         {shown && <span>{Math.round(shown.share)}%</span>}
       </p>
     </div>

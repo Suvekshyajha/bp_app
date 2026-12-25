@@ -35,7 +35,7 @@ export function KindOverview({
 function Habits({ records, today, onMarkDone }: { records: ExpenseRecord[]; today: string; onMarkDone: (habit: string) => void }) {
   const rows = habitSummary(records, today);
 
-  if (rows.length === 0) return <p className="journal-empty">No habits yet. Add one below, for example "meditate".</p>;
+  if (rows.length === 0) return <p className="journal-empty">No habits yet. Add one above, for example "meditate".</p>;
 
   return (
     <ul className="kind-habits">
@@ -46,8 +46,8 @@ function Habits({ records, today, onMarkDone }: { records: ExpenseRecord[]; toda
           <span>Best streak: {days(row.best)}</span>
           <span>{days(row.doneThisMonth)} this month</span>
           {row.doneToday
-            ? <span className="kind-done">Done today</span>
-            : <button type="button" className="lib-upload" aria-label={`Mark ${row.name} done today`} onClick={() => onMarkDone(row.name)}>Done today</button>}
+            ? <span className="kind-done">✓ Done today</span>
+            : <button type="button" className="lib-upload" aria-label={`Mark as done: ${row.name}`} onClick={() => onMarkDone(row.name)}>Mark as done</button>}
         </li>
       ))}
     </ul>
@@ -57,7 +57,7 @@ function Habits({ records, today, onMarkDone }: { records: ExpenseRecord[]; toda
 function Measures({ kind, records, today }: { kind: "total" | "average"; records: ExpenseRecord[]; today: string }) {
   const rows = measureSummary(records, kind, today);
 
-  if (rows.length === 0) return <p className="journal-empty">Nothing logged yet. Add your first record below.</p>;
+  if (rows.length === 0) return <p className="journal-empty">Nothing logged yet. Add your first record above.</p>;
 
   return (
     <div className="kind-measures">
@@ -96,7 +96,7 @@ function Measures({ kind, records, today }: { kind: "total" | "average"; records
 function Reading({ records, today }: { records: ExpenseRecord[]; today: string }) {
   const summary = readingSummary(records, today);
 
-  if (summary.titles.length === 0) return <p className="journal-empty">No books yet. Add the first one you finished below.</p>;
+  if (summary.titles.length === 0) return <p className="journal-empty">No books yet. Add the first one you finished above.</p>;
 
   return (
     <>

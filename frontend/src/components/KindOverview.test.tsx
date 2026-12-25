@@ -33,7 +33,7 @@ describe("habits", () => {
     expect(within(card).getByText("Current streak: 3 days")).toBeTruthy();
     expect(within(card).getByText("Best streak: 3 days")).toBeTruthy();
     expect(within(card).getByText("4 days this month")).toBeTruthy();
-    expect(within(card).getByText("Done today")).toBeTruthy();
+    expect(within(card).getByText("✓ Done today")).toBeTruthy();
     expect(within(card).queryByRole("button")).toBeNull();
   });
 
@@ -44,11 +44,11 @@ describe("habits", () => {
     expect(screen.getByText("1 day this month")).toBeTruthy();
   });
 
-  it("offers Done today for a habit not done yet, and reports its name", () => {
+  it("offers Mark as done for a habit not done yet, and reports its name", () => {
     const onMarkDone = vi.fn();
     show([rec("meditate", "2026-12-20")], onMarkDone);
 
-    fireEvent.click(screen.getByRole("button", { name: "Mark meditate done today" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark as done: meditate" }));
 
     expect(onMarkDone).toHaveBeenCalledWith("meditate");
     expect(screen.getByText("Current streak: 1 day")).toBeTruthy(); // yesterday keeps it alive

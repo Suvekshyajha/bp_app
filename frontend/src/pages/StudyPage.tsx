@@ -9,6 +9,7 @@ import { QuizPanel } from "../components/study/QuizPanel";
 import { SignedOutContext } from "../components/study/signedOut";
 import { SourcesPanel } from "../components/study/SourcesPanel";
 import { EmptyState, ErrorNote } from "../components/study/StudyNotes";
+import { PageHead } from "../components/PageHead";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { burst } from "../services/sparks";
 import { useStudyAsk } from "../hooks/useStudyAsk";
@@ -81,22 +82,19 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const tabs: { id: Tab; label: string }[] = [
+  const tabs: { id: Tab; label: string; short?: string }[] = [
     { id: "ask", label: "Ask" },
     { id: "review", label: "Review" + (session.counts.due > 0 ? ` (${session.counts.due})` : "") },
     { id: "quiz", label: "Quiz" },
-    { id: "guide", label: "Study guide" },
-    { id: "cards", label: "All cards" },
+    { id: "guide", label: "Study guide", short: "guide" },
+    { id: "cards", label: "All cards", short: "cards" },
   ];
 
   return (
     <WorkspaceShell current="study" title="Study" displayName={displayName} onLogout={onLogout}>
       <main className="library-page study-page">
         <div className="study-inner">
-          <header className="study-head">
-            <h1>Study</h1>
-            <p>Choose your notes, ask questions about them, test yourself, and remember them with flashcards.</p>
-          </header>
+          <PageHead title="Study" text="Choose your notes, ask questions about them, test yourself, and remember them with flashcards." />
 
           <SignedOutContext value={onLogout}>
             <div className="study-grid">
@@ -112,6 +110,7 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
                       id={"study-tab-" + item.id}
                       aria-selected={tab === item.id}
                       aria-controls="study-tabpanel"
+                      aria-label={item.short ? item.label : undefined}
                       tabIndex={tab === item.id ? 0 : -1}
                       onClick={() => show(item.id)}
                       onKeyDown={(event) => {
@@ -124,7 +123,8 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
                         document.getElementById("study-tab-" + next.id)?.focus();
                       }}
                     >
-                      {item.label}
+                      {/* A phone has no room for the first word */}
+                      {item.short ? <><span className="study-tab-long">{item.label.slice(0, -item.short.length)}</span>{item.short}</> : item.label}
                     </button>
                   ))}
                 </div>

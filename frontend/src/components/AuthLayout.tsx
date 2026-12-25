@@ -4,7 +4,7 @@ import { ThemeToggle } from "./ThemeToggle";
 
 // The three steps of getting back in, shown beside the form so the person always knows where they are.
 // Pictures and words only: nothing here can be used.
-const STEPS = ["Ask for a link", "Open the e-mail", "Choose a new password"];
+const STEPS = ["Ask for a link", "Open the email", "Choose a new password"];
 
 // `step` is the one in progress (1 to 3); 4 means all three are done.
 export function AuthLayout({ step, children }: { step: 1 | 2 | 3 | 4; children: ReactNode }) {
@@ -21,7 +21,7 @@ export function AuthLayout({ step, children }: { step: 1 | 2 | 3 | 4; children: 
         <div className="login-context">
           <p className="login-context-title">Back in a few quiet steps.</p>
           <p className="login-context-copy">
-            We e-mail you a one-time link. Your chats, documents and memories stay exactly as you left them.
+            We email you a one-time link. Your chats, documents and memories stay exactly as you left them.
           </p>
 
           <ol className="auth-steps" aria-label="Steps to a new password">
