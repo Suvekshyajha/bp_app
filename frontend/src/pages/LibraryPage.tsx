@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { ask } from "../services/confirm";
 import { Link } from "react-router-dom";
 import { UnauthorizedError, fetchOriginal } from "../api";
 import type { DocumentInfo } from "../types";
@@ -341,9 +342,9 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
                             title="Delete document"
                             disabled={item.status === "deleting"}
                             onClick={() => {
-                              if (window.confirm(`Delete "${item.filename}"? This cannot be undone.`)) {
-                                void remove(item.id);
-                              }
+                              void ask({ title: `Delete "${item.filename}"?`, text: "This cannot be undone.", action: "Delete", danger: true }).then((yes) => {
+                                if (yes) void remove(item.id);
+                              });
                             }}
                           >
                             <TrashIcon />

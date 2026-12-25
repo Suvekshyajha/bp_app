@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ask } from "../services/confirm";
 import { createSpace, deleteSpace, renameSpace } from "../api";
 import { useSpace } from "../hooks/useSpace";
 import { failureText } from "../services/failureText";
@@ -50,8 +51,8 @@ export function ManageSpaces({ open, onClose }: { open: boolean; onClose: () => 
     if (tidy(name) && !busy && (await run(() => createSpace(tidy(name))))) setName("");
   };
 
-  const remove = (space: Space) => {
-    if (window.confirm(`Delete the space "${space.name}"? Its documents, chats, lists and journal entries stay, in no space.`)) {
+  const remove = async (space: Space) => {
+    if (await ask({ title: `Delete the space "${space.name}"?`, text: "Its documents, chats, lists and journal entries stay, in no space.", action: "Delete", danger: true })) {
       void run(() => deleteSpace(space.id));
     }
   };
@@ -66,7 +67,7 @@ export function ManageSpaces({ open, onClose }: { open: boolean; onClose: () => 
           {spaces.map((space) => (
             // Named by its text too, so a rename starts the field afresh
             <li key={space.id + space.name}>
-              <SpaceRow space={space} busy={busy} onRename={(text) => run(() => renameSpace(space.id, text))} onDelete={() => remove(space)} />
+              <SpaceRow space={space} busy={busy} onRename={(text) => run(() => renameSpace(space.id, text))} onDelete={() => void remove(space)} />
             </li>
           ))}
         </ul>

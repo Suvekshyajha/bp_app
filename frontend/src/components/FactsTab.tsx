@@ -1,3 +1,4 @@
+import { ask } from "../services/confirm";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { Fact, FactProposal } from "../types";
 import { FactApproval } from "./FactApproval";
@@ -100,8 +101,8 @@ export function FactsTab({ onAuthError }: { onAuthError: () => void }) {
     }, "Could not delete the fact. Please try again.");
   };
 
-  const removeAll = () => {
-    if (!window.confirm("Delete everything the AI knows about you?\n\nThis cannot be undone.")) return;
+  const removeAll = async () => {
+    if (!(await ask({ title: "Delete everything the AI knows about you?", text: "This cannot be undone.", action: "Delete all", danger: true }))) return;
 
     run(async () => {
       await deleteAllFacts();

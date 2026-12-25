@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as Key, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
+import { whenYes } from "../services/confirm";
 import { getIdentity } from "../services/identity";
 import { ChartIcon, ChatIcon, FileIcon, JournalIcon, LockIcon, PlusIcon, PulseIcon, SearchIcon, StudyIcon, UsersIcon, WalletIcon } from "./Icons";
 
@@ -44,7 +45,7 @@ const onMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
 // Ctrl+K (or the button) opens a small search box that goes to any page
 export function QuickJump({ disabled = false, canLeave = () => true, onNewChat, onDone }: {
   disabled?: boolean; // leaving now would cut an answer off
-  canLeave?: () => boolean; // false keeps the user here (unsaved writing)
+  canLeave?: () => boolean | Promise<boolean>; // false keeps the user here (unsaved writing)
   onNewChat?: () => void; // on the chat page itself
   onDone?: () => void; // a place was chosen (closes the menu on a phone)
 }) {
@@ -87,12 +88,12 @@ export function QuickJump({ disabled = false, canLeave = () => true, onNewChat, 
     if (!place) return;
 
     setOpen(false);
-    if (!canLeave()) return;
-
-    onDone?.();
-    if (place.to !== NEW_CHAT) navigate(place.to);
-    else if (onNewChat) onNewChat();
-    else navigate("/chat", { state: { newChat: true } });
+    whenYes(canLeave(), () => {
+      onDone?.();
+      if (place.to !== NEW_CHAT) navigate(place.to);
+      else if (onNewChat) onNewChat();
+      else navigate("/chat", { state: { newChat: true } });
+    });
   };
 
   const onKeyDown = (event: Key) => {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ask, whenYes } from "../services/confirm";
 import { UnauthorizedError, deleteJournalEntry, getJournal, getJournalDays, getJournalEntry, saveJournalEntry, summarizeJournal } from "../api";
 import type { JournalDay, JournalList, JournalSummary, JournalSummaryResult } from "../types";
 import { PlusIcon, SearchIcon } from "../components/Icons";
@@ -311,13 +312,17 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     };
   }, []);
 
-  const mayDiscard = () => {
+  // True at once when there is nothing to lose, else the answer to the question
+  const mayDiscard = (): boolean | Promise<boolean> => {
     if (!dirty || !hasText) return true;
-    if (!window.confirm("Discard the writing you have not saved?")) return false;
 
-    unsaved.current = null; // a late flush must not bring it back
-    if (!pending) clearJournalDraft();
-    return true;
+    return ask({ title: "Discard the writing you have not saved?", action: "Discard", danger: true }).then((yes) => {
+      if (!yes) return false;
+
+      unsaved.current = null; // a late flush must not bring it back
+      if (!pending) clearJournalDraft();
+      return true;
+    });
   };
 
   const change = (part: Partial<Draft>) => {
@@ -354,9 +359,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     searchRef.current?.focus();
   };
 
-  const restoreDraft = () => {
-    if (!pending || !mayDiscard()) return;
-
+  const putBack = (pending: SavedDraft) => {
     wanted.current += 1;
     setOpening(false);
     setDraft({
@@ -369,6 +372,10 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     setProblem(null);
     setPending(null);
     titleRef.current?.focus();
+  };
+
+  const restoreDraft = () => {
+    if (pending) whenYes(mayDiscard(), () => putBack(pending));
   };
 
   const dropPending = () => {
@@ -421,13 +428,15 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     }
   };
 
-  const startNew = () => {
-    if (mayDiscard()) show(freshDraft());
+  const startNew = () => whenYes(mayDiscard(), () => show(freshDraft()));
+
+  const openEntry = (item: JournalSummary) => {
+    if (saving || item.id === draft.id) return;
+
+    whenYes(mayDiscard(), () => void openNow(item));
   };
 
-  const openEntry = async (item: JournalSummary) => {
-    if (saving || item.id === draft.id || !mayDiscard()) return;
-
+  const openNow = async (item: JournalSummary) => {
     // A recent entry came with its text: open it at once. Empty text beside a
     // preview means the text was not sent: opening that, then saving, would
     // wipe the entry, so it is fetched instead
@@ -495,7 +504,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   };
 
   const remove = async () => {
-    if (!window.confirm("Delete this entry? This cannot be undone.")) return;
+    if (!(await ask({ title: "Delete this entry?", text: "This cannot be undone.", action: "Delete", danger: true }))) return;
 
     try {
       await deleteJournalEntry(draft.id);

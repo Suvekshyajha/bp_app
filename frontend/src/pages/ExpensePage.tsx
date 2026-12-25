@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ask } from "../services/confirm";
 import { useSearchParams } from "react-router-dom";
 import {
   UnauthorizedError,
@@ -308,7 +309,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   };
 
   const remove = async (record: ExpenseRecord) => {
-    if (!window.confirm("Delete this record? This cannot be undone.")) return;
+    if (!(await ask({ title: "Delete this record?", text: "This cannot be undone.", action: "Delete", danger: true }))) return;
 
     setError("");
     setNotice("");
@@ -400,7 +401,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
 
   const removeList = async () => {
     if (!selected) return;
-    if (!window.confirm(`Delete the list "${selected.name}" and all its records? This cannot be undone.`)) return;
+    if (!(await ask({ title: `Delete the list "${selected.name}" and all its records?`, text: "This cannot be undone.", action: "Delete", danger: true }))) return;
 
     setError("");
     setNotice("");
@@ -423,7 +424,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     if (!selected || selected.count === 0) return;
 
     const what = selected.count === 1 ? "the 1 record" : `all ${selected.count} records`;
-    if (!window.confirm(`Delete ${what} in "${selected.name}"? The list stays. This cannot be undone.`)) return;
+    if (!(await ask({ title: `Delete ${what} in "${selected.name}"?`, text: "The list stays. This cannot be undone.", action: "Delete", danger: true }))) return;
 
     setError("");
     setNotice("");

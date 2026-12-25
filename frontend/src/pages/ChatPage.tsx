@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ask } from "../services/confirm";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { BudgetCardData, BudgetTickResult, FactProposal, Identity } from "../types";
 import {
@@ -493,7 +494,7 @@ export function ChatPage({
   // Forget a question and its answer, or remember them again.
   // Returns false if the user said no or it can not be done now.
   const handleForget = useCallback(
-    (messageId: string, forgotten: boolean): boolean => {
+    async (messageId: string, forgotten: boolean): Promise<boolean> => {
       const conversationId = selectedId;
       const index = messages.findIndex((message) => message.id === messageId);
 
@@ -501,12 +502,14 @@ export function ChatPage({
 
       if (
         forgotten &&
-        !window.confirm(
-          "Forget this message and its reply?\n\n" +
+        !(await ask({
+          title: "Forget this message and its reply?",
+          text:
             "The AI will no longer use them in this chat or any other chat. " +
             "They stay visible here, and you can undo this with Remember.\n\n" +
             "Other replies that already repeated this information are not changed.",
-        )
+          action: "Forget",
+        }))
       ) {
         return false;
       }
@@ -566,8 +569,10 @@ export function ChatPage({
         if (!target) {
           showMemoryNotice("info", "There is no earlier message in this chat to forget.");
           setDraft("");
-        } else if (handleForget(target.id, true)) {
-          setDraft("");
+        } else {
+          void handleForget(target.id, true).then((done) => {
+            if (done) setDraft("");
+          });
         }
 
         return;
@@ -895,13 +900,16 @@ export function ChatPage({
     deleteFromListRef.current = deleteConversation;
   }, [deleteConversation]);
 
-  const handleDelete = (id: string) => {
-    const confirmed = window.confirm(
-      "Delete this chat permanently?\n\n" +
+  const handleDelete = async (id: string) => {
+    const confirmed = await ask({
+      title: "Delete this chat permanently?",
+      text:
         "Its messages are erased and the AI will no longer remember them. " +
         "This cannot be undone. Replies in other chats that already repeated " +
         "the information are not changed.",
-    );
+      action: "Delete",
+      danger: true,
+    });
 
     if (!confirmed) return;
 
@@ -975,7 +983,7 @@ export function ChatPage({
             setSidebarOpen(false);
           }}
           onSelect={handleSelect}
-          onDelete={handleDelete}
+          onDelete={(id) => void handleDelete(id)}
           onMoved={setConversationSpace}
           onMoveError={(message) => showMemoryNotice("error", message)}
           onLogout={onLogout}
@@ -1079,7 +1087,7 @@ export function ChatPage({
           onRegenerate={handleRegenerate}
           // Offered only while web search is switched on
           onSearchWeb={webMode === "off" ? undefined : handleSearchWeb}
-          onForget={handleForget}
+          onForget={(id, forgotten) => void handleForget(id, forgotten)}
           onProposalResolved={handleProposalResolved}
           onBudgetTick={handleBudgetTick}
           onAuthError={onLogout}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { ask } from "../services/confirm";
 import type { Memory } from "../types";
 import {
   UnauthorizedError,
@@ -93,16 +94,16 @@ export function MemoryPanel({
     show(text.trim());
   };
 
-  const toggle = (memory: Memory) => {
+  const toggle = async (memory: Memory) => {
     const forgotten = !memory.forgotten;
 
     if (
       forgotten &&
-      !window.confirm(
-        "Forget this question and its reply?\n\n" +
-          "The AI will no longer use them in any chat. They stay visible in " +
-          "their chat, and you can undo this with Remember.",
-      )
+      !(await ask({
+        title: "Forget this question and its reply?",
+        text: "The AI will no longer use them in any chat. They stay visible in their chat, and you can undo this with Remember.",
+        action: "Forget",
+      }))
     ) {
       return;
     }
@@ -190,7 +191,7 @@ export function MemoryPanel({
               <p className="memory-question">{short(memory.question)}</p>
               {memory.answer && <p className="memory-answer">{short(memory.answer)}</p>}
               <div className="memory-actions">
-                <button type="button" disabled={busyId !== ""} onClick={() => toggle(memory)}>
+                <button type="button" disabled={busyId !== ""} onClick={() => void toggle(memory)}>
                   {memory.forgotten ? "Remember" : "Forget"}
                 </button>
                 <button

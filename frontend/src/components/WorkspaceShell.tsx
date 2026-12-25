@@ -4,6 +4,7 @@ import { LogoIcon, LogoutIcon, MenuIcon, PlusIcon } from "./Icons";
 import { Avatar } from "./Avatar";
 import { QuickJump } from "./QuickJump";
 import { usePageTitle } from "../hooks/usePageTitle";
+import { whenYes } from "../services/confirm";
 import { useSideMenu } from "../hooks/useSideMenu";
 import { SideLinks } from "./SideLinks";
 import { SpaceSwitcher } from "./SpaceSwitcher";
@@ -26,7 +27,7 @@ export function WorkspaceShell({
   title: string;
   displayName: string;
   onLogout: () => void;
-  canLeave?: () => boolean; // false keeps the user here (unsaved writing)
+  canLeave?: () => boolean | Promise<boolean>; // false keeps the user here (unsaved writing)
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -35,8 +36,27 @@ export function WorkspaceShell({
   usePageTitle(title);
 
   const guard = (event: MouseEvent, target: string) => {
-    if (target !== current && !canLeave()) event.preventDefault();
-    else setOpen(false);
+    if (target === current) {
+      setOpen(false);
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return; // opens beside this page, which stays as it is
+
+    const answer = canLeave();
+
+    if (answer === true) {
+      setOpen(false);
+      return;
+    }
+
+    // Asked first: the link waits for the answer
+    event.preventDefault();
+    const to = event.currentTarget.getAttribute("href");
+
+    whenYes(answer, () => {
+      setOpen(false);
+      if (to) navigate(to);
+    });
   };
 
   return (
@@ -54,9 +74,7 @@ export function WorkspaceShell({
           <button
             type="button"
             className="new-chat-button"
-            onClick={() => {
-              if (canLeave()) navigate("/chat", { state: { newChat: true } });
-            }}
+            onClick={() => whenYes(canLeave(), () => navigate("/chat", { state: { newChat: true } }))}
           >
             <PlusIcon /> New chat
           </button>
@@ -78,9 +96,7 @@ export function WorkspaceShell({
               <button
                 type="button"
                 className="logout-button"
-                onClick={() => {
-                  if (canLeave()) onLogout();
-                }}
+                onClick={() => whenYes(canLeave(), onLogout)}
                 aria-label="Log out"
                 title="Log out"
               ><LogoutIcon /></button>

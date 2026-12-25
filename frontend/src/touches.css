@@ -51,3 +51,15 @@ button:active:not(:disabled), .workspace-link:active, .insights-action:active { 
 .jump li[aria-selected="true"] .icon { color: var(--primary); }
 .jump p { margin: 0; padding: 4px 20px 20px; color: var(--text-muted); font-size: 15px; }
 @media (hover: none) { .jump-button kbd { display: none; } }
+
+/* "Are you sure?" */
+.confirm-window { width: min(440px, calc(100vw - 32px)); padding: 22px 24px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--surface); box-shadow: var(--shadow-lg); color: var(--text); }
+.confirm-window[open] { animation: drop-in 0.16s var(--ease); }
+.confirm-window::backdrop { background: rgb(20 18 30 / 45%); }
+.confirm-window h2 { margin: 0; font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; }
+.confirm-window p { margin: 8px 0 0; color: var(--text-muted); font-size: 14px; line-height: 1.55; white-space: pre-line; }
+.confirm-buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.confirm-buttons button { width: auto; min-height: 42px; margin: 0; padding: 0 18px; font-size: 14px; }
+.confirm-cancel { border: 1px solid var(--control-border); border-radius: var(--radius-md); background: transparent; color: var(--text); font-weight: 600; cursor: pointer; }
+.confirm-cancel:hover { border-color: var(--primary); background: var(--lavender); }
+.primary-button.is-danger, .primary-button.is-danger:hover:not(:disabled) { background: #b3262f; color: #fff; }

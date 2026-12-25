@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { NotFoundError, UnauthorizedError, deleteCard, getCards, updateCard } from "../../api";
 import { CARD_SORTS, arrangeCards, dueText, type CardSort } from "../../services/cardList";
 import { localToday } from "../../services/localDay";
+import { ask } from "../../services/confirm";
 import type { StudyCard } from "../../types";
 import { StudyIcon } from "../Icons";
 import { SafeMarkdown } from "../SafeMarkdown";
@@ -58,7 +59,7 @@ export function CardList({ chosen, version, onChanged }: { chosen: string[]; ver
   };
 
   const remove = async (card: StudyCard) => {
-    if (!window.confirm("Delete this flashcard? This cannot be undone.")) return;
+    if (!(await ask({ title: "Delete this flashcard?", text: "This cannot be undone.", action: "Delete", danger: true }))) return;
 
     try {
       await deleteCard(card.id);
