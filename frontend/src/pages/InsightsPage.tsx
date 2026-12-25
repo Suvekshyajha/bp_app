@@ -221,53 +221,51 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
               </Section>
             )}
 
-            <div className="insights-column">
-              {lists && records && (
-                <Section
-                  id="habits" title="Habits" tone="is-trained" icon={<DumbbellIcon />}
-                  info={`Days with something in a workout list, compared with ${same}, and what your other lists come to. A longest run looks back 90 days at most.`}
-                >
-                  {trained && <p className="insights-headline">{daysHeadline("trained", trained, period, name)}</p>}
-                  {training.length > 0 ? (
-                    <BarList
-                      key={period.from} rows={training.map((row) => ({ title: row.exercise, value: plural(row.days, "day", "days"), size: row.days, entries: row.entries }))}
-                      label="Training by exercise" what="exercises" tone="trained" describe={(entry) => describeWorkout(entry) || "Done"}
+            {days && (
+              <Section
+                id="journal" title="Journal and mood" tone="is-wrote" icon={<PencilIcon />}
+                info={`Days with a journal entry, compared with ${same}. Mood is the average of the moods in your journal, from 1 (very low) to 5 (great). The chart covers the 90 days up to the end of the month, and a pattern is mentioned only when enough days show it.`}
+              >
+                {wrote && <p className="insights-headline">{daysHeadline("wrote", wrote, period, name)}</p>}
+                {!wrote?.now && <Empty text="Write a few lines and the day is marked in your calendar." to="/journal" action="Write in your journal" />}
+                <div className="insights-part">
+                  <h3 id="insights-mood" tabIndex={-1}>Mood</h3>
+                  {mood && <p className="insights-line">{mood}</p>}
+                  {!mood && atNow && (
+                    <Empty
+                      text={`Choose a mood when you write. ${plural(moodMissing, "more day", "more days")} this month and your average shows here.`}
+                      to="/journal" action="Log mood"
                     />
-                  ) : workouts.length > 0
-                    ? <Empty text="Log a workout and its day is marked in your calendar." to={workoutHref} action="Log a workout" />
-                    : <Empty text="Make a workout list in the Tracker to see the days you train." to="/expenses" action="Open the Tracker" />}
-                  {tracked && (
-                    <div>
-                      <h3>Things you track</h3>
-                      {kinds.length > 0 && <KindsCard lists={kinds} />}
-                      {thingBudgets.length > 0 && <BudgetsCard budgets={thingBudgets} />}
-                    </div>
                   )}
-                </Section>
-              )}
+                  {!mood && !atNow && <p className="insights-quiet">Too few days with a mood in {name} for an average.</p>}
+                  {moodChart && <MoodCard days={days} trainingDays={trainingDays} />}
+                </div>
+              </Section>
+            )}
 
-              {days && (
-                <Section
-                  id="journal" title="Journal and mood" tone="is-wrote" icon={<PencilIcon />}
-                  info={`Days with a journal entry, compared with ${same}. Mood is the average of the moods in your journal, from 1 (very low) to 5 (great). The chart covers the 90 days up to the end of the month, and a pattern is mentioned only when enough days show it.`}
-                >
-                  {wrote && <p className="insights-headline">{daysHeadline("wrote", wrote, period, name)}</p>}
-                  {!wrote?.now && <Empty text="Write a few lines and the day is marked in your calendar." to="/journal" action="Write in your journal" />}
-                  <div className="insights-part">
-                    <h3 id="insights-mood" tabIndex={-1}>Mood</h3>
-                    {mood && <p className="insights-line">{mood}</p>}
-                    {!mood && atNow && (
-                      <Empty
-                        text={`Choose a mood when you write. ${plural(moodMissing, "more day", "more days")} this month and your average shows here.`}
-                        to="/journal" action="Log mood"
-                      />
-                    )}
-                    {!mood && !atNow && <p className="insights-quiet">Too few days with a mood in {name} for an average.</p>}
-                    {moodChart && <MoodCard days={days} trainingDays={trainingDays} />}
+            {lists && records && (
+              <Section
+                id="habits" title="Habits" tone="is-trained" icon={<DumbbellIcon />}
+                info={`Days with something in a workout list, compared with ${same}, and what your other lists come to. A longest run looks back 90 days at most.`}
+              >
+                {trained && <p className="insights-headline">{daysHeadline("trained", trained, period, name)}</p>}
+                {training.length > 0 ? (
+                  <BarList
+                    key={period.from} rows={training.map((row) => ({ title: row.exercise, value: plural(row.days, "day", "days"), size: row.days, entries: row.entries }))}
+                    label="Training by exercise" what="exercises" tone="trained" describe={(entry) => describeWorkout(entry) || "Done"}
+                  />
+                ) : workouts.length > 0
+                  ? <Empty text="Log a workout and its day is marked in your calendar." to={workoutHref} action="Log a workout" />
+                  : <Empty text="Make a workout list in the Tracker to see the days you train." to="/expenses" action="Open the Tracker" />}
+                {tracked && (
+                  <div>
+                    <h3>Things you track</h3>
+                    {kinds.length > 0 && <KindsCard lists={kinds} />}
+                    {thingBudgets.length > 0 && <BudgetsCard budgets={thingBudgets} />}
                   </div>
-                </Section>
-              )}
-            </div>
+                )}
+              </Section>
+            )}
           </div>
         </div>
       </main>

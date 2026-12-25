@@ -56,7 +56,7 @@ describe("the Insights page", () => {
   it("answers three questions, one sentence each: the same days compared, spellings joined, currencies apart", () => {
     open();
 
-    expect(headings()).toEqual([MONTH, longDay("2026-12-08"), "Money", "Habits", "Journal and mood"]);
+    expect(headings()).toEqual([MONTH, longDay("2026-12-08"), "Money", "Journal and mood", "Habits"]);
     expect(headline("Money")).toBe("You spent 450 Rs in December 2026."); // 28 November is not compared yet, 20 USD is not added
     expect(headline("Habits")).toBe("You trained on 1 day in December 2026.");
     expect(headline("Journal and mood")).toBe("You wrote on 4 days in December 2026.");
@@ -132,9 +132,9 @@ describe("the Insights page", () => {
     give({}, LISTS, [], []);
     open();
 
-    expect(headings()).toEqual([MONTH, "Money", "Habits", "Journal and mood"]);
+    expect(headings()).toEqual([MONTH, "Money", "Journal and mood", "Habits"]);
     const actions = screen.getAllByRole("link").filter((link) => link.className === "insights-action").map((link) => [link.textContent, link.getAttribute("href")]);
-    expect(actions).toEqual([["Add spending", "/expenses"], ["Log a workout", "/expenses?list=w"], ["Write in your journal", "/journal"], ["Log mood", "/journal"]]);
+    expect(actions).toEqual([["Add spending", "/expenses"], ["Write in your journal", "/journal"], ["Log mood", "/journal"], ["Log a workout", "/expenses?list=w"]]);
     expect(["Spent", "Trained", "Wrote"].map(tile)).toEqual(["SpentNothing yet", "TrainedNone yet", "WroteNone yet"]);
   });
 
