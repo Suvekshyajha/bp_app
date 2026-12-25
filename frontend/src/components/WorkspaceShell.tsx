@@ -87,7 +87,7 @@ export function WorkspaceShell({
               <Link
                 to="/account"
                 className="account-copy account-link"
-                aria-label="Account settings"
+                aria-label={displayName + " Account settings"}
                 aria-current={current === "account" ? "page" : undefined}
                 onClick={(event) => guard(event, "account")}
               >

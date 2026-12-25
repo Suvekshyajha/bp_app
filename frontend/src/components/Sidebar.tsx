@@ -116,7 +116,7 @@ export function Sidebar({
             // Leaving now would cut the answer off
             <div className="account-copy"><strong>{displayName}</strong><span>Account settings</span></div>
           ) : (
-            <Link to="/account" className="account-copy account-link" aria-label="Account settings">
+            <Link to="/account" className="account-copy account-link" aria-label={displayName + " Account settings"}>
               <strong>{displayName}</strong><span>Account settings</span>
             </Link>
           )}

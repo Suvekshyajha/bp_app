@@ -60,13 +60,13 @@ describe("the account link", () => {
   it("opens the account page", () => {
     const sidebar = show(false);
 
-    expect(sidebar.getByRole("link", { name: "Account settings" }).getAttribute("href")).toBe("/account");
+    expect(sidebar.getByRole("link", { name: /Account settings$/ }).getAttribute("href")).toBe("/account");
   });
 
   it("is plain text while an answer is being written, so leaving cannot cut it off", () => {
     const sidebar = show(true);
 
-    expect(sidebar.queryByRole("link", { name: "Account settings" })).toBeNull();
+    expect(sidebar.queryByRole("link", { name: /Account settings$/ })).toBeNull();
     expect(sidebar.getByText("Account settings")).toBeTruthy();
   });
 });

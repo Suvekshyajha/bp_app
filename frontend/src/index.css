@@ -120,9 +120,9 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .preview-card--document { top: 3.4em; right: 0; width: 44%; transform: rotate(2deg); }
 .preview-card--recent { top: 8.4em; left: 9%; width: 58%; transform: rotate(-0.5deg); }
 .preview-card .icon { width: 1.1em; height: 1.1em; color: var(--primary); }
-.preview-label { display: flex; align-items: center; gap: 0.45em; color: var(--text-muted); font-size: 0.8em; font-weight: 600; letter-spacing: 0.02em; }
+.preview-label { display: flex; align-items: center; gap: 0.45em; color: var(--text-muted); font-size: max(12px, 0.8em); font-weight: 600; letter-spacing: 0.02em; }
 .preview-text { color: var(--text); font-size: 0.9em; line-height: 1.35; }
-.preview-reply { align-self: flex-end; padding: 0.25em 0.7em; border-radius: var(--radius-pill); background: var(--lavender); color: var(--primary); font-size: 0.8em; font-weight: 600; }
+.preview-reply { align-self: flex-end; padding: 0.25em 0.7em; border-radius: var(--radius-pill); background: var(--lavender); color: var(--primary); font-size: max(12px, 0.8em); font-weight: 600; }
 .preview-line { display: block; height: 0.45em; border-radius: 4px; background: var(--border); }
 .preview-line--short { width: 55%; }
 .preview-line--medium { width: 78%; }
@@ -1544,7 +1544,7 @@ a.primary-button { text-decoration: none; }
 .kind-habit { display: grid; gap: 4px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md, 12px); background: var(--surface); font-size: var(--text-sm); }
 .kind-habit strong { font-size: var(--text-base); text-transform: capitalize; }
 .kind-habit span { color: var(--text-muted); }
-.kind-habit .kind-done { color: var(--success); font-weight: 600; }
+.kind-habit .kind-done { color: var(--success-ink); font-weight: 600; }
 .kind-habit .lib-upload { justify-self: start; margin-top: 6px; }
 .kind-measures { display: grid; gap: 18px; }
 .kind-measure { display: grid; gap: 8px; }
