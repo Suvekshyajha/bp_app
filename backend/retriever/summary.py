@@ -19,11 +19,10 @@ change.
 import asyncio
 import logging
 import os
-import re
 
 import llm
 import repository
-from common.sanitize import clean_for_prompt
+from common.sanitize import clean_block
 from prompt_budget import MESSAGE_OVERHEAD_CHARS
 from common import usage
 
@@ -60,22 +59,10 @@ SUMMARY_PROMPT = (
     "Reply with the summary only."
 )
 
-_TAGS = re.compile(
-    r"<\s*/?\s*(?:conversation|previous_summary)\b[^>]*>?", re.IGNORECASE
-)
-
-
 def _clean(text: str) -> str:
-    """Stored text must not close a block of this prompt. Repeated until
-    nothing changes, so a broken-up tag cannot re-form."""
+    """Stored text must not close a block of this prompt."""
 
-    previous = None
-
-    while previous != text:
-        previous = text
-        text = _TAGS.sub("", clean_for_prompt(text))
-
-    return text
+    return clean_block(text, "conversation", "previous_summary")
 
 
 def _cost(message: dict) -> int:

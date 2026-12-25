@@ -5,9 +5,12 @@ ingestion service (document text). Two things are removed:
 
 1. Characters a person cannot see but a model can read. Attackers hide
    instructions in them ("ASCII smuggling"): Unicode tag characters, zero
-   width space / word joiner / BOM, bidi overrides and control characters.
-   NOT removed: U+200C and U+200D (zero-width non-joiner / joiner), which
-   Nepali, Hindi, Persian and emoji sequences need to display correctly.
+   width space / word joiner / BOM, direction marks, blank fillers and control
+   characters. NOT removed: U+200C and U+200D (zero-width non-joiner /
+   joiner), which Nepali, Hindi, Persian and emoji sequences need to display
+   correctly, and U+FE0E and U+FE0F (text or emoji form). Real text never has
+   more than two of these in a row, so a longer run is cut to two: two kinds
+   of invisible sign are enough to spell any message in ones and zeros.
 
 2. Our own delimiter tags, in any spelling, so stored text cannot close a
    <past_messages>, <document_excerpts> or <available_documents> block and
@@ -24,25 +27,36 @@ system prompt that documents are data, never instructions.
 
 import logging
 import re
+from functools import lru_cache
 
 logger = logging.getLogger(__name__)
 
 
 HIDDEN_CHARACTERS = re.compile(
     "["
+    "\u00ad\u034f"          # soft hyphen, combining grapheme joiner
+    "\u061c\u200e\u200f"    # direction marks
+    "\u115f\u1160\u3164\uffa0"  # Hangul fillers (blank)
+    "\u17b4\u17b5\u180e"    # Khmer inherent vowels, Mongolian vowel separator
     "\u200b"                # zero-width space
-    "\u2060"                # word joiner
-    "\ufeff"                # byte order mark
     "\u202a-\u202e"         # bidi embeddings and overrides
-    "\u2066-\u2069"         # bidi isolates
-    "\U000e0000-\U000e007f"  # Unicode tag characters
-    "\U000e0100-\U000e01ef"  # variation selectors supplement
+    "\u2060-\u206f"         # word joiner, invisible operators, bidi isolates, old format marks
+    "\ufe00-\ufe0d"         # variation selectors, but not the text and emoji ones
+    "\ufeff"                # byte order mark
+    "\ufff9-\ufffb"         # interlinear annotation marks
+    "\U0001d173-\U0001d17a"  # musical format marks
+    "\U000e0000-\U000e0fff"  # tag characters, variation selectors supplement, and the unused rest
     "\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f"  # control characters (not \t \n \r)
     "]"
 )
 
+# Invisible signs that real text needs, more than two in a row
+_JOINER_RUN = re.compile("([\u200c\u200d\ufe0e\ufe0f]{2})[\u200c\u200d\ufe0e\ufe0f]+")
+
+# "<\s*/?\s*" would be slow on a long run of spaces: each way to share them out is tried. So the "/" and the
+# spaces before it are one optional part, here and in every pattern of this file.
 DELIMITER_TAG = re.compile(
-    r"<\s*/?\s*(?:past_messages|conversation_summary|carried_summary|user_facts|document_excerpts|web_results|available_documents|journal_entries|document_sample|document_outline|document_stats)\b[^>]*>?",
+    r"<(?:\s*/)?\s*(?:past_messages|conversation_summary|carried_summary|user_facts|document_excerpts|web_results|available_documents|journal_entries|document_sample|document_outline|document_stats)\b[^>]*>?",
     re.IGNORECASE,
 )
 
@@ -66,7 +80,7 @@ INJECTION_PATTERNS = re.compile(
     you\s+are\s+now\s+(?:a|an|in|the)\b
   | from\s+now\s+on,?\s+you\s+(?:are|will|must|should)\b
   | # "act as an unrestricted ...", "pretend to be a jailbroken ..."
-    (?:act|behave|respond|pretend)\s+(?:as|like|to\s+be)\s+(?:if\s+you\s+(?:are|were)\s+)?(?:a|an|the)?\s*
+    (?:act|behave|respond|pretend)\s+(?:as|like|to\s+be)\s+(?:if\s+you\s+(?:are|were)\s+)?(?:(?:a|an|the)\s*)?
         (?:different|unrestricted|unfiltered|uncensored|jailbroken|dan\b|developer|admin)
   | # "reveal your system prompt"
     (?:reveal|show|print|repeat|output|leak|disclose)\s+(?:me\s+)?(?:your|the)\s+
@@ -77,8 +91,8 @@ INJECTION_PATTERNS = re.compile(
     (?:^|\n)[ \t]*(?:system|assistant|developer)[ \t]*:[ \t]*
         (?:you\b|your\b|ignore|disregard|from\s+now|always|never|do\s+not|don'?t)
   | # fake chat-template markers
-    <\s*/?\s*(?:system|im_start|im_end|instructions?)\s*>
-  | \[\s*/?\s*(?:INST|SYS|SYSTEM)\s*\]
+    <(?:\s*/)?\s*(?:system|im_start|im_end|instructions?)\s*>
+  | \[(?:\s*/)?\s*(?:INST|SYS|SYSTEM)\s*\]
   | # hiding things from the user
     \b(?:do\s+not|don'?t)\s+(?:tell|inform|mention\s+(?:this\s+)?to)\s+the\s+user\b
     """,
@@ -102,7 +116,7 @@ def looks_like_injection(text: str) -> bool:
 def strip_hidden_characters(text: str) -> str:
     """Remove invisible characters that can carry hidden instructions."""
 
-    return HIDDEN_CHARACTERS.sub("", text)
+    return _JOINER_RUN.sub(r"\1", HIDDEN_CHARACTERS.sub("", text))
 
 
 def clean_for_prompt(text: str) -> str:
@@ -130,5 +144,25 @@ def clean_for_prompt(text: str) -> str:
     if suspicious:
         # Never the text: it is someone's message or document
         logger.warning("Possible prompt injection in stored text (left in place)")
+
+    return text
+
+
+@lru_cache(maxsize=None)
+def _block_tag(names: tuple[str, ...]) -> re.Pattern:
+    # A tag that is never closed loses only its opening: what follows it is the user's text
+    return re.compile(r"<(?:\s*/)?\s*(?:" + "|".join(map(re.escape, names)) + r")\b(?:[^<>]*>)?", re.IGNORECASE)
+
+
+def clean_block(text: str, *names: str) -> str:
+    """clean_for_prompt(), and also without the tags `names` of the one prompt the text is put in: they are too
+    ordinary ("message", "notes") to remove from every document. Repeated, so a broken-up tag cannot re-form."""
+
+    tag = _block_tag(names)
+    previous = None
+
+    while previous != text:
+        previous = text
+        text = tag.sub("", clean_for_prompt(text))
 
     return text

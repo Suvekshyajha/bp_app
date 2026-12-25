@@ -15,7 +15,7 @@ import re
 
 import doc_summary
 import llm
-from common.sanitize import clean_for_prompt, find_injection
+from common.sanitize import clean_block, clean_for_prompt, find_injection
 from langgraph.types import Send
 from turn import search
 from turn.shared import TurnState, _logged
@@ -71,14 +71,14 @@ async def _ask_planner(query: str, names: list[str]) -> str:
     model = PLANNER_MODEL or getattr(llm, "GROQ_MODEL", "openai/gpt-oss-120b")
     extra = {"reasoning_effort": "low"} if "gpt-oss" in model else {}
 
-    listing = "\n".join(f"{number}. {name}" for number, name in enumerate(names, start=1))
+    listing = "\n".join(f"{number}. {clean_block(name, 'documents')}" for number, name in enumerate(names, start=1))
     response = await llm.async_client.chat.completions.create(
         model=model,
         messages=[
             {"role": "system", "content": PLANNER_PROMPT.format(max_parts=MAX_PARTS)},
             {
                 "role": "user",
-                "content": f"<documents>\n{listing}\n</documents>\n\nQuestion:\n{clean_for_prompt(query)}",
+                "content": f"<documents>\n{listing}\n</documents>\n\nQuestion:\n{clean_block(query, 'documents')}",
             },
         ],
         temperature=0,

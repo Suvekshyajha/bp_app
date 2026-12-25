@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from dotenv import load_dotenv
 
-from common.sanitize import clean_for_prompt
+from common.sanitize import clean_block, clean_for_prompt
 from prompt_budget import trim_history
 from common import usage
 import llm_client
@@ -721,7 +721,7 @@ def journal_messages(question: str, block: str) -> list[dict]:
 
     return [
         {"role": "system", "content": JOURNAL_PROMPT},
-        {"role": "user", "content": f"{block}\n\n{question}"},
+        {"role": "user", "content": f"{block}\n\n{clean_for_prompt(question)}"},
     ]
 
 
@@ -827,16 +827,9 @@ TRACKER_PROMPT = (
 
 
 def _safe(text: str) -> str:
-    """Stored or typed text made safe for a prompt, with our own tag removed too."""
+    """Stored or typed text made safe for a prompt, with our own tags removed too."""
 
-    previous = None
-    text = str(text or "")
-
-    while previous != text:
-        previous = text
-        text = re.sub(r"</?message>", "", clean_for_prompt(text), flags=re.IGNORECASE)
-
-    return text
+    return clean_block(str(text or ""), "message", "entry")
 
 
 def _tracker_items(reply: str) -> list[dict]:

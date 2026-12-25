@@ -27,7 +27,7 @@ import study_calls
 import study_check
 import study_feedback
 import study_scope
-from common.sanitize import clean_for_prompt, find_injection
+from common.sanitize import clean_block, clean_for_prompt, find_injection
 from embeddings import embed_query
 from turn import care, guard, online
 from websearch import decide
@@ -103,19 +103,10 @@ class NotReady(Exception):
 
 # ---------- the text of a call ----------
 
-_TAG = re.compile(r"<\s*/?\s*(?:notes|web|earlier)\b[^>]*>", re.IGNORECASE)
-
-
 def _shut(text: str) -> str:
-    """Text without our own tags, so it cannot close its block. Repeated until nothing changes."""
+    """Text without our own tags, so it cannot close its block."""
 
-    previous = None
-
-    while previous != text:
-        previous = text
-        text = _TAG.sub("", text)
-
-    return text
+    return clean_block(text, "notes", "web", "earlier")
 
 
 def _earlier_text(earlier: list[tuple[str, str]]) -> str:
@@ -134,7 +125,7 @@ def _prompt(question: str, earlier: list[tuple[str, str]], **blocks: str) -> str
     named = {"earlier": _earlier_text(earlier), **blocks}
     parts = [f"<{name}>\n{_shut(text)}\n</{name}>" for name, text in named.items() if text]
 
-    return "\n\n".join([*parts, f"Question: {_shut(clean_for_prompt(question))}"])
+    return "\n\n".join([*parts, f"Question: {_shut(question)}"])
 
 
 # A question that only makes sense after the one before it

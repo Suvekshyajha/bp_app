@@ -3,10 +3,9 @@
 import asyncio
 import logging
 import os
-import re
 
 import llm
-from common.sanitize import clean_for_prompt, find_injection
+from common.sanitize import clean_block, clean_for_prompt, find_injection
 from turn import search
 from turn.shared import TurnState, _logged
 from common import usage
@@ -42,20 +41,10 @@ REWRITE_PROMPT = (
     "Reply with the rewritten question only."
 )
 
-_CONVERSATION_TAG = re.compile(r"<\s*/?\s*conversation\b[^>]*>?", re.IGNORECASE)
-
-
 def _without_conversation_tags(text: str) -> str:
-    """Stored text must not close the <conversation> block. Repeated until
-    nothing changes, so a broken-up tag cannot re-form."""
+    """Stored text must not close the <conversation> block."""
 
-    previous = None
-
-    while previous != text:
-        previous = text
-        text = _CONVERSATION_TAG.sub("", clean_for_prompt(text))
-
-    return text
+    return clean_block(text, "conversation")
 
 
 def _rewrite_messages(query: str, history: list[dict]) -> list[dict]:

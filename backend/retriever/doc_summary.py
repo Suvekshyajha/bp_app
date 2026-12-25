@@ -41,7 +41,7 @@ from collections import OrderedDict
 
 import doc_retrieval
 import llm
-from common.sanitize import clean_for_prompt
+from common.sanitize import clean_block
 from common import usage
 
 logger = logging.getLogger(__name__)
@@ -101,7 +101,6 @@ SUMMARY_PROMPT = (
     "Reply with the summary only."
 )
 
-_PART_TAG = re.compile(r"<\s*/?\s*document_part\b[^>]*>?", re.IGNORECASE)
 
 IN_PROGRESS = "Summary in progress"  # the title of a part that is not written yet
 
@@ -116,16 +115,9 @@ def wants_whole_document(query: str) -> bool:
 
 
 def _clean(text: str) -> str:
-    """Stored text must not close the <document_part> block. Repeated until
-    nothing changes, so a broken-up tag cannot re-form."""
+    """Stored text must not close the <document_part> block."""
 
-    previous = None
-
-    while previous != text:
-        previous = text
-        text = _PART_TAG.sub("", clean_for_prompt(text))
-
-    return text
+    return clean_block(text, "document_part")
 
 
 def _span(items: list[dict]) -> str:

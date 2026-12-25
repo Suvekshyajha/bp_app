@@ -27,7 +27,7 @@ import records_pb2
 import study_calls
 import study_check
 import study_feedback
-from common.sanitize import clean_for_prompt
+from common.sanitize import clean_block
 
 logger = logging.getLogger(__name__)
 
@@ -355,20 +355,13 @@ def parse_cards(raw: str, group: list[dict]) -> list[dict]:
 
 # ---------- groups of passages ----------
 
-_PASSAGE_TAG = re.compile(r"<\s*/?\s*passage\b[^>]*>", re.IGNORECASE)
 
 
 def _clean(text: str) -> str:
-    """Stored text must not close the <passage> block. Repeated until nothing changes, so a broken-up tag
-    cannot re-form. Injection phrases are kept (and logged) by clean_for_prompt: the prompt says passages are data."""
+    """Stored text must not close the <passage> block. Injection phrases are kept (and logged) by
+    clean_for_prompt: the prompt says passages are data."""
 
-    previous = None
-
-    while previous != text:
-        previous = text
-        text = _PASSAGE_TAG.sub("", clean_for_prompt(text))
-
-    return text
+    return clean_block(text, "passage")
 
 
 def build_groups(items: list[dict], most: int = MAX_GROUPS, vary: bool = False, chars: int = GROUP_CHARS) -> list[list[dict]]:

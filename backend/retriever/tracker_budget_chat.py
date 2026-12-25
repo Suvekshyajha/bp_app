@@ -88,7 +88,7 @@ _NAMED = r"(?:(?:for|of|on|in)\s+(?:(?:the|my)\s+)?(?:[\w'-]+\s+){0,4}?(?:is|to|
 _AFTER = re.compile(r"\bbudgets?" + _GAP + _NAMED + _FILLER + _CUR + _NUM + r"(?:\s*([a-z]{1,8})\b)?", re.IGNORECASE)
 _BEFORE = re.compile(_NUM + r"(?:\s*([a-z]{1,8})\b)?\s+budgets?\b", re.IGNORECASE)
 _ANSWER = re.compile(
-    r"^[^\w-]*(?:it'?s|its|about|around|just|make it)?[^\w-]*" + _CUR + _NUM + r"(?:\s*([a-z]{1,8}))?\W*$", re.IGNORECASE,
+    r"^[^\w-]*(?:(?:it'?s|its|about|around|just|make it)[^\w-]*)?" + _CUR + _NUM + r"(?:\s*([a-z]{1,8}))?\W*$", re.IGNORECASE,
 )
 
 

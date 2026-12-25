@@ -43,7 +43,7 @@ import journal_dates
 import journal_repo
 import llm
 import repository
-from common.sanitize import clean_for_prompt, find_injection
+from common.sanitize import clean_block, clean_for_prompt, find_injection
 import embeddings  # looked up at call time (tests replace the module)
 from facts_store import delete_fact_points, search_fact_ids, upsert_fact_point
 from common import usage
@@ -132,19 +132,8 @@ EXTRACT_PROMPT = (
     '"journal": [{"title": "...", "text": "...", "when": "yesterday", "sensitive": false}]}'
 )
 
-_TAGS = re.compile(
-    r"<\s*/?\s*(?:message|previous_reply|existing_facts)\b[^>]*>?", re.IGNORECASE
-)
-
-
 def _clean(text: str) -> str:
-    previous = None
-
-    while previous != text:
-        previous = text
-        text = _TAGS.sub("", clean_for_prompt(text))
-
-    return text
+    return clean_block(text, "message", "previous_reply", "existing_facts")
 
 
 def explicitly_asked(question: str) -> bool:
