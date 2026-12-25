@@ -8,7 +8,8 @@ export interface Spending {
   counted: ExpenseRecord[]; // money that was spent, one spelling per unit
   waiting: ExpenseRecord[]; // priced checklist items that are not ticked: not spent yet
   things: ExpenseRecord[]; // quantities in a spending list ("62 packets" of milk): never money
-  unnamed: ExpenseRecord[]; // no unit, while other records name a currency: nobody can tell what they are
+  unnamed: ExpenseRecord[]; // no unit, while the others name several currencies: nobody can tell which one it is
+  assumed: ReadonlySet<string>; // counted records saved without a unit, taken as the only currency the user has
 }
 
 export interface CategoryRow {
@@ -55,7 +56,7 @@ function usualSpelling(names: string[], keyOf: (name: string) => string): (name:
 
 // The money in every list but the workouts, with one spelling for each unit and category. In a spending list everything
 // belongs here, in another kind of list only what has a currency. A checklist item counts once it is ticked, as it does
-// in the budgets. Someone who never names a currency means money by a bare number.
+// in the budgets. A bare number is money in the one currency the user has, or in none when they never name one.
 export function spendingOf(records: ExpenseRecord[], lists: TrackerList[]): Spending {
   const spending = new Map(lists.filter((entry) => entry.kind !== "workout").map((entry) => [entry.id, entry]));
   const mine = records.filter((record) => {
@@ -68,15 +69,19 @@ export function spendingOf(records: ExpenseRecord[], lists: TrackerList[]): Spen
   const tidy = mine.map((record) => ({ ...record, unit: unitOf(record.unit), category: categoryOf(record.category) }));
   const isWaiting = (record: ExpenseRecord) => Boolean(spending.get(record.listId ?? "")?.checklist) && !record.done;
 
-  const named = tidy.some((record) => isCurrency(record.unit));
-  const isMoney = (record: ExpenseRecord) => (record.unit.trim() ? isCurrency(record.unit) : !named);
+  const currencies = [...new Set(tidy.map((record) => record.unit).filter(isCurrency))];
+  const only = currencies.length === 1 ? currencies[0] : null;
+  const isBare = (record: ExpenseRecord) => !record.unit.trim();
+  const isMoney = (record: ExpenseRecord) => (isBare(record) ? currencies.length === 0 || only !== null : isCurrency(record.unit));
+  const inCurrency = (record: ExpenseRecord) => (only !== null && isBare(record) ? { ...record, unit: only } : record);
   const spent = tidy.filter((record) => !isWaiting(record));
 
   return {
-    counted: spent.filter(isMoney),
-    waiting: tidy.filter((record) => isWaiting(record) && isMoney(record) && Number(record.amount) > 0),
+    counted: spent.filter(isMoney).map(inCurrency),
+    waiting: tidy.filter((record) => isWaiting(record) && isMoney(record) && Number(record.amount) > 0).map(inCurrency),
     things: spent.filter((record) => record.unit.trim() && !isMoney(record)),
-    unnamed: spent.filter((record) => !record.unit.trim() && !isMoney(record) && Number(record.amount) > 0),
+    unnamed: spent.filter((record) => isBare(record) && !isMoney(record) && Number(record.amount) > 0),
+    assumed: new Set(only === null ? [] : spent.filter((record) => isBare(record) && Number(record.amount) > 0).map((record) => record.id)),
   };
 }
 
@@ -185,6 +190,26 @@ export function purchasesOf(spending: Spending, period: Period): ExpenseRecord[]
   return [...new Set(spending.counted.map((record) => record.unit))]
     .flatMap((unit) => entriesOf(spending.counted, unit, period))
     .sort((a, b) => (a.entryDate < b.entryDate ? 1 : a.entryDate > b.entryDate ? -1 : a.id < b.id ? -1 : 1));
+}
+
+export interface IdleList {
+  id: string;
+  name: string;
+  why: string;
+}
+
+// The spending lists with nothing in the total of the period, and the reason, so no list seems to be forgotten
+export function idleLists(records: ExpenseRecord[], lists: TrackerList[], spending: Spending, period: Period): IdleList[] {
+  const inPeriod = (record: ExpenseRecord) => within(record.entryDate, period.from, period.to);
+  const counts = new Set(spending.counted.filter((record) => inPeriod(record) && Number(record.amount) > 0).map((record) => record.listId));
+
+  return lists.filter((list) => list.kind === "spending" && !counts.has(list.id)).map((list) => {
+    const mine = records.filter((record) => record.listId === list.id && inPeriod(record));
+    const open = list.checklist ? mine.filter((record) => !record.done).length : 0;
+    const why = mine.length === 0 ? "nothing saved in this month" : open > 0 ? `${open} not ticked yet` : "no prices saved";
+
+    return { id: list.id, name: list.name, why };
+  });
 }
 
 // A round number at or above the highest value, for the top of the chart

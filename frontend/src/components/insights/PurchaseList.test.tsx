@@ -35,7 +35,7 @@ it("shows five purchases first and the rest on a click, and no list name when th
 it("says why something is not in the total, adds up packets but never bare numbers, and links to its list", () => {
   const spending = spendingOf([
     rec("1", "milk", "60", "packets", "2026-12-08"), rec("2", "milk", "2", "packets", "2026-12-09"), rec("3", "bus", "30", "", "2026-12-06"),
-    rec("4", "bus", "20", "", "2026-12-05"), rec("5", "lunch", "250", "Rs", "2026-12-03"), rec("6", "milk", "9", "packets", "2026-11-09"),
+    rec("4", "bus", "20", "", "2026-12-05"), rec("5", "lunch", "250", "Rs", "2026-12-03"), rec("6", "milk", "9", "packets", "2026-11-09"), rec("7", "book", "20", "USD", "2026-12-03"),
   ], LISTS);
   render(<MemoryRouter><NoPriceList items={withoutPrice(spending, DEC)} href="/expenses?list=s" /></MemoryRouter>);
 

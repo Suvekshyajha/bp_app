@@ -81,15 +81,35 @@ describe("the Insights page", () => {
   });
 
   it("shows what was bought, and packets of milk with the reason they are not in the total", () => {
-    give({}, LISTS, [rec("1", "s", "Milk", "62", "packets", "2026-12-08"), rec("2", "s", "Food", "300", "Rs", "2026-12-05"), rec("3", "s", "Bus", "30", "", "2026-12-06")], []);
+    give({}, LISTS, [rec("1", "s", "Milk", "62", "packets", "2026-12-08"), rec("2", "s", "Food", "300", "Rs", "2026-12-05"), rec("3", "s", "Bus", "30", "", "2026-12-06"), rec("4", "s", "Book", "9", "USD", "2026-12-04")], []);
     open();
 
     expect(headline("Money")).toBe("You spent 300 Rs in December 2026.");
-    expect(within(part("Money")).getByRole("list", { name: "What you bought" }).textContent).toMatch(/^Food.*300 Rs$/);
+    expect(within(part("Money")).getByRole("list", { name: "What you bought" }).textContent).toMatch(/^Food.*300 RsBook.*9 USD$/);
     expect(within(part("Money")).getByRole("list", { name: "Not in your total" }).textContent).toMatch(/^Milk.*no price saved62 packetsBus.*no currency saved30$/);
     expect(part("Habits").textContent).not.toMatch(/packets/);
     fireEvent.click(screen.getByRole("button", { name: new RegExp("^" + longDay("2026-12-06") + ":") }));
     expect(within(part(longDay("2026-12-06"))).getByRole("group", { name: "Bought, not in your total" }).textContent).toMatch(/Bus30, no currency/);
+  });
+
+  it("counts an amount without a currency in the only one there is, and says so", () => {
+    give({}, LISTS, [rec("1", "s", "Food", "300", "Rs", "2026-12-05"), rec("2", "s", "Bus", "30", "", "2026-12-06")], []);
+    open();
+
+    expect(tile("Spent")).toBe("Spent330 Rs");
+    expect(part("Money").textContent).toMatch(/Includes 1 entry saved without a currency \(30 Rs\), counted as Rs/);
+    expect(within(part("Money")).getByRole("list", { name: "What you bought" }).textContent).toMatch(/^Bus.*no currency saved30 Rs/);
+  });
+
+  it("shows what is still to buy and which lists add nothing yet", () => {
+    const groceries = { ...list("g", "Groceries", "spending"), checklist: true };
+    give({}, [...LISTS, groceries], [rec("1", "s", "Food", "300", "Rs", "2026-12-05"), { ...rec("2", "g", "Rice", "900", "Rs", "2026-12-06"), done: false }], []);
+    open();
+
+    expect(headline("Money")).toBe("You spent 300 Rs in December 2026.");
+    expect(within(part("Money")).getByRole("list", { name: "Still to buy" }).textContent).toMatch(/^Rice.*900 Rs$/);
+    expect(within(part("Money")).getByRole("list", { name: "Lists with nothing in the total" }).textContent).toMatch(/^Groceries1 not ticked yet/);
+    expect(within(part("Money")).getByRole("link", { name: "Open Groceries" }).getAttribute("href")).toBe("/expenses?list=g");
   });
 
   it("says that no money was saved when there are only quantities", () => {
@@ -114,7 +134,7 @@ describe("the Insights page", () => {
     expect(within(part("Money")).getByText("Day by day")).toBeTruthy();
   });
 
-  it("adds up money from every list but the workouts, by type, item or list, with one total", async () => {
+  it("adds up money from every list but the workouts, by list, type or item, with a circle and one total", async () => {
     getSpendingTypes.mockResolvedValue({ food: "Food and drinks", bus: "Transport", taxi: "Transport" });
     give({}, [LISTS[0], LISTS[1], list("t", "Trips", "total"), list("a", "Water", "total")], [
       rec("1", "s", "Food", "300", "Rs", "2026-12-05"), rec("2", "s", "Bus", "50", "Rs", "2026-12-06"), rec("3", "t", "Taxi", "400", "rs", "2026-12-07"),
@@ -122,6 +142,9 @@ describe("the Insights page", () => {
     ]);
     open();
     const bars = (by: string) => [...within(part("Money")).getByRole("list", { name: "Spending by " + by }).querySelectorAll(".insights-row")].map((row) => row.textContent);
+    expect(bars("list")).toEqual(["Trips405 Rs 54%", "Expenses350 Rs 46%"]); // the lists come first
+    expect(within(part("Money")).getByRole("img", { name: "Spending by list: Trips 54%, Expenses 46%" })).toBeTruthy();
+    fireEvent.click(within(part("Money")).getByRole("button", { name: "Type" }));
     await within(part("Money")).findByRole("list", { name: "Spending by type" });
 
     expect(getSpendingTypes.mock.calls).toEqual([["2026-11-01", "2026-12-24"]]);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ExpenseRecord, TrackerList } from "../types";
 import { isCurrency } from "./currencies";
 import { periodOf } from "./insightsPeriod";
-import { entriesOf, roundTop, runningTotal, spendingOf, spendingSummary, spendingUnits, spentBetween } from "./insightsSpending";
+import { entriesOf, idleLists, roundTop, runningTotal, spendingOf, spendingSummary, spendingUnits, spentBetween } from "./insightsSpending";
 
 const DEC = periodOf({ year: 2026, month: 11 }, "2026-12-24");
 const NOV = periodOf({ year: 2026, month: 10 }, "2026-12-24");
@@ -38,12 +38,31 @@ describe("spendingOf", () => {
 });
 
 describe("money and quantities", () => {
-  it("keeps packets, and numbers that name no currency, out of the money", () => {
-    const found = spendingOf([rec("lunch", "250", "2026-12-05", "Rs."), rec("milk", "62", "2026-12-08", "packets"), rec("tea", "2", "2026-12-08", "cup"), rec("bus", "30", "2026-12-08", "")], LISTS);
+  it("keeps packets out of the money, and bare numbers when there are several currencies", () => {
+    const found = spendingOf([rec("book", "9", "2026-12-04", "USD"), rec("lunch", "250", "2026-12-05", "Rs."), rec("milk", "62", "2026-12-08", "packets"), rec("tea", "2", "2026-12-08", "cup"), rec("bus", "30", "2026-12-08", "")], LISTS);
 
-    expect(found.counted.map((r) => r.category)).toEqual(["lunch"]);
+    expect(found.counted.map((r) => r.category)).toEqual(["book", "lunch"]);
+    expect(found.assumed.size).toBe(0);
     expect(found.things.map((r) => r.category)).toEqual(["milk", "tea"]);
     expect(found.unnamed.map((r) => r.category)).toEqual(["bus"]);
+  });
+
+  it("counts a bare number in the only currency there is, and says which ones those were", () => {
+    const bus = rec("bus", "30", "2026-12-08", "", "c1", true);
+    const found = spendingOf([rec("lunch", "250", "2026-12-05", "Rs"), bus, rec("soap", "40", "2026-12-08", "", "c1", false), rec("milk", "2", "2026-12-08", "packets")], LISTS);
+
+    expect(found.counted.map((r) => [r.category, r.unit])).toEqual([["lunch", "Rs"], ["bus", "Rs"]]);
+    expect(found.waiting.map((r) => [r.category, r.unit])).toEqual([["soap", "Rs"]]);
+    expect([[...found.assumed], found.unnamed, found.things.length]).toEqual([[bus.id], [], 1]);
+  });
+
+  it("names the spending lists that add nothing, with the reason", () => {
+    const lists = [...LISTS, list("p1", "spending"), list("e1", "spending")];
+    const records = [rec("lunch", "250", "2026-12-05"), rec("rice", "900", "2026-12-05", "rs", "c1", false), rec("milk", "2", "2026-12-05", "packets", "p1"), rec("old", "5", "2026-11-05", "rs", "e1")];
+
+    expect(idleLists(records, lists, spendingOf(records, lists), DEC).map((l) => [l.id, l.why])).toEqual([
+      ["c1", "1 not ticked yet"], ["p1", "no prices saved"], ["e1", "nothing saved in this month"],
+    ]);
   });
 
   it("takes a bare number as money for someone who never names a currency", () => {

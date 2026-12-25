@@ -15,7 +15,7 @@ import { activityDays, trainingRows } from "../services/insightsActivity";
 import { kindsSummary } from "../services/insightsKinds";
 import { MIN_WEEKS, moodBetween, weeklyMood } from "../services/insightsMood";
 import { periodOf, within } from "../services/insightsPeriod";
-import { spendingOf, spendingSummary, spendingUnits, withoutPrice } from "../services/insightsSpending";
+import { idleLists, spendingOf, spendingSummary, spendingUnits, withoutPrice } from "../services/insightsSpending";
 import { MIN_MOOD_DAYS, capital, changeText, daysChange, daysHeadline, money, moodSentence, plural, type Counted } from "../services/insightsSummary";
 import { monthOf, moodFor, shiftMonth, type Month } from "../services/journalStats";
 import { localDate } from "../services/journalText";
@@ -86,7 +86,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
   const summary = spending && units.length > 0 ? spendingSummary(spending.counted, period, unit) : null;
 
   // Asked for once there is money to sort. A failure only takes the grouping by type away.
-  const types = useLoad(units.length > 0 ? `types:${period.beforeFrom}:${period.to}` : null, () => getSpendingTypes(period.beforeFrom, period.to), onLogout);
+  const types = useLoad(units.length > 0 ? `types:${period.beforeFrom}:${period.to}` : null, () => getSpendingTypes(period.beforeFrom, period.to), onLogout, [...new Set(spending?.counted.map((record) => record.category))].sort().join("|"));
 
   // Training, writing and mood
   const workouts = lists?.filter((entry) => entry.kind === "workout").map((entry) => entry.id) ?? [];
@@ -111,6 +111,8 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
 
   const name = monthName(month);
   const noPrice = spending ? withoutPrice(spending, period) : [];
+  const allIdle = spending && lists && records ? idleLists(records.items, lists, spending, period) : [];
+  const idle = allIdle.some((entry) => records?.items.some((record) => record.listId === entry.id)) || summary ? allIdle : []; // someone new sees no reasons yet
   const spentIn = new Set(spending?.counted.map((record) => record.listId));
   const listNames = new Map(lists?.filter((entry) => spentIn.has(entry.id)).map((entry) => [entry.id, entry.name]));
   const noPriceList = records?.items.find((record) => record.id === noPrice[0]?.id)?.listId;
@@ -204,12 +206,12 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
             {spending && (
               <Section
                 id="money" title="Money" tone="is-money" icon={<WalletIcon />}
-                info={`Everything with a currency ${period.whole ? "that month" : "from the 1st up to today"}, in all your lists except workouts, compared with ${same}. Checklist items count once you tick them. Currencies are never added together. Something saved without a price, such as 2 packets of milk, is listed but not in the total.`}
+                info={`Everything with a currency ${period.whole ? "that month" : "from the 1st up to today"}, in all your lists except workouts, compared with ${same}. Checklist items count once you tick them. An amount saved without a currency counts as the one currency you use; if you use several, it is listed but not counted. Currencies are never added together. Something saved without a price, such as 2 packets of milk, is listed but not in the total.`}
               >
-                {(summary || noPrice.length > 0 || budgets.length > 0) && (
+                {(summary || noPrice.length > 0 || idle.length > 0 || budgets.length > 0) && (
                   <MoneySection
                     spending={spending} summary={summary} units={units} unit={unit} onUnit={setUnit} period={period} month={month}
-                    noPrice={noPrice} types={types} listNames={listNames} trackerHref={"/expenses" + (noPriceList ? "?list=" + encodeURIComponent(noPriceList) : "")}
+                    noPrice={noPrice} idle={idle} types={types} listNames={listNames} trackerHref={"/expenses" + (noPriceList ? "?list=" + encodeURIComponent(noPriceList) : "")}
                   budgets={budgets} budgetsNow={atNow}
                   />
                 )}

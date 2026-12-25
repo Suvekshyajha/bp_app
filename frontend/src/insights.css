@@ -201,3 +201,17 @@
 .insights-currency .tracker-units button:last-child { border-radius: 0 10px 10px 0; }
 .insights-currency .tracker-units button + button { margin-left: -1px; }
 .insights-currency .tracker-units [aria-pressed="true"] { position: relative; z-index: 1; }
+
+/* How the total is divided. The slice colours were checked for colour blindness in this order, on both backgrounds. */
+.insights-page { --slice-1: #5146c8; --slice-2: #f47230; --slice-3: #00b894; --slice-4: #f2a600; --slice-5: #ee7fac; --slice-6: #008a17; --slice-rest: #8b868c; }
+.insights-page:is(:root[data-theme="dark"] *) { --slice-1: #9887ef; --slice-2: #e76624; --slice-3: #00a888; --slice-4: #d28e05; --slice-5: #e24d8b; --slice-6: #0aac23; --slice-rest: #8e8aa3; }
+.insights-pie { position: relative; width: min(100%, 250px); justify-self: center; }
+.insights-pie svg { display: block; width: 100%; }
+.insights-pie circle { fill: none; pointer-events: stroke; stroke-width: 32; transition: opacity 0.15s; }
+.insights-pie .is-dim { opacity: 0.35; }
+.insights-pie p { position: absolute; inset: 24%; display: grid; align-content: center; justify-items: center; margin: 0; text-align: center; pointer-events: none; }
+.insights-pie span { max-width: 100%; overflow: hidden; color: var(--text-muted); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.insights-pie strong { font-size: 19px; line-height: 1.25; overflow-wrap: anywhere; }
+.insights-row.has-slice strong::before { display: inline-block; width: 11px; height: 11px; margin-right: 9px; border-radius: 3px; background: var(--tone); content: ""; }
+.insights-open { display: inline-flex; min-height: 44px; align-items: center; margin: -9px 0; color: var(--primary); font-weight: 650; }
+@media (prefers-reduced-motion: reduce) { .insights-pie circle { transition: none; } }

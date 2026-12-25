@@ -2,6 +2,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
 import type { BudgetCardData, ExpenseRecord, JournalDay, TrackerList } from "../types";
+import { trackerChanged } from "../services/trackerChanges";
 import { useInsightsData, windowFor } from "./useInsightsData";
 
 vi.mock("../api", async (original) => ({
@@ -138,6 +139,25 @@ describe("useInsightsData", () => {
 
     await waitFor(() => expect(result.current.lists.status).toBe("error"));
     expect(result.current.budgets.status).toBe("error");
+  });
+
+  it("reads everything again when the Tracker changed or the user comes back, and keeps what is shown meanwhile", async () => {
+    const { result } = renderHook(() => useInsightsData(DECEMBER, vi.fn()));
+    await waitFor(() => expect(result.current.budgets.status).toBe("ready"));
+    const slow = deferred<{ items: ExpenseRecord[]; total: number; matched: number }>();
+    vi.mocked(api.getRecords).mockReturnValueOnce(slow.promise);
+
+    act(() => { trackerChanged(); trackerChanged(); });
+    await waitFor(() => expect(api.getRecords).toHaveBeenCalledTimes(2)); // two changes, one read
+    expect(result.current.records.status).toBe("ready");
+    expect(result.current.budgets.status).toBe("ready");
+    await act(async () => slow.resolve({ items: [record, { ...record, id: "r2" }], total: 2, matched: 2 }));
+    expect(result.current.records.status === "ready" && result.current.records.data.items).toHaveLength(2);
+
+    vi.mocked(api.getRecords).mockRejectedValueOnce(new Error("503"));
+    act(() => void window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(api.getRecords).toHaveBeenCalledTimes(3));
+    expect(result.current.records.status === "ready" && result.current.records.data.items).toHaveLength(2); // a failed look changes nothing
   });
 
   it("lists and budgets are not read again when only the month changes", async () => {

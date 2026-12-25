@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { connectChatSocket, sendChatRequest } from "../services/chatSocket";
+import { trackerChanged } from "../services/trackerChanges";
 import type { BudgetCardData, ChatRequest, ChatResponse, ConnectionStatus, FactProposal } from "../types";
 
 interface PendingRequest {
@@ -219,6 +220,7 @@ export function useChatSocket(
 
               window.clearTimeout(pending.timeoutId);
               pendingRef.current.delete(pending.conversationId);
+              trackerChanged(); // a list can be renamed, ticked or given a budget by a message
 
               pending.resolve({
                 query: typeof value.query === "string" ? value.query : undefined,

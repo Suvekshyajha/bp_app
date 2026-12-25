@@ -1,6 +1,7 @@
 import type { RatedKind, Rating, RatingReason } from "./services/studyRating";
 import type { ServiceAnswer } from "./services/systemMetrics";
 import { API_BASE_URL } from "./config";
+import { trackerChanged } from "./services/trackerChanges";
 import type {
   AdminUsers,
   BudgetCardData,
@@ -479,7 +480,11 @@ async function sendJson<T>(method: string, path: string, body?: unknown): Promis
     }
     throw new Error(typeof detail === "string" && detail ? detail : "HTTP " + response.status);
   }
-  return response.status === 204 ? null : ((await response.json()) as T);
+  const answer = response.status === 204 ? null : ((await response.json()) as T);
+  // Saved, ticked, moved or deleted in the Tracker, or approved in the chat: open pages read it again
+  if (/^\/api\/(records|budgets|facts\/proposals)\//.test(path)) trackerChanged();
+
+  return answer;
 }
 
 export async function getFacts(): Promise<{ items: Fact[]; proposals: FactProposal[] }> {

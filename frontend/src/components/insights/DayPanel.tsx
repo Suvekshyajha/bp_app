@@ -42,7 +42,7 @@ export function DayPanel({ day, records, lists, spentIds, written, onLogout }: {
   onLogout: () => void;
 }) {
   const [attempt, setAttempt] = useState(0);
-  const journal = useLoad(written > 0 ? `${day}:${attempt}` : null, () => getJournal({ from: day, to: day, limit: MOST_ENTRIES }), onLogout);
+  const journal = useLoad(written > 0 ? `${day}:${attempt}:${written}` : null, () => getJournal({ from: day, to: day, limit: MOST_ENTRIES }), onLogout);
   const byId = new Map(lists.map((entry) => [entry.id, entry]));
   const listOf = (record: ExpenseRecord) => byId.get(record.listId ?? "");
   const mine = records.filter((record) => record.entryDate === day);

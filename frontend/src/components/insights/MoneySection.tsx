@@ -2,22 +2,22 @@ import { useState } from "react";
 import type { Load } from "../../hooks/useLoad";
 import { unitName } from "../../services/currencies";
 import type { Period } from "../../services/insightsPeriod";
-import { entriesOf, purchasesOf, runningTotal, spentBetween, type NoPrice, type Spending, type SpendingSummary } from "../../services/insightsSpending";
-import { money, spentHeadline } from "../../services/insightsSummary";
+import { entriesOf, purchasesOf, runningTotal, spentBetween, type IdleList, type NoPrice, type Spending, type SpendingSummary } from "../../services/insightsSpending";
+import { money, plural, spentHeadline } from "../../services/insightsSummary";
 import type { Month } from "../../services/journalStats";
 import { monthBounds, shiftMonth } from "../../services/journalStats";
 import { monthName } from "../../services/monthLabel";
 import type { BudgetCardData } from "../../types";
 import { UnitSwitch } from "../UnitSwitch";
 import { BudgetsCard } from "./BudgetsCard";
-import { NoPriceList, PurchaseList } from "./PurchaseList";
+import { IdleLists, NoPriceList, PurchaseList } from "./PurchaseList";
 import { SpendingCard, type GroupBy } from "./SpendingCard";
 import { SpendingLine } from "./SpendingLine";
 
 export const MIN_SPENT_DAYS = 5; // days with spending before a chart or an average a day says anything
 
 // What was spent, in one currency at a time: a sentence and one picture, then the purchases themselves and the budgets
-export function MoneySection({ spending, summary, units, unit, onUnit, period, month, noPrice, types, listNames, trackerHref, budgets, budgetsNow }: {
+export function MoneySection({ spending, summary, units, unit, onUnit, period, month, noPrice, idle, types, listNames, trackerHref, budgets, budgetsNow }: {
   spending: Spending | null;
   summary: SpendingSummary | null; // null: no money saved in this month or the one before
   units: string[];
@@ -26,6 +26,7 @@ export function MoneySection({ spending, summary, units, unit, onUnit, period, m
   period: Period;
   month: Month;
   noPrice: NoPrice[]; // bought in the period, but no money was saved for it
+  idle: IdleList[]; // the spending lists that add nothing to the total
   types: Load<Record<string, string>>;
   listNames: ReadonlyMap<string, string>; // the lists with spending in them
   trackerHref: string; // where a price can be added
@@ -36,8 +37,9 @@ export function MoneySection({ spending, summary, units, unit, onUnit, period, m
   const entries = spending ? entriesOf(spending.counted, unit, period) : [];
   const purchases = spending ? purchasesOf(spending, period) : [];
   const enough = new Set(entries.map((entry) => entry.entryDate)).size >= MIN_SPENT_DAYS;
-  const waiting = spending ? spentBetween(spending.waiting, unit, period.from, period.to) : "0";
-  const hasLeft = entries.length > 0 || waiting !== "0" || budgets.length > 0;
+  const waiting = spending ? entriesOf(spending.waiting, unit, period) : [];
+  const assumed = entries.filter((entry) => spending?.assumed.has(entry.id));
+  const hasLeft = entries.length > 0 || budgets.length > 0;
   const before = shiftMonth(month, -1);
   const beforeBounds = monthBounds(before);
 
@@ -61,7 +63,11 @@ export function MoneySection({ spending, summary, units, unit, onUnit, period, m
               />
             )}
 
-          {waiting !== "0" && <p className="insights-quiet">Not counted: {money(waiting, unit)} on your checklists that is not ticked yet.</p>}
+          {assumed.length > 0 && (
+            <p className="insights-quiet">
+              Includes {plural(assumed.length, "entry", "entries")} saved without a currency ({money(spentBetween(assumed, unit, period.from, period.to), unit)}), counted as {unitName(unit)} because it is the only currency you use.
+            </p>
+          )}
           {budgets.length > 0 && (
             <div>
               <h3>{budgetsNow ? "Budgets" : "Budgets, as they are now"}</h3>
@@ -81,10 +87,17 @@ export function MoneySection({ spending, summary, units, unit, onUnit, period, m
           )}
           </div>
         )}
-        {(purchases.length > 0 || noPrice.length > 0) && (
+        {(purchases.length > 0 || waiting.length > 0 || noPrice.length > 0 || idle.length > 0) && (
           <div className="insights-part">
-          {purchases.length > 0 && <PurchaseList key={"bought" + period.from} purchases={purchases} listNames={listNames} />}
+          {purchases.length > 0 && <PurchaseList key={"bought" + period.from} purchases={purchases} listNames={listNames} assumed={spending?.assumed} />}
+          {waiting.length > 0 && (
+            <div>
+              <PurchaseList key={"open" + period.from} title="Still to buy" purchases={waiting} listNames={new Map()} />
+              <p className="insights-quiet">{money(spentBetween(waiting, unit, period.from, period.to), unit)} on your checklists. It joins the total when you tick it.</p>
+            </div>
+          )}
           {noPrice.length > 0 && <NoPriceList key={"noprice" + period.from} items={noPrice} href={trackerHref} />}
+          {idle.length > 0 && <IdleLists lists={idle} />}
           </div>
         )}
       </div>

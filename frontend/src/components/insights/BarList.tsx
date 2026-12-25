@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type CSSProperties } from "react";
 import { ChevronDownIcon } from "../Icons";
 import { shortDay } from "../../services/insightsPeriod";
 import { capital } from "../../services/insightsSummary";
@@ -11,6 +11,7 @@ export interface BarRow {
   value: string; // the number, as it is read
   note?: string; // a few quiet words after it
   change?: string; // against the month before, only when there is something to compare with
+  color?: string; // the colour of its slice in the circle above
   size: number; // how long the bar is against the others
   entries: ExpenseRecord[]; // what the number is made of, the newest first
 }
@@ -61,9 +62,9 @@ export function BarList({ rows, label, what, tone, named = false, describe }: {
     <div className={"insights-part is-" + tone}>
       <ul className="insights-bars" aria-label={label}>
         {(all ? rows : rows.slice(0, FIRST)).map((row, index) => (
-          <li key={row.title}>
+          <li key={row.title} style={row.color ? ({ "--tone": row.color } as CSSProperties) : undefined}>
             <button
-              type="button" className="insights-row" aria-expanded={open === row.title} aria-controls={open === row.title ? id + index : undefined}
+              type="button" className={"insights-row" + (row.color ? " has-slice" : "")} aria-expanded={open === row.title} aria-controls={open === row.title ? id + index : undefined}
               onClick={() => setOpen(open === row.title ? null : row.title)}
             >
               <strong>{capital(row.title)}</strong>
