@@ -1,11 +1,14 @@
 import hmac
 import os
+import unicodedata
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from common.sanitize import strip_hidden_characters
 from database import get_db
 import mailer
 import reset_tokens
@@ -183,6 +186,15 @@ def reset_password(
     return {"message": "Password changed. You can log in with it now."}
 
 
+def clean_username(raw: str) -> str:
+    """The name as it is saved: no hidden characters, single spaces. "" when fewer than 2 characters can be seen."""
+
+    name = " ".join(strip_hidden_characters(raw).split())
+    seen = [c for c in name if c != " " and unicodedata.category(c)[0] != "C"]
+
+    return name if len(seen) >= 2 else ""
+
+
 def signup_code() -> str:
     """The invite code (SIGNUP_CODE). Empty means anyone may sign up."""
 
@@ -221,6 +233,11 @@ def signup(
             detail="That password is too common. Choose one that is harder to guess."
         )
 
+    username = clean_username(data.username)
+
+    if not username:
+        raise HTTPException(status_code=400, detail="Choose a name with at least 2 characters.")
+
     email = str(data.email).lower()
 
     existing_user = db.query(User).filter(
@@ -235,13 +252,20 @@ def signup(
 
     user = User(
         id=str(uuid.uuid4()),
-        username=data.username.strip(),
+        username=username,
         email=email,
         password_hash=hash_password(data.password),
     )
 
     db.add(user)
-    db.commit()
+
+    try:
+        db.commit()
+    except IntegrityError:
+        # Another request registered the address after the check above
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Email is already registered.") from None
+
     db.refresh(user)
 
     # Log the new user in: start a session and set the cookie
