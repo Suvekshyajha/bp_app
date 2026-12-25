@@ -90,6 +90,10 @@ service RecordsService {
     // Changes the texts only; the schedule stays
     rpc UpdateStudyCard (UpdateStudyCardRequest) returns (StudyCard);
     rpc DeleteStudyCard (RecordIdRequest) returns (DeletedResponse);
+    // What the user thinks of a flashcard or an answer: a thumb and a fixed reason, never text (study_feedback.py)
+    rpc RateStudyItem (RateStudyItemRequest) returns (RateStudyItemResponse);
+    // How often each reason was given among the newest ratings of one kind
+    rpc StudyRatingReasons (StudyRatingReasonsRequest) returns (StudyRatingReasonsResponse);
     // The cards made from a document go with it
     rpc DeleteStudyCardsForDocument (DeleteStudyCardsForDocumentRequest) returns (DeletedCountResponse);
 
@@ -623,6 +627,30 @@ message StudyCountsResponse {
     int32 due = 2;
     int32 new = 3;               // never reviewed
     int32 reviewed_today = 4;
+}
+
+message RateStudyItemRequest {
+    string user_id = 1;
+    string kind = 2;             // card | answer
+    string id = 3;               // the card, or the id the page gave the answer
+    string rating = 4;           // up | down | "" = take the rating back
+    string reason = 5;           // one of study_feedback.REASONS, only with "down"; "" = none given
+}
+
+message RateStudyItemResponse {}
+
+message StudyRatingReasonsRequest {
+    string user_id = 1;
+    string kind = 2;
+}
+
+message StudyReasonCount {
+    string reason = 1;
+    int32 count = 2;
+}
+
+message StudyRatingReasonsResponse {
+    repeated StudyReasonCount reasons = 1;   // the most frequent first
 }
 
 message DeleteStudyCardsForDocumentRequest {

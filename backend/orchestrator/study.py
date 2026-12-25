@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 import grpc
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 import chat_client
 import records_client
@@ -17,7 +17,7 @@ from auth import get_current_user
 from chat_client import ChatServiceError
 from models import User
 from rate_limit import (
-    chat_daily_limiter, study_ask_limiter, study_generate_limiter, study_limiter, too_many, use_shared_ai,
+    chat_daily_limiter, study_ask_limiter, study_feedback_limiter, study_generate_limiter, study_limiter, too_many, use_shared_ai,
 )
 
 router = APIRouter(prefix="/study", tags=["study"])
@@ -82,6 +82,24 @@ class GuideBody(BaseModel):
 
 class QuizBody(GuideBody):
     count: int = Field(10, ge=1, le=20)
+
+
+class FeedbackBody(BaseModel):
+    """Fixed words only: there is no field for the user's own text, and an unknown field is refused."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["card", "answer"]
+    id: uuid.UUID
+    rating: Literal["up", "down", ""]    # "" takes the rating back
+    reason: Literal["", "wrong", "incomplete", "unclear", "off_topic", "bad_source", "too_easy", "too_hard"] = ""
+
+    @model_validator(mode="after")
+    def _a_reason_only_for_down(self):
+        if self.reason and self.rating != "down":
+            raise ValueError("a reason needs the rating down")
+
+        return self
 
 
 def study_user(user: User = Depends(get_current_user)) -> User:
@@ -222,6 +240,24 @@ async def list_cards(document_id: str = "", user: User = Depends(study_user)):
     )
 
     return {"cards": [_card(item) for item in found.cards]}
+
+
+@router.post("/feedback", status_code=204)
+async def feedback(body: FeedbackBody, user: User = Depends(study_user)):
+    """Rate a flashcard or an answer. It changes how this user's next ones are written."""
+
+    allowed, retry_after = study_feedback_limiter.allow(user.id)
+
+    if not allowed:
+        raise too_many(retry_after, "ratings")
+
+    await _ask(
+        "RateStudyItem",
+        records_pb2.RateStudyItemRequest(kind=body.kind, id=str(body.id), rating=body.rating, reason=body.reason),
+        user.id,
+    )
+
+    return Response(status_code=204)
 
 
 def _ids(found: list[uuid.UUID]) -> list[str]:

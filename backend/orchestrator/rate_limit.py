@@ -368,6 +368,11 @@ study_ask_limiter = SlidingWindowRateLimiter(
     max_events=int(os.getenv("STUDY_ASK_RATE_LIMIT", "20")), window_seconds=60
 )
 
+# Thumbs up and down on the Study page, per user.
+study_feedback_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("STUDY_FEEDBACK_RATE_LIMIT", "30")), window_seconds=60
+)
+
 # Making study cards asks the model several times: a few runs an hour, per user.
 study_generate_limiter = SlidingWindowRateLimiter(
     max_events=int(os.getenv("STUDY_GENERATE_RATE_LIMIT", "10")), window_seconds=3600

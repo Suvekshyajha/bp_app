@@ -135,3 +135,19 @@ class StudyCard(Base):
     created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
 
     __table_args__ = (Index("ix_study_user_due", "user_id", "due_on"),)
+
+
+class StudyRating(Base):
+    """A thumb up or down for a flashcard or an answer, with a reason from a fixed list (see study_feedback.py).
+    Holds no text, so there is nothing to encrypt."""
+
+    __tablename__ = "study_ratings"
+
+    id = Column(String, primary_key=True)  # uuid5 of user, kind and item: rating twice changes the first rating
+    user_id = Column(String, nullable=False)
+    kind = Column(String, nullable=False)  # card | answer
+    rating = Column(String, nullable=False)  # up | down
+    reason = Column(String, nullable=True)
+    rated_at = Column(UTCDateTime, nullable=False)
+
+    __table_args__ = (Index("ix_study_ratings_newest", "user_id", "kind", "rated_at"),)

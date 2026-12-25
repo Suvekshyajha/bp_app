@@ -19,6 +19,7 @@ import list_kinds
 import records_pb2
 import records_pb2_grpc
 import space_repo
+import study_feedback
 import study_repo
 import tracker_budget
 import tracker_lists
@@ -781,6 +782,30 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
         card = await self._study_id(request.id, context, "card")
 
         return records_pb2.DeletedResponse(deleted=await asyncio.to_thread(study_repo.delete_card, user, card))
+
+    async def RateStudyItem(self, request, context):
+        user = await self._user(request, context)
+        item = await self._study_id(request.id, context, "item")
+
+        if not study_feedback.valid(request.kind, request.rating, request.reason):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid rating.")
+
+        if not await asyncio.to_thread(study_feedback.rate, user, request.kind, item, request.rating, request.reason):
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Card not found.")
+
+        return records_pb2.RateStudyItemResponse()
+
+    async def StudyRatingReasons(self, request, context):
+        user = await self._user(request, context)
+
+        if request.kind not in study_feedback.KINDS:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid kind.")
+
+        found = await asyncio.to_thread(study_feedback.reasons, user, request.kind)
+
+        return records_pb2.StudyRatingReasonsResponse(
+            reasons=[records_pb2.StudyReasonCount(reason=reason, count=count) for reason, count in found],
+        )
 
     async def DeleteStudyCardsForDocument(self, request, context):
         user = await self._user(request, context)
