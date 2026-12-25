@@ -554,6 +554,7 @@ All limits are sliding windows kept in the orchestrator's memory. Over a limit t
 | Open chat connections, per user | 10 | `MAX_SOCKETS_PER_USER` |
 | Heartbeats, per user | 120 per 60 s | `PING_RATE_LIMIT` |
 | Everything sent over the chat connection, per user | 300 per 60 s | `WS_FRAME_LIMIT` |
+| Opening a chat connection, per IP | 120 per 60 s | `WS_CONNECT_LIMIT` |
 | Sign-ups, per IP | 5 per hour | `SIGNUP_IP_LIMIT`, `SIGNUP_IP_WINDOW_SECONDS` |
 | Every `/api` request, per IP | 300 per 60 s | `API_IP_LIMIT`, `API_IP_WINDOW_SECONDS` |
 

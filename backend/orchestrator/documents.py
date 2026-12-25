@@ -251,8 +251,8 @@ async def move_document(document_id: str, body: SpaceChoice, user: User = Depend
 
 @router.delete("/{document_id}", status_code=204)
 async def delete_document(document_id: str, user: User = Depends(get_current_user)):
-    logger.info("Delete requested: user=%s document=%s", user.id, document_id)
     document_id = checked_document_id(document_id)
+    logger.info("Delete requested: user=%s document=%s", user.id, document_id)
 
     # First the copies of its text kept with answers: if this fails the
     # document is still there and the delete can be tried again

@@ -97,9 +97,10 @@ async def delete_conversation(
     404 if the chat does not exist or belongs to someone else.
     """
 
-    logger.info("Delete conversation: user=%s conversation=%s", user.id, conversation_id)
-    if not CONVERSATION_ID_PATTERN.match(conversation_id):
+    if not CONVERSATION_ID_PATTERN.fullmatch(conversation_id):
         raise HTTPException(status_code=404, detail="Conversation not found.")
+
+    logger.info("Delete conversation: user=%s conversation=%s", user.id, conversation_id)
 
     try:
         await chat_client.delete_conversation(user.id, conversation_id)
@@ -113,7 +114,7 @@ async def delete_conversation(
 async def move_conversation(conversation_id: str, choice: SpaceChoice, user: User = Depends(spaces_user)):
     """Put a chat in one of the user's spaces, or in none (null)."""
 
-    if not CONVERSATION_ID_PATTERN.match(conversation_id):
+    if not CONVERSATION_ID_PATTERN.fullmatch(conversation_id):
         raise HTTPException(status_code=404, detail="Conversation not found.")
 
     space_id = await verified_space(choice.space_id, user) or ""
@@ -149,10 +150,10 @@ async def continue_conversation(
     summary could not be made (nothing is created, so it can be tried again).
     """
 
-    logger.info("Continue conversation: user=%s conversation=%s", user.id, conversation_id)
-
-    if not CONVERSATION_ID_PATTERN.match(conversation_id):
+    if not CONVERSATION_ID_PATTERN.fullmatch(conversation_id):
         raise HTTPException(status_code=404, detail="Conversation not found.")
+
+    logger.info("Continue conversation: user=%s conversation=%s", user.id, conversation_id)
 
     use_shared_ai()
 
@@ -179,9 +180,10 @@ async def set_message_forgotten(
     404 if there is no such question in one of the user's chats.
     """
 
-    logger.info("Set forgotten=%s: user=%s conversation=%s", data.forgotten, user.id, conversation_id)
-    if not CONVERSATION_ID_PATTERN.match(conversation_id) or not CONVERSATION_ID_PATTERN.match(message_id):
+    if not CONVERSATION_ID_PATTERN.fullmatch(conversation_id) or not CONVERSATION_ID_PATTERN.fullmatch(message_id):
         raise HTTPException(status_code=404, detail="Message not found.")
+
+    logger.info("Set forgotten=%s: user=%s conversation=%s", data.forgotten, user.id, conversation_id)
 
     try:
         ids = await chat_client.set_message_forgotten(
@@ -291,7 +293,7 @@ async def update_fact(
     """Change a fact. It then belongs to the user: forgetting the messages it
     came from no longer removes it."""
 
-    if not FACT_ID_PATTERN.match(fact_id):
+    if not FACT_ID_PATTERN.fullmatch(fact_id):
         raise HTTPException(status_code=404, detail="Fact not found.")
 
     try:
@@ -302,7 +304,7 @@ async def update_fact(
 
 @router.delete("/facts/{fact_id}", status_code=204)
 async def delete_fact(fact_id: str, user: User = Depends(get_current_user)):
-    if not FACT_ID_PATTERN.match(fact_id):
+    if not FACT_ID_PATTERN.fullmatch(fact_id):
         raise HTTPException(status_code=404, detail="Fact not found.")
 
     try:
@@ -376,7 +378,7 @@ async def resolve_fact_proposal(
     """Approve, reword or reject the facts proposed from one question.
     Nothing is saved until this is called; items left out are rejected."""
 
-    if not FACT_ID_PATTERN.match(thread_id):
+    if not FACT_ID_PATTERN.fullmatch(thread_id):
         raise HTTPException(status_code=404, detail="Proposal not found.")
 
     try:

@@ -12,7 +12,15 @@ from sqlalchemy.orm import Session
 
 import chat_client
 from chat_client import ChatServiceError
-from rate_limit import chat_daily_limiter, chat_limiter, global_chat_limiter, ping_limiter, ws_frame_limiter
+from rate_limit import (
+    chat_daily_limiter,
+    chat_limiter,
+    client_ip,
+    global_chat_limiter,
+    ping_limiter,
+    ws_connect_limiter,
+    ws_frame_limiter,
+)
 
 from database import SessionLocal
 from models import User
@@ -75,7 +83,7 @@ TIME_ZONE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_+\-]*(?:/[A-Za-z0-9_+\-]+){
 
 
 def _time_zone(value) -> str:
-    return value if isinstance(value, str) and len(value) <= 64 and TIME_ZONE_PATTERN.match(value) else ""
+    return value if isinstance(value, str) and len(value) <= 64 and TIME_ZONE_PATTERN.fullmatch(value) else ""
 
 
 def _answers_in_progress(user_id: str) -> int:
@@ -330,12 +338,21 @@ async def chat(websocket: WebSocket):
     origin = websocket.headers.get("origin")
 
     if origin and origin.rstrip("/") not in ALLOWED_ORIGINS:
-        logger.warning("WebSocket rejected: origin not allowed: %s", origin)
+        logger.warning("WebSocket rejected: origin not allowed: %s", origin[:200])
         await websocket.close(code=WS_ORIGIN_BLOCKED, reason="Origin not allowed")
         return
 
-    # 3. Check the session cookie
+    # 3. Check the session cookie. Nobody is known yet, so attempts are counted per address first.
     session_token = websocket.cookies.get(SESSION_COOKIE_NAME)
+
+    if not session_token:
+        await websocket.close(code=WS_AUTH_FAILED, reason="Not logged in")
+        return
+
+    if not ws_connect_limiter.allow(client_ip(websocket))[0]:
+        logger.warning("WebSocket rejected: too many connection attempts from one address")
+        await websocket.close(code=WS_TOO_MANY, reason="Too many connections")
+        return
 
     # The session for this chat's login checks. It takes a database connection
     # only while a check runs, so open chats do not use up the connections.
@@ -452,7 +469,7 @@ async def chat(websocket: WebSocket):
                 conversation_id = default_conversation_id
             elif (
                 isinstance(requested_id, str)
-                and CONVERSATION_ID_PATTERN.match(requested_id)
+                and CONVERSATION_ID_PATTERN.fullmatch(requested_id)
             ):
                 conversation_id = requested_id
             else:

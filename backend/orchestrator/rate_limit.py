@@ -167,6 +167,13 @@ ws_frame_limiter = SlidingWindowRateLimiter(
 )
 
 
+# Chat connections being opened, per IP address: each one with a cookie reads the database before anyone is known.
+# A page opens one, and again after a lost connection, so this only stops floods.
+ws_connect_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("WS_CONNECT_LIMIT", "120")), window_seconds=60
+)
+
+
 # Document uploads: this many per user in any window of this many seconds
 DOC_UPLOAD_RATE_LIMIT = int(os.getenv("DOC_UPLOAD_RATE_LIMIT", "5"))
 DOC_UPLOAD_RATE_LIMIT_WINDOW_SECONDS = float(
@@ -198,8 +205,24 @@ memory_search_limiter = SlidingWindowRateLimiter(max_events=15, window_seconds=6
 TRUST_CLOUDFLARE = os.getenv("TRUST_CLOUDFLARE", "false").lower() in ("1", "true", "yes")
 
 
+def _visitor(address: str) -> str:
+    """The part of an address that stands for one visitor. A home or phone with IPv6 has a whole /64 network and
+    can use a new address for every request, so the network counts. An IPv4 address written as IPv6 is read as
+    IPv4: otherwise all of them would share one network."""
+
+    found = ipaddress.ip_address(address)
+
+    if found.version == 6:
+        if found.ipv4_mapped:
+            return str(found.ipv4_mapped)
+
+        return str(ipaddress.ip_network((int(found), 64), strict=False))
+
+    return str(found)
+
+
 def client_ip(request) -> str:
-    """The visitor's IP address, for rate limits. `request` is a Starlette
+    """The visitor's IP address (for IPv6, their network), for rate limits. `request` is a Starlette
     Request or WebSocket. X-Forwarded-For is never trusted: a visitor can
     put any address in it."""
 
@@ -207,11 +230,16 @@ def client_ip(request) -> str:
         header = (request.headers.get("cf-connecting-ip") or "").strip()
 
         try:
-            return str(ipaddress.ip_address(header))
+            return _visitor(header)
         except ValueError:
             pass  # missing or not an address: fall back to the connection
 
-    return request.client.host if request.client else "unknown"
+    host = request.client.host if request.client else "unknown"
+
+    try:
+        return _visitor(host)
+    except ValueError:
+        return host
 
 
 # Login attempts: per IP address, counting every attempt

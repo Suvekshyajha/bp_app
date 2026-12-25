@@ -134,7 +134,7 @@ def test_cloudflare_header_is_used_when_trusted(monkeypatch):
     monkeypatch.setattr(rate_limit, "TRUST_CLOUDFLARE", True)
 
     assert client_ip(FakeRequest({"cf-connecting-ip": "1.2.3.4"})) == "1.2.3.4"
-    assert client_ip(FakeRequest({"cf-connecting-ip": "2001:db8::1"})) == "2001:db8::1"
+    assert client_ip(FakeRequest({"cf-connecting-ip": "2001:db8::1"})) == "2001:db8::/64"  # one network, one visitor
 
 
 @pytest.mark.parametrize("bad", ["", "not-an-ip", "1.2.3.4, 5.6.7.8", "999.1.1.1"])
