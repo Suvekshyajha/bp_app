@@ -12,7 +12,9 @@ from common import usage
 
 logger = logging.getLogger(__name__)
 
-KEY_NAMES = {llm_pb2.KEY_MAIN: "main", llm_pb2.KEY_CARE: "care", llm_pb2.KEY_READER: "reader"}
+KEY_NAMES = {
+    llm_pb2.KEY_MAIN: "main", llm_pb2.KEY_CARE: "care", llm_pb2.KEY_READER: "reader", llm_pb2.KEY_STUDY: "study",
+}
 
 
 def _arguments(request) -> dict:

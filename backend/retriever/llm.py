@@ -22,10 +22,11 @@ logger = logging.getLogger(__name__)
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 
 # They look like the Groq clients they replace: chat.completions.create(...). The service uses the main
-# key when no care or reader key is configured there, so these always exist.
+# key when no care, reader or study key is configured there, so these always exist.
 async_client = llm_client.main
 care_client = llm_client.care
 reader_client = llm_client.reader
+study_client = llm_client.study  # the Study page
 
 # The whole prompt (system + history + retrieved excerpts + question) must
 # stay under this many characters. History gets whatever the other parts

@@ -1,6 +1,6 @@
 """The retriever's only way to a language model: the LLM service, through llm.proto.
 
-`main`, `care` and `reader` look like the Groq clients they replace: `await client.chat.completions.create(
+`main`, `care`, `reader` and `study` look like the Groq clients they replace: `await client.chat.completions.create(
 model=..., messages=..., temperature=..., reasoning_effort=..., timeout=..., stream=...)`, with the same
 reply shape (`choices[0].message.content`, `usage`, `model`; for a stream `choices[0].delta.content` and
 `x_groq.usage`). Nothing else in this service holds a model key.
@@ -41,7 +41,7 @@ TRIP_SECONDS = 10.0
 # An answer being written can take a while; this only stops one that never ends
 STREAM_DEADLINE_SECONDS = float(os.getenv("LLM_STREAM_DEADLINE_SECONDS", "300"))
 
-_KEYS = {"main": llm_pb2.KEY_MAIN, "care": llm_pb2.KEY_CARE, "reader": llm_pb2.KEY_READER}
+_KEYS = {"main": llm_pb2.KEY_MAIN, "care": llm_pb2.KEY_CARE, "reader": llm_pb2.KEY_READER, "study": llm_pb2.KEY_STUDY}
 _HTTP = re.compile(r"http=(\d+)")
 _RETRY = re.compile(r"retry-after=([\d.]+)")
 
@@ -313,3 +313,4 @@ class Client:
 main = Client("main")
 care = Client("care")
 reader = Client("reader")
+study = Client("study")

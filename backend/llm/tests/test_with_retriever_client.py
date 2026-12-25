@@ -55,8 +55,9 @@ async def test_a_whole_reply_round_trips(client, models):
 async def test_each_key_reaches_its_own_model_client(client, models):
     await client.care.chat.completions.create(model="m", messages=MESSAGES)
     await client.reader.chat.completions.create(model="m", messages=MESSAGES)
+    await client.study.chat.completions.create(model="m", messages=MESSAGES)
 
-    assert [len(models.main.calls), len(models.care.calls), len(models.reader.calls)] == [0, 1, 1]
+    assert [len(model.calls) for model in (models.main, models.care, models.reader, models.study)] == [0, 1, 1, 1]
 
 
 @pytest.mark.asyncio

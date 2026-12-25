@@ -1,9 +1,10 @@
 """The model clients, built from the environment on first use.
 
-Three keys, as the retriever had them: the main one; an optional second one used only to read how a
-person is doing (care); and the reader, which tries the backup key first and the main key when that one
-runs out. A missing care or reader key means that role uses the main client. Every client is wrapped
-with the backup key and models (groq_backup) and then guarded (groq_guard: counted, limited, retried,
+Four keys: the main one; an optional second one used only to read how a
+person is doing (care); the reader, which tries the backup key first and the main key when that one
+runs out; and an optional one for the Study page. A missing care, reader or study key means that role uses the
+main client. The clients are wrapped with the backup key and models (groq_backup; not the study one: it has
+limits of its own and waits for them, so it never uses up those of the chat) and then guarded (groq_guard: counted, limited, retried,
 cut off while the model is down).
 """
 
@@ -43,12 +44,17 @@ def build() -> SimpleNamespace:
         else None
     )
 
+    study_key = os.getenv("STUDY_GROQ_API_KEY", "").strip()
+    study = _backup_client(study_key) if study_key else None
+
     main = groq_backup.wrap(main, _backup_client)
 
     if care:
         care = groq_backup.wrap(care, _backup_client)
 
-    return SimpleNamespace(main=groq_guard.wrap(main), care=groq_guard.wrap(care), reader=groq_guard.wrap(reader))
+    return SimpleNamespace(
+        main=groq_guard.wrap(main), care=groq_guard.wrap(care), reader=groq_guard.wrap(reader), study=groq_guard.wrap(study),
+    )
 
 
 def get() -> SimpleNamespace:
@@ -68,7 +74,7 @@ def reset() -> None:
 
 
 def for_key(name: str):
-    """The client for a key role: "main", "care" or "reader". A role without its own key uses the main one."""
+    """The client for a key role: "main", "care", "reader" or "study". A role without its own key uses the main one."""
 
     found = get()
 

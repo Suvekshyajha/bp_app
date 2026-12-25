@@ -27,6 +27,7 @@ enum Key {
     KEY_MAIN = 0;      // the main key (with the backup key and models, when configured)
     KEY_CARE = 1;      // the optional second key used only to read how a person is doing
     KEY_READER = 2;    // the backup key first, then the main one: reads what each message is for
+    KEY_STUDY = 3;     // the optional key of the Study page alone; without one the main key
 }
 
 message Message {

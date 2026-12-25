@@ -105,13 +105,13 @@ def answer(text="hi", model="m-used", prompt=3, completion=4, usage=True):
 
 @pytest.fixture
 def models(monkeypatch):
-    """The three clients, faked: models.main / .care / .reader."""
+    """The clients, faked: models.main / .care / .reader / .study."""
 
     from types import SimpleNamespace
 
     import clients
 
-    fake = SimpleNamespace(main=FakeModel(answer()), care=FakeModel(answer("care")), reader=FakeModel(answer("read")))
+    fake = SimpleNamespace(main=FakeModel(answer()), care=FakeModel(answer("care")), reader=FakeModel(answer("read")), study=FakeModel(answer("study")))
     monkeypatch.setattr(clients, "_built", fake)
 
     return fake
