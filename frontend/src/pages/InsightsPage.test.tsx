@@ -8,8 +8,8 @@ import type { InsightsData } from "./useInsightsData";
 
 // The loading itself is tested with the hook
 const { state } = vi.hoisted(() => ({ state: { data: {} as unknown } }));
-const { getJournal } = vi.hoisted(() => ({ getJournal: vi.fn() }));
-vi.mock("../api", async (original) => ({ ...(await original<typeof import("../api")>()), getJournal }));
+const { getJournal, getSpendingTypes } = vi.hoisted(() => ({ getJournal: vi.fn(), getSpendingTypes: vi.fn() }));
+vi.mock("../api", async (original) => ({ ...(await original<typeof import("../api")>()), getJournal, getSpendingTypes }));
 vi.mock("./useInsightsData", () => ({ useInsightsData: () => state.data }));
 
 const list = (id: string, name: string, kind: TrackerList["kind"]): TrackerList => ({ id, name, kind, isDefault: false, count: 0, checklist: false });
@@ -44,6 +44,7 @@ const headings = () => screen.getAllByRole("heading", { level: 2 }).map((heading
 
 beforeEach(() => {
   give();
+  getSpendingTypes.mockRejectedValue(new Error("off"));
   getJournal.mockResolvedValue({ items: [{ id: "j", title: "A good run", entryDate: "2026-12-08", preview: "Felt light." }], total: 1, matched: 1 });
 });
 afterEach(() => {
@@ -100,17 +101,40 @@ describe("the Insights page", () => {
     expect(part("Money").textContent).toMatch(/62 packets.*No prices saved yet/);
   });
 
-  it("shows the categories from the first entry, and the line and a daily average from five days", () => {
+  it("shows the categories from the first entry, and the line and a daily average from five days", async () => {
     give({}, [LISTS[0]], [1, 2, 3, 4].map((day) => spent("a" + day, "Rs", day)), []);
     open();
-    expect(within(part("Money")).getByRole("list", { name: "Spending by category" })).toBeTruthy();
+    expect(await within(part("Money")).findByRole("list", { name: "Spending by item" })).toBeTruthy();
     expect(part("Money").textContent).not.toMatch(/Day by day|a day/);
 
     cleanup();
     give({}, [LISTS[0]], [1, 2, 3, 4, 5].map((day) => spent("a" + day, "Rs", day, day > 3 ? "Bus" : "Food")), []);
     open();
-    expect(within(part("Money")).getByRole("list", { name: "Spending by category" })).toBeTruthy();
+    expect(await within(part("Money")).findByRole("list", { name: "Spending by item" })).toBeTruthy();
     expect(within(part("Money")).getByText("Day by day")).toBeTruthy();
+  });
+
+  it("adds up money from every list but the workouts, by type, item or list, with one total", async () => {
+    getSpendingTypes.mockResolvedValue({ food: "Food and drinks", bus: "Transport", taxi: "Transport" });
+    give({}, [LISTS[0], LISTS[1], list("t", "Trips", "total"), list("a", "Water", "total")], [
+      rec("1", "s", "Food", "300", "Rs", "2026-12-05"), rec("2", "s", "Bus", "50", "Rs", "2026-12-06"), rec("3", "t", "Taxi", "400", "rs", "2026-12-07"),
+      rec("4", "a", "water", "500", "ml", "2026-12-07"), rec("5", "w", "coach", "900", "Rs", "2026-12-07"), rec("6", "t", "Gum", "5", "Rs", "2026-12-07"),
+    ]);
+    open();
+    const bars = (by: string) => [...within(part("Money")).getByRole("list", { name: "Spending by " + by }).querySelectorAll(".insights-row")].map((row) => row.textContent);
+    await within(part("Money")).findByRole("list", { name: "Spending by type" });
+
+    expect(getSpendingTypes.mock.calls).toEqual([["2026-11-01", "2026-12-24"]]);
+    expect(tile("Spent")).toBe("Spent755 Rs"); // not the coach in the workout list
+    expect(bars("type")).toEqual(["Transport450 Rs 60%", "Food and drinks300 Rs 40%", "Other5 Rs under 1%"]);
+    expect(part("Money").querySelector(".insights-total")?.textContent).toBe("Total4 entries from 2 lists755 Rs");
+    fireEvent.click(within(part("Money")).getByRole("button", { name: /^Transport/ }));
+    expect(within(part("Money")).getByRole("list", { name: "Transport: entries" }).textContent).toMatch(/^Taxi, .*400 RsBus, .*50 Rs$/);
+
+    fireEvent.click(within(part("Money")).getByRole("button", { name: "List" }));
+    expect(bars("list")).toEqual(["Trips405 Rs 54%", "Expenses350 Rs 46%"]);
+    expect(part("Habits").textContent).toMatch(/Water500 ml/);
+    expect(part("Habits").textContent).not.toMatch(/Trips/); // its money is under Money
   });
 
   it("says how many days of mood are missing, and where to log one", () => {

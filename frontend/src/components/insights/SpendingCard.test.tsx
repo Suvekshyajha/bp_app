@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { periodOf, shortDay } from "../../services/insightsPeriod";
-import { entriesOf, runningTotal, spendingSummary } from "../../services/insightsSpending";
+import { runningTotal } from "../../services/insightsSpending";
 import type { ExpenseRecord } from "../../types";
 import { SpendingCard } from "./SpendingCard";
 import { SpendingLine } from "./SpendingLine";
@@ -10,8 +10,10 @@ const DEC = { ...periodOf({ year: 2026, month: 11 }, "2026-12-24"), against: "th
 let n = 0;
 const rec = (category: string, amount: string, entryDate: string): ExpenseRecord => ({ id: "r" + ++n, amount, unit: "rs", category, entryDate, listId: "s1" });
 const RECORDS = [rec("coffee", "60", "2026-12-05"), rec("coffee", "40", "2026-12-12"), rec("lunch", "300", "2026-12-05"), rec("coffee", "80", "2026-11-20"), rec("taxi", "120", "2026-11-03")];
-const card = (records: ExpenseRecord[]) => render(<SpendingCard summary={spendingSummary(records, DEC, "rs")} unit="rs" entries={entriesOf(records, "rs", DEC)} period={DEC} />);
-const rows = () => within(screen.getByRole("list", { name: "Spending by category" })).getAllByRole("listitem");
+const card = (records: ExpenseRecord[]) => render(
+  <SpendingCard records={records} unit="rs" period={DEC} types={{ status: "error" }} listNames={new Map([["s1", "Expenses"]])} chosen={null} onChoose={() => {}} />,
+);
+const rows = () => within(screen.getByRole("list", { name: "Spending by item" })).getAllByRole("listitem");
 
 afterEach(cleanup);
 
@@ -41,7 +43,7 @@ describe("where the money went", () => {
     card(Array.from({ length: 8 }, (_, i) => rec("c" + i, String(10 + i), "2026-12-02")));
     expect(rows()).toHaveLength(6);
 
-    fireEvent.click(screen.getByRole("button", { name: "Show all 8 categories" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show all 8 items" }));
     expect(rows()).toHaveLength(8);
   });
 });

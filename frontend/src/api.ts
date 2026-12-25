@@ -686,6 +686,11 @@ export async function getRecords(
   return { items: body.items.map(toRecord), total: body.total, matched: body.matched };
 }
 
+// What type of spending each item is ("taxi" -> "Transport"). The model sees item names only, never an amount.
+export async function getSpendingTypes(from: string, to: string): Promise<Record<string, string>> {
+  return (await getJson<{ types: Record<string, string> }>("/api/records/types?" + new URLSearchParams({ from, to }))).types;
+}
+
 // Creates the record, or changes it if it exists: saving twice never adds two
 export async function saveRecord(id: string, record: Omit<ExpenseRecord, "id">): Promise<ExpenseRecord> {
   const saved = await sendJson<ServerRecord>("PUT", "/api/records/" + encodeURIComponent(id), {

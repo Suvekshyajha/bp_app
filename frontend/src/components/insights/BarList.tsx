@@ -25,7 +25,7 @@ function ShowAll({ all, count, what, onChange }: { all: boolean; count: number; 
   );
 }
 
-function Entries({ row, id, describe }: { row: BarRow; id: string; describe: (entry: ExpenseRecord) => string }) {
+function Entries({ row, id, named, describe }: { row: BarRow; id: string; named: boolean; describe: (entry: ExpenseRecord) => string }) {
   const [all, setAll] = useState(false);
 
   return (
@@ -33,7 +33,7 @@ function Entries({ row, id, describe }: { row: BarRow; id: string; describe: (en
       <ul className="insights-entries" aria-label={`${capital(row.title)}: entries`}>
         {(all ? row.entries : row.entries.slice(0, FIRST)).map((entry) => (
           <li key={entry.id}>
-            <span>{shortDay(entry.entryDate)}</span>
+            <span>{named && capital(entry.category) + ", "}{shortDay(entry.entryDate)}</span>
             <b>{describe(entry)}</b>
           </li>
         ))}
@@ -44,11 +44,12 @@ function Entries({ row, id, describe }: { row: BarRow; id: string; describe: (en
 }
 
 // One bar per row, as long as its part of the biggest one. A row opens to the entries behind its number.
-export function BarList({ rows, label, what, tone, describe }: {
+export function BarList({ rows, label, what, tone, named = false, describe }: {
   rows: BarRow[];
   label: string;
   what: string; // "categories", for "Show all 9 categories"
   tone: "money" | "trained";
+  named?: boolean; // a row holds entries of different names, so each says its own
   describe: (entry: ExpenseRecord) => string;
 }) {
   const [all, setAll] = useState(false);
@@ -71,7 +72,7 @@ export function BarList({ rows, label, what, tone, describe }: {
               <span className="insights-bar" aria-hidden="true"><i style={{ width: (largest ? (100 * row.size) / largest : 0) + "%" }} /></span>
               {row.change && <span className="insights-change">{row.change}</span>}
             </button>
-            {open === row.title && <Entries row={row} id={id + index} describe={describe} />}
+            {open === row.title && <Entries row={row} id={id + index} named={named} describe={describe} />}
           </li>
         ))}
       </ul>

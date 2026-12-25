@@ -8,6 +8,8 @@ import { MoneySection } from "../components/insights/MoneySection";
 import { MonthCalendar } from "../components/insights/MonthCalendar";
 import { MoodCard } from "../components/insights/MoodCard";
 import { SummaryTiles, type SummaryTile } from "../components/insights/SummaryTiles";
+import { getSpendingTypes } from "../api";
+import { useLoad } from "../hooks/useLoad";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { activityDays, trainingRows } from "../services/insightsActivity";
 import { kindsSummary } from "../services/insightsKinds";
@@ -83,6 +85,9 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
   const unit = chosenUnit !== null && units.includes(chosenUnit) ? chosenUnit : (units[0] ?? "");
   const summary = spending && units.length > 0 ? spendingSummary(spending.counted, period, unit) : null;
 
+  // Asked for once there is money to sort. A failure only takes the grouping by type away.
+  const types = useLoad(units.length > 0 ? `types:${period.beforeFrom}:${period.to}` : null, () => getSpendingTypes(period.beforeFrom, period.to), onLogout);
+
   // Training, writing and mood
   const workouts = lists?.filter((entry) => entry.kind === "workout").map((entry) => entry.id) ?? [];
   const workoutIds = records && workouts.length > 0 ? new Set(workouts) : null;
@@ -106,7 +111,8 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
 
   const name = monthName(month);
   const noPrice = spending ? withoutPrice(spending, period) : [];
-  const listNames = new Map(lists?.filter((entry) => entry.kind === "spending").map((entry) => [entry.id, entry.name]));
+  const spentIn = new Set(spending?.counted.map((record) => record.listId));
+  const listNames = new Map(lists?.filter((entry) => spentIn.has(entry.id)).map((entry) => [entry.id, entry.name]));
   const noPriceList = records?.items.find((record) => record.id === noPrice[0]?.id)?.listId;
   const moodNow = days ? moodBetween(days, period.from, period.to) : null;
   const mood = days && moodNow ? moodSentence(moodNow, moodBetween(days, period.beforeFrom, period.beforeTo), period) : null;
@@ -198,17 +204,17 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
             {spending && (
               <Section
                 id="money" title="Money" tone="is-money" icon={<WalletIcon />}
-                info={`Everything in your spending lists ${period.whole ? "that month" : "from the 1st up to today"} that has a currency, compared with ${same}. Checklist items count once you tick them. Currencies are never added together. Something saved without a price, such as 2 packets of milk, is listed but not in the total.`}
+                info={`Everything with a currency ${period.whole ? "that month" : "from the 1st up to today"}, in all your lists except workouts, compared with ${same}. Checklist items count once you tick them. Currencies are never added together. Something saved without a price, such as 2 packets of milk, is listed but not in the total.`}
               >
                 {(summary || noPrice.length > 0 || budgets.length > 0) && (
                   <MoneySection
                     spending={spending} summary={summary} units={units} unit={unit} onUnit={setUnit} period={period} month={month}
-                    noPrice={noPrice} listNames={listNames} trackerHref={"/expenses" + (noPriceList ? "?list=" + encodeURIComponent(noPriceList) : "")}
+                    noPrice={noPrice} types={types} listNames={listNames} trackerHref={"/expenses" + (noPriceList ? "?list=" + encodeURIComponent(noPriceList) : "")}
                   budgets={budgets} budgetsNow={atNow}
                   />
                 )}
                 {(!summary || summary.total === "0") && (
-                  <Empty text={noPrice.length > 0 ? "No prices saved yet. Save what you paid and see here where your money goes." : "Save what you spend and see here where it goes, by category."} to="/expenses" action="Add spending" />
+                  <Empty text={noPrice.length > 0 ? "No prices saved yet. Save what you paid and see here where your money goes." : "Save what you spend and see here where it goes, by type."} to="/expenses" action="Add spending" />
                 )}
               </Section>
             )}

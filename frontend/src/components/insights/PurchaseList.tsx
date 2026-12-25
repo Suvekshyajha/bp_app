@@ -39,7 +39,7 @@ function Lines({ label, lines }: { label: string; lines: Line[] }) {
 // What was bought, when and for how much, so nobody has to open the Tracker to see it
 export function PurchaseList({ purchases, listNames }: {
   purchases: ExpenseRecord[]; // the newest first
-  listNames: ReadonlyMap<string, string>; // the spending lists
+  listNames: ReadonlyMap<string, string>; // the lists with spending in them
 }) {
   return (
     <div className="insights-bought">

@@ -1,4 +1,5 @@
 import type { ExpenseRecord, TrackerList } from "../types";
+import { isCurrency } from "./currencies";
 import { within, type Period } from "./insightsPeriod";
 import { habitSummary, meanOf, totalOf } from "./listKinds";
 
@@ -23,8 +24,12 @@ const byName = ([a]: [string, unknown], [b]: [string, unknown]) => (a < b ? -1 :
 export function kindsSummary(lists: TrackerList[], records: ExpenseRecord[], period: Period): KindsList[] {
   return lists
     .filter((entry) => entry.kind !== "spending" && entry.kind !== "workout")
-    .map((entry) => {
-      const mine = records.filter((record) => record.listId === entry.id && record.entryDate <= period.to);
+    .flatMap((entry) => {
+      const all = records.filter((record) => record.listId === entry.id && record.entryDate <= period.to);
+      const mine = all.filter((record) => !isCurrency(record.unit)); // money is shown under Money
+
+      if (mine.length === 0 && all.length > 0) return [];
+
       const inPeriod = mine.filter((record) => within(record.entryDate, period.from, period.to));
 
       return { listId: entry.id, name: entry.name, kind: entry.kind, tiles: inPeriod.length ? tilesOf(entry.kind, mine, inPeriod, period) : [] };

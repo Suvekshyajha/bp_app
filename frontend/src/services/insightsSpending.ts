@@ -53,11 +53,16 @@ function usualSpelling(names: string[], keyOf: (name: string) => string): (name:
   return (name) => usual.get(keyOf(name)) ?? name;
 }
 
-// The spending lists' records, with one spelling for each unit and category. A checklist item counts once it is
-// ticked, as it does in the budgets. Someone who never names a currency means money by a bare number.
+// The money in every list but the workouts, with one spelling for each unit and category. In a spending list everything
+// belongs here, in another kind of list only what has a currency. A checklist item counts once it is ticked, as it does
+// in the budgets. Someone who never names a currency means money by a bare number.
 export function spendingOf(records: ExpenseRecord[], lists: TrackerList[]): Spending {
-  const spending = new Map(lists.filter((entry) => entry.kind === "spending").map((entry) => [entry.id, entry]));
-  const mine = records.filter((record) => record.listId !== undefined && spending.has(record.listId));
+  const spending = new Map(lists.filter((entry) => entry.kind !== "workout").map((entry) => [entry.id, entry]));
+  const mine = records.filter((record) => {
+    const list = spending.get(record.listId ?? "");
+
+    return list !== undefined && (list.kind === "spending" || isCurrency(record.unit));
+  });
   const unitOf = usualSpelling(mine.map((record) => record.unit), unitKey);
   const categoryOf = usualSpelling(mine.map((record) => record.category), categoryKey);
   const tidy = mine.map((record) => ({ ...record, unit: unitOf(record.unit), category: categoryOf(record.category) }));
@@ -92,17 +97,20 @@ export function spentBetween(records: ExpenseRecord[], unit: string, from: strin
   return sumOf(records.filter((record) => record.unit === unit && within(record.entryDate, from, to)));
 }
 
-// What was spent in the period and in the one it is compared with, in one unit. Biggest category first.
-export function spendingSummary(records: ExpenseRecord[], period: Period, unit: string): SpendingSummary {
+// What was spent in the period and in the one it is compared with, in one unit. Biggest group first; a group is a
+// category unless `groupOf` says otherwise.
+export function spendingSummary(
+  records: ExpenseRecord[], period: Period, unit: string, groupOf: (record: ExpenseRecord) => string = (record) => record.category,
+): SpendingSummary {
   const mine = records.filter((record) => record.unit === unit);
   const now = mine.filter((record) => within(record.entryDate, period.from, period.to));
   const before = mine.filter((record) => within(record.entryDate, period.beforeFrom, period.beforeTo));
   const total = sumOf(now);
   const beforeTotal = sumOf(before);
 
-  const rows = [...new Set([...now, ...before].map((record) => record.category))].map((category) => {
-    const current = sumOf(now.filter((record) => record.category === category));
-    const previous = sumOf(before.filter((record) => record.category === category));
+  const rows = [...new Set([...now, ...before].map(groupOf))].map((category) => {
+    const current = sumOf(now.filter((record) => groupOf(record) === category));
+    const previous = sumOf(before.filter((record) => groupOf(record) === category));
 
     return {
       category, current, previous, delta: subtractAmounts(current, previous),
