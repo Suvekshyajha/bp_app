@@ -49,7 +49,7 @@ describe("LibraryPage", () => {
 
     expect(await screen.findByText("report.pdf")).toBeTruthy();
     expect(screen.getByText("notes.txt")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Back to chat" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Chat" })).toBeTruthy();
 
     search("note");
     expect(screen.queryByText("report.pdf")).toBeNull();

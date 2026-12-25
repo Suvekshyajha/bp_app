@@ -6,6 +6,7 @@ import {
   searchMemories,
   setMessageForgotten,
 } from "../api";
+import { useModal } from "../hooks/useModal";
 import { CloseIcon } from "./Icons";
 import { FactsTab } from "./FactsTab";
 
@@ -40,6 +41,7 @@ export function MemoryPanel({
   const [error, setError] = useState("");
   // Only the newest request may fill the list
   const requestRef = useRef(0);
+  const box = useModal();
   const onAuthErrorRef = useRef(onAuthError);
 
   useEffect(() => {
@@ -76,15 +78,6 @@ export function MemoryPanel({
   useEffect(() => {
     fetchInto("", null);
   }, [fetchInto]);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const show = (search: string) => {
     setSearchedFor(search);
@@ -133,8 +126,18 @@ export function MemoryPanel({
   };
 
   return (
-    <div className="memory-overlay" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className="memory-panel" role="dialog" aria-modal="true" aria-labelledby="memory-title">
+    <dialog
+      ref={box}
+      className="memory-window"
+      aria-labelledby="memory-title"
+      onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        onClose();
+      }}
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
+      <div className="memory-panel">
         <header className="memory-header">
           <h2 id="memory-title">What the AI remembers</h2>
           <button type="button" className="memory-close" aria-label="Close memory" onClick={onClose}>
@@ -223,7 +226,7 @@ export function MemoryPanel({
         )}
         </>
         )}
-      </section>
-    </div>
+      </div>
+    </dialog>
   );
 }

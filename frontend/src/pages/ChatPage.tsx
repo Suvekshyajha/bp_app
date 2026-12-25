@@ -13,6 +13,7 @@ import { mergeCard, mergeCards } from "../components/budgetCards";
 import { isForgetCommand } from "../services/forgetCommand";
 import { RateLimitError, useChatSocket } from "../hooks/useChatSocket";
 import { useConversations } from "../hooks/useConversations";
+import { useSideMenu } from "../hooks/useSideMenu";
 import { useSpace } from "../hooks/useSpace";
 import { useChatMessages } from "../hooks/useChatMessages";
 import { useDocuments, type Notice } from "../hooks/useDocuments";
@@ -257,6 +258,7 @@ export function ChatPage({
   const [sendingIds, setSendingIds] = useState<ReadonlySet<string>>(new Set());
   const [apiError, setApiError] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const menu = useSideMenu(sidebarOpen, () => setSidebarOpen(false));
 
   const sendingRef = useRef<Set<string>>(new Set());
 
@@ -298,17 +300,26 @@ export function ChatPage({
 
   useEffect(() => {
     let active = true;
+    let again = 0;
 
-    getHealth()
-      .then(() => {
-        if (active) setApiError(false);
-      })
-      .catch(() => {
-        if (active) setApiError(true);
-      });
+    const check = () => {
+      getHealth()
+        .then(() => {
+          if (active) setApiError(false);
+        })
+        .catch(() => {
+          if (!active) return;
+
+          setApiError(true);
+          again = window.setTimeout(check, 10_000);
+        });
+    };
+
+    check();
 
     return () => {
       active = false;
+      window.clearTimeout(again);
     };
   }, []);
 
@@ -876,14 +887,6 @@ export function ChatPage({
     </>
   );
 
-  const handleLogout = () => {
-    const confirmed = window.confirm("Are you sure you want to log out?");
-
-    if (confirmed) {
-      onLogout();
-    }
-  };
-
   // The list may change while the server is deleting, so the newest version of
   // deleteConversation is the one to call afterwards.
   const deleteFromListRef = useRef(deleteConversation);
@@ -951,7 +954,7 @@ export function ChatPage({
         tabIndex={sidebarOpen ? 0 : -1}
       />
 
-      <div className={"sidebar-shell " + (sidebarOpen ? "is-open" : "")}>
+      <div ref={menu} className={"sidebar-shell " + (sidebarOpen ? "is-open" : "")}>
         <Sidebar
           conversations={conversations}
           selectedId={selectedId}
@@ -975,7 +978,7 @@ export function ChatPage({
           onDelete={handleDelete}
           onMoved={setConversationSpace}
           onMoveError={(message) => showMemoryNotice("error", message)}
-          onLogout={handleLogout}
+          onLogout={onLogout}
           onOpenMemory={() => {
             setMemoryOpen(true);
             setSidebarOpen(false);
@@ -991,7 +994,7 @@ export function ChatPage({
         />
       )}
 
-      <section className="chat-main" aria-label="Chat workspace">
+      <section className="chat-main" aria-label="Chat workspace" inert={sidebarOpen}>
         <header className="chat-topbar">
           <button
             type="button"
@@ -1020,8 +1023,8 @@ export function ChatPage({
 
         {apiError && (
           <ErrorBanner>
-            API unreachable. Check that the orchestrator is running at the
-            configured address.
+            InfoMate cannot be reached right now. Check your internet
+            connection; this page keeps trying.
           </ErrorBanner>
         )}
 

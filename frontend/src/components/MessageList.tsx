@@ -117,6 +117,7 @@ export function MessageList({
   };
 
   return (
+    <>
     <div className="message-list-scroll" ref={scrollRef} onScroll={handleScroll}>
       <div className="message-list" aria-live="polite" aria-relevant="additions text">
         {hasEarlier && (
@@ -167,6 +168,7 @@ export function MessageList({
         {showTyping && <TypingIndicator />}
         <div ref={endRef} />
       </div>
+    </div>
       {hasScrolledUp && messages.length > 2 && (
         <button
           type="button"
@@ -174,6 +176,6 @@ export function MessageList({
           onClick={() => { shouldStickRef.current = true; endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }}
         >Jump to latest ↓</button>
       )}
-    </div>
+    </>
   );
 }

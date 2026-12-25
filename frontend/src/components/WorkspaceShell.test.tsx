@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearIdentity, setIdentity } from "../services/identity";
@@ -51,5 +51,23 @@ describe("the Insights link", () => {
     show();
 
     expect(screen.getByRole("link", { name: "Insights" }).getAttribute("href")).toBe("/insights");
+  });
+});
+
+describe("the menu on a small screen", () => {
+  it("takes the focus, closes with Esc and gives the focus back", () => {
+    show();
+    const opener = screen.getByRole("button", { name: "Open menu" });
+    opener.focus();
+    fireEvent.click(opener);
+
+    const menu = document.querySelector(".sidebar-shell")!;
+    expect(menu.classList.contains("is-open")).toBe(true);
+    expect(menu.contains(document.activeElement)).toBe(true);
+    expect(document.querySelector(".workspace-main")!.hasAttribute("inert")).toBe(true);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(menu.classList.contains("is-open")).toBe(false);
+    expect(document.activeElement).toBe(opener);
   });
 });

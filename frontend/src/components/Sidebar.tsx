@@ -5,7 +5,8 @@ import { MoveToSpace } from "./MoveToSpace";
 import { Avatar } from "./Avatar";
 import { QuickJump } from "./QuickJump";
 import { SpaceSwitcher } from "./SpaceSwitcher";
-import { ChartIcon, FileIcon, InfoIcon, LogoIcon, JournalIcon, LogoutIcon, PlusIcon, ThreadIcon, TrashIcon, StudyIcon, WalletIcon } from "./Icons";
+import { SideLinks } from "./SideLinks";
+import { LogoIcon, LogoutIcon, PlusIcon, ThreadIcon, TrashIcon } from "./Icons";
 
 export function Sidebar({
   conversations,
@@ -51,25 +52,8 @@ export function Sidebar({
         <PlusIcon /> New chat
       </button>
       <QuickJump disabled={locked || answering} onNewChat={onNew} />
+      <SideLinks compact current="chat" disabled={locked || answering} />
       <SpaceSwitcher disabled={locked || answering} />
-      {answering ? (
-        // Leaving the chat now would cut the answer off
-        <div className="section-links">
-          <button type="button" className="library-link" disabled title="Wait for the answer to finish"><FileIcon /> Library</button>
-          <button type="button" className="library-link" disabled title="Wait for the answer to finish"><JournalIcon /> Journal</button>
-          <button type="button" className="library-link" disabled title="Wait for the answer to finish"><WalletIcon /> Tracker</button>
-          <button type="button" className="library-link" disabled title="Wait for the answer to finish"><StudyIcon /> Study</button>
-          <button type="button" className="library-link" disabled title="Wait for the answer to finish"><ChartIcon /> Insights</button>
-        </div>
-      ) : (
-        <div className="section-links">
-          <Link to="/library" className="library-link"><FileIcon /> Library</Link>
-          <Link to="/journal" className="library-link"><JournalIcon /> Journal</Link>
-          <Link to="/expenses" className="library-link"><WalletIcon /> Tracker</Link>
-          <Link to="/study" className="library-link"><StudyIcon /> Study</Link>
-          <Link to="/insights" className="library-link"><ChartIcon /> Insights</Link>
-        </div>
-      )}
       <div className="conversation-heading">YOUR CHATS <span>{conversations.length}{hasMore ? "+" : ""}</span></div>
       <nav className="conversation-nav" aria-label="Your conversations">
         {conversations.map((conversation) => (
@@ -126,7 +110,6 @@ export function Sidebar({
             What the AI remembers
           </button>
         )}
-        <div className="demo-note"><InfoIcon /><p>Your chats are saved on the server and load as you scroll.</p></div>
         <div className="account-row">
           <Avatar name={displayName} />
           {locked || answering ? (

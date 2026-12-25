@@ -51,7 +51,7 @@ describe("JournalPage", () => {
     open();
 
     expect(await screen.findByText(/write your first entry/i)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Back to chat" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Chat" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Library" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Journal" }).getAttribute("aria-current")).toBe("page");
   });
