@@ -98,6 +98,8 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 - **Automated tests:** orchestrator, retriever, ingestion, shared-package and frontend suites; each one prints its own test count (see [Tests](#tests)).
 
+- **Spaces:** group documents, chats, lists and journal entries under a name such as "Semester exams". A chat in a space searches only that space (see [Spaces](#spaces)).
+
 - **Study mode:** on the **Study** page (`/study`) tick up to 5 of your documents (or upload one there), ask your own questions about them, and make flashcards, a multiple-choice quiz or a study guide from them. Answers come from your notes only, unless you ask for a part from the web or from the AI, which always stands in its own labelled box. You grade each card Again, Good or Easy; plain code (not the AI) decides when it comes back. See [Study mode](#study-mode).
 
 ## How it works (in plain words)
@@ -108,7 +110,7 @@ A chat app with a memory. You talk to an AI assistant, and it can remember what 
 
 3. You type a message. It travels over a WebSocket to the **orchestrator**, which checks your session and the rate limit.
 
-4. The orchestrator passes the question to the **retriever**, which searches the **older messages of all your chats** for ones related to what you just asked.
+4. The orchestrator passes the question to the **retriever**, which searches the **older messages of all your chats** (or, for a chat in a [space](#spaces), of that space's chats) for ones related to what you just asked.
 
 5. Your question, the recent history and those related messages are sent to an AI model.
 
@@ -263,6 +265,14 @@ Each assistant message in the messages route also has `results`: the sources (do
 - `GET /api/records/lists` returns your lists with their record counts; `POST /api/records/lists` creates one (`name`, `kind` = `spending` or `workout`, and `checklist` for a spending list); `PATCH /api/records/lists/{id}` renames it; `DELETE /api/records/lists/{id}` deletes it with its records (any list, the main one too); `DELETE /api/records/lists/{id}/records` deletes its records and keeps the list. `GET /api/records` and `GET /api/records/totals` take an optional `list_id`. `PUT /api/records/{id}/done` ticks a checklist item as bought or not.
 - `PUT /api/records/{id}` creates or changes a record (`amount` as text with up to 2 decimals, `unit`, `category`, `entry_date`, an optional `list_id`, and for a workout list the optional `sets`, `reps`, `weight`, `weight_unit` and `minutes`); the browser makes the `id` (a UUID), so saving twice never adds a second one. `DELETE /api/records/{id}` removes it. Amount, unit and category are encrypted at rest. At most 5000 records per user and `RECORDS_RATE_LIMIT` (120) requests a minute. A reversed date range is `400`; another user's id is `404`.
 
+**Spaces** (needs a login; the user is always the session's):
+
+- `GET /api/spaces` returns `{spaces: [{id, name}]}`, the oldest first. `POST /api/spaces` with `{"name"}` creates one (`201`), `PATCH /api/spaces/{id}` renames it. A name has 1 to 40 characters (`422`) and must be new, ignoring case (`409`, also at the limit of 20 spaces).
+- `DELETE /api/spaces/{id}` deletes the space only (`204`): what was in it stays, in no space. `503` means a service could not be reached; the space is still there and the delete can be tried again.
+- `PUT /api/conversations/{id}/space`, `/api/documents/{id}/space`, `/api/records/lists/{id}/space` and `/api/journal/{id}/space` with `{"space_id": "<uuid>"}` move one item, `{"space_id": null}` takes it out of its space.
+- `?space_id=` on `GET /api/conversations`, `/api/documents`, `/api/records/lists`, `/api/journal` and `/api/journal/days` returns only that space's items. `POST /api/documents?space_id=`, and `space_id` in the body of a new list or journal entry, make it in that space. An item that exists keeps its own.
+- A space that does not exist and one that belongs to someone else are both `404`. `SPACES_RATE_LIMIT` (60) requests a minute for the `/api/spaces` routes.
+
 **Study cards** (needs a login; the user is always the session's; `today` is the browser's calendar day, `YYYY-MM-DD`):
 
 - `GET /api/study/cards/due?today=&limit=` returns the cards due on or before `today` (most overdue first, `limit` 1 to 50) and the counts `{total, due, new, reviewed_today}`. `GET /api/study/counts?today=` returns only the counts.
@@ -294,6 +304,7 @@ Messages are JSON.
 | Browser → server | `{"query": "...", "conversation_id": "..."}` | Ask a question |
 | Browser → server | `{"query": "...", "conversation_id": "...", "document_ids": ["<uuid>", "..."]}` | Ask a question and also search these documents (at most 5, all must be `ready`) |
 | Browser → server | `{"query": "...", "conversation_id": "...", "user_message_id": "<uuid>", "regenerate": true}` | Edit or regenerate: `user_message_id` is the id the browser gave the question. If the chat already has it, that message and everything after it are replaced. `regenerate` asks for a new answer to the same question |
+| Browser → server | `{"query": "...", "conversation_id": "...", "space_id": "<uuid>"}` | Make a **new** chat in this space. Ignored for a chat that exists: it uses its own space |
 | Browser → server | `{"type": "cancel", "conversation_id": "..."}` | Stop the answer being written in that chat |
 | Browser → server | `{"type": "ping"}` | Heartbeat |
 | Server → browser | `{"type": "pong"}` | Heartbeat reply |
@@ -527,6 +538,7 @@ All limits are sliding windows kept in the orchestrator's memory. Over a limit t
 | Failed logins, per email from all addresses | 50 per 15 min | `LOGIN_ACCOUNT_LIMIT` |
 | Fact changes, forget / remember, per user | 30 per 60 s | `AI_WRITE_LIMIT` |
 | Tracker requests, per user | 120 per 60 s | `RECORDS_RATE_LIMIT` |
+| Space requests, per user | 60 per 60 s | `SPACES_RATE_LIMIT` |
 | Study page requests, per user | 120 per 60 s | `STUDY_RATE_LIMIT` |
 | Making flashcards, quizzes and study guides (together), per user | 10 per hour | `STUDY_GENERATE_RATE_LIMIT` |
 | Questions on the Study page, per user | 20 per 60 s | `STUDY_ASK_RATE_LIMIT` |
@@ -791,6 +803,7 @@ day2-bp_app/
 │   │   ├── routes.py         # /api/health, /signup, /login, /logout, /me
 │   │   ├── history.py        # /api/conversations and messages (forwards to the retriever)
 │   │   ├── documents.py      # /api/documents (checks, upload rate limit, forwards to the ingestion service)
+│   │   ├── spaces.py         # /api/spaces, and the check that a space is the user's own
 │   │   ├── websocket.py      # /ws/chat (cookie + origin check, heartbeat, rate limit, relay, cancel)
 │   │   ├── rate_limit.py     # per-user sliding-window rate limiter
 │   │   ├── auth.py           # password hashing, sessions, cookies
@@ -1016,6 +1029,7 @@ The ingestion worker will not start without `GEMINI_API_KEY`, the ingestion serv
 | `HISTORY_TIMEOUT_SECONDS` (orchestrator) | How long loading a chat may take. Default 25. |
 | `JOURNAL_SUMMARY_RATE_LIMIT`, `JOURNAL_SUMMARY_TIMEOUT_SECONDS` (orchestrator) | Journal summaries ask the model: per user per minute (default 6), and how long one may take (default 60 s). |
 | `RECORDS_RATE_LIMIT` (orchestrator) | Tracker requests per user per 60 seconds. Default 120. |
+| `SPACES_RATE_LIMIT` (orchestrator) | Requests to list, create, rename and delete spaces, per user per 60 seconds. Default 60. |
 | `STUDY_RATE_LIMIT`, `STUDY_ASK_RATE_LIMIT`, `STUDY_GENERATE_RATE_LIMIT`, `STUDY_REQUEST_TIMEOUT_SECONDS` (orchestrator) | Study page requests per user per 60 seconds (default 120), questions asked there per user per 60 seconds (default 20), flashcard sets per user per hour (default 10), and how long making one may take (default 150 seconds). |
 | `STUDY_MODEL`, `STUDY_TIMEOUT_SECONDS` (retriever) | The model that writes study questions (default `GROQ_MODEL`) and how long one call may take (default 60 seconds). |
 | `UNDERSTAND_ENABLED` (retriever) | The model reads each chat message first and decides whether it is for the Tracker, the Journal or ordinary chat (default `true`; `false` = rules only). It adds one model call per message, made with `GROQ_FALLBACK_API_KEY` first when that is set (the main key is then its backup). |
@@ -1519,6 +1533,24 @@ Log things with a number, in chat or on the **Tracker** page (`/expenses`). A re
 **Limits.** At most 5000 records per user and 30 lists; a workout's sets are 1 to 999, reps 1 to 9999, minutes 1 to 1440 and weight up to 4 digits with 2 decimals; an amount is above 0, has up to 2 decimals and is at most 1,000,000,000; a category is at most 40 characters and a unit at most 20. Records stay when the chat they came from is deleted.
 
 **Settings.** `TRACKER_MODEL` and `TRACKER_TIMEOUT_SECONDS` (retriever), `RECORDS_RATE_LIMIT` (orchestrator).
+
+## Spaces
+
+A space groups documents, chats, tracker lists and journal entries under one name. Pick one with the **Space** menu in the sidebar of the chat, Library, Journal and Tracker pages; **All spaces** shows everything. The choice is remembered per user in the browser. **Manage spaces** creates, renames and deletes them (up to 20, names encrypted).
+
+**What the open space does.** The pages show only its items, and new chats, uploads, lists and journal entries are made in it. Every item has a menu to move it to another space or to none. Uploading a file you already have does not move it.
+
+**Chat.** A chat keeps its own space, also when it is opened from **All spaces**; the name stands above its title. Its answers use only the documents and older messages of that space. Documents you tick are always used, whatever space they are in. A chat in no space searches everything, as before.
+
+**What stays the same in every space:**
+
+- the facts the AI remembers about you;
+- lists, budgets and journal entries handled by typing in a chat ("add milk to groceries" works from anywhere; an entry saved this way is in no space until you move it);
+- the Study and Insights pages.
+
+**Deleting a space** never deletes what was in it.
+
+**How it works.** Only the records service knows a space's name. The other services keep a `space_id` beside the user id and always filter by both, so another user's space id finds nothing. In the search index each message and document part carries a copy of the `space_id`.
 
 ## Study mode
 
