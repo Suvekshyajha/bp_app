@@ -1,27 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ask, whenYes } from "../services/confirm";
-import { UnauthorizedError, deleteJournalEntry, getJournal, getJournalDays, getJournalEntry, saveJournalEntry, summarizeJournal } from "../api";
-import type { JournalDay, JournalList, JournalSummary, JournalSummaryResult } from "../types";
+import { UnauthorizedError, deleteJournalEntry, getJournal, getJournalDays, getJournalEntry, saveJournalEntry } from "../api";
+import type { JournalDay, JournalList, JournalSummary } from "../types";
 import { PlusIcon, SearchIcon } from "../components/Icons";
 import { JournalMonth } from "../components/JournalMonth";
-import { MoodPicker } from "../components/MoodPicker";
-import { RichEditor } from "../components/RichEditor";
-import { TagInput } from "../components/TagInput";
-import { MoveToSpace } from "../components/MoveToSpace";
 import { useSpace } from "../hooks/useSpace";
-import { SummaryText } from "../components/SummaryText";
+import { useJournalExport } from "../hooks/useJournalExport";
+import { useJournalSummary } from "../hooks/useJournalSummary";
+import { EntryEditor } from "../components/EntryEditor";
+import { JournalFilters } from "../components/JournalFilters";
+import { JournalSummaryPanel } from "../components/JournalSummaryPanel";
 import { PageHead } from "../components/PageHead";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { plainText } from "../services/richText";
-import { countWords, dateRange, localDate, readableDate, type DateFilter } from "../services/journalText";
+import { dateRange, localDate, readableDate, type DateFilter } from "../services/journalText";
 import { clearJournalDraft, loadJournalDraft, saveJournalDraft, type SavedDraft } from "../services/journalDraft";
-import { MOODS, addDays, monthBounds, monthOf, moodFor, type Month } from "../services/journalStats";
-import {
-  canDrawInPdf, downloadPdf, downloadText, fetchAllEntries, printHtml, toMarkdown, toPdf, toPrintHtml,
-} from "../services/journalExport";
+import { addDays, monthBounds, monthOf, moodFor, type Month } from "../services/journalStats";
+import { MAX_CONTENT, freshDraft, message, narrowedHere, withEntry, type Draft } from "../services/journalList";
 
 const RECENT = 5;
-const MAX_CONTENT = 10000;
 const ALL = 1000; // the most entries a user can keep
 const SEARCH_DELAY_MS = 150;
 const AUTOSAVE_MS = 1500; // unsaved writing is kept on this device this long after the last key
@@ -32,58 +29,24 @@ const MODES: { id: "keyword" | "topic"; label: string }[] = [
   { id: "topic", label: "Topic" },
 ];
 
-const FILTERS: { id: DateFilter; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "week", label: "This week" },
-  { id: "month", label: "This month" },
-];
-
-// While the server answers: what is already on screen that fits the new search
-function narrowedHere(list: JournalList, query: string, mood: number, tag: string, day: string | null): JournalList {
-  const words = query ? query.toLowerCase().split(/\s+/) : [];
-  const items = list.items.filter((item) => {
-    const text = (item.title + " " + (item.content ?? item.preview)).toLowerCase();
-    return (
-      words.every((word) => text.includes(word)) &&
-      (!mood || item.mood === mood) &&
-      (!tag || (item.tags ?? []).includes(tag)) &&
-      (!day || item.entryDate === day)
-    );
-  });
-  return { ...list, items, matched: items.length };
-}
-
-// The list with this entry in its place, newest date first
-function withEntry(list: JournalList, entry: JournalSummary, isNew: boolean, most: number): JournalList {
-  const items = [entry, ...list.items.filter((item) => item.id !== entry.id)]
-    .sort((a, b) => b.entryDate.localeCompare(a.entryDate))
-    .slice(0, most);
-  const added = isNew ? 1 : 0;
-  return { items, total: list.total + added, matched: list.matched + added };
-}
-
-interface Draft {
-  id: string;
-  title: string;
-  content: string;
-  entryDate: string;
-  stored: boolean; // the server has this entry
-  mood: number; // 1 to 5, 0 = none given
-  tags: string[];
-  spaceId?: string | null; // of an entry the server has
-}
-
-const freshDraft = (): Draft => ({
-  id: crypto.randomUUID(), title: "", content: "", entryDate: localDate(new Date()), stored: false, mood: 0, tags: [],
-});
-
-// The server explains itself in words; a bare status code is not for the user
-const message = (failure: unknown, fallback: string) =>
-  failure instanceof Error && !failure.message.startsWith("HTTP ") ? failure.message : fallback;
-
 export function JournalPage({ displayName, onLogout }: { displayName: string; onLogout: () => void }) {
   const { active } = useSpace();
   const inSpace = active ? { spaceId: active } : {}; // added to what is asked of the server
+  const logoutRef = useRef(onLogout);
+
+  useEffect(() => {
+    logoutRef.current = onLogout;
+  }, [onLogout]);
+
+  const signedOut = useCallback((failure: unknown) => {
+    if (!(failure instanceof UnauthorizedError)) return false;
+    logoutRef.current();
+    return true;
+  }, []);
+
+  const { summary, summarize, summarizePeriod, closeSummary, dropSummary } = useJournalSummary(active, signedOut);
+  const { exporting, exportProblem, exportAll } = useJournalExport(active, signedOut);
+
   const [draft, setDraft] = useState(freshDraft);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -93,15 +56,6 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   // A draft left on this device by an earlier visit, offered until the user decides
   const [pending, setPending] = useState<SavedDraft | null>(loadJournalDraft);
   const [draftKept, setDraftKept] = useState(false);
-  const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
-  const [exportProblem, setExportProblem] = useState<string | null>(null);
-  // The summary shown in its own panel: it is never put in a chat
-  const [summary, setSummary] = useState<
-    { label: string; state: "loading" | "done" | "error"; result?: JournalSummaryResult; problem?: string } | null
-  >(null);
-  const summaryTurn = useRef(0); // the latest summary asked for
-  const summaryRef = useRef<HTMLElement>(null);
-
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [mode, setMode] = useState<"keyword" | "topic">("keyword");
@@ -136,12 +90,8 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     setOlderTags([]);
     setTagFilter("");
     setSelectedDay(null);
-    setSummary(null);
+    dropSummary();
   }
-
-  useEffect(() => {
-    summaryTurn.current += 1; // a summary still being written was for the other space
-  }, [active]);
 
   const typed = query.trim();
   const wantedKey = keyFor(typed);
@@ -166,18 +116,6 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   const titleRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const wanted = useRef(0); // the latest thing the user chose to see
-  const logoutRef = useRef(onLogout);
-
-  useEffect(() => {
-    logoutRef.current = onLogout;
-  }, [onLogout]);
-
-  const signedOut = useCallback((failure: unknown) => {
-    if (!(failure instanceof UnauthorizedError)) return false;
-    logoutRef.current();
-    return true;
-  }, []);
-
   useEffect(() => {
     const delay = mode === "topic" ? TOPIC_DELAY_MS : SEARCH_DELAY_MS;
     const timer = window.setTimeout(() => setSearch(query.trim()), delay);
@@ -273,7 +211,6 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   }, [dirty]);
 
   const hasText = Boolean(draft.title.trim() || draft.content.trim());
-  const words = countWords(plainText(draft.content));
   const tooLong = draft.content.length > MAX_CONTENT;
 
   // The writing not yet saved, for the moment the page is hidden or closed
@@ -384,51 +321,6 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     setPending(null);
   };
 
-  const summarize = async (label: string, scope: Parameters<typeof summarizeJournal>[0]) => {
-    const turn = ++summaryTurn.current;
-    setSummary({ label, state: "loading" });
-
-    try {
-      const result = await summarizeJournal(scope.entryId ? scope : { ...scope, ...inSpace });
-      if (turn === summaryTurn.current) setSummary({ label, state: "done", result });
-    } catch (failure) {
-      if (turn !== summaryTurn.current || signedOut(failure)) return;
-      setSummary({ label, state: "error", problem: message(failure, "The summary could not be written. Please try again.") });
-    }
-  };
-
-  const summarizePeriod = (period: "week" | "month") =>
-    void summarize(period === "week" ? "This week" : "This month", dateRange(period, new Date()));
-
-  const closeSummary = () => {
-    summaryTurn.current += 1; // an answer still on its way is no longer wanted
-    setSummary(null);
-  };
-
-  const exportAll = async (kind: "markdown" | "pdf") => {
-    if (exporting) return;
-
-    setExporting({ done: 0, total: 0 });
-    setExportProblem(null);
-
-    try {
-      const entries = await fetchAllEntries((done, total) => setExporting({ done, total }), active);
-      const today = localDate(new Date());
-
-      if (kind === "markdown") downloadText("journal-" + today + ".md", toMarkdown(entries, readableDate(today)));
-      else if (canDrawInPdf(entries)) downloadPdf("journal-" + today + ".pdf", await toPdf(entries, readableDate(today)));
-      else {
-        // A PDF file cannot draw every script (Nepali, emoji): the browser prints those instead
-        printHtml(toPrintHtml(entries, readableDate(today)));
-        setExportProblem("Some entries use letters a PDF file cannot show, so the print window opened. Choose Save as PDF there.");
-      }
-    } catch (failure) {
-      if (!signedOut(failure)) setExportProblem("The export did not finish. Please try again.");
-    } finally {
-      setExporting(null);
-    }
-  };
-
   const startNew = () => whenYes(mayDiscard(), () => show(freshDraft()));
 
   const openEntry = (item: JournalSummary) => {
@@ -517,7 +409,6 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   };
 
   const narrowed = Boolean(typed) || filter !== "all" || Boolean(moodFilter || tagFilter || selectedDay);
-  const filtersOn = [filter !== "all" && !selectedDay, moodFilter, tagFilter].filter(Boolean).length;
   const tagsSeen = [...new Set([...(list?.items ?? []).flatMap((item) => item.tags ?? []), ...olderTags, ...(tagFilter ? [tagFilter] : [])])];
   const month = monthResult && monthResult.key === monthKey ? monthResult : null;
 
@@ -548,85 +439,16 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
           )}
 
           <div className="journal-body">
-            <form
-              className="journal-card"
-              aria-labelledby="journal-editor-title"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void save();
+            <EntryEditor
+              draft={draft} titleRef={titleRef} saving={saving} opening={opening} saved={saved} dirty={dirty} draftKept={draftKept}
+              hasText={hasText} problem={problem} onChange={change} onSave={() => void save()} onDelete={() => void remove()}
+              onSummarize={() => void summarize("“" + (draft.title.trim() || "Untitled") + "”", { entryId: draft.id })}
+              onMoved={(spaceId) => {
+                setDraft((before) => (before.id === draft.id ? { ...before, spaceId } : before));
+                reload();
               }}
-            >
-              <div className="journal-card-head">
-                <h2 id="journal-editor-title">{draft.stored ? "Edit journal entry" : "New journal entry"}</h2>
-                <time dateTime={draft.entryDate}>{readableDate(draft.entryDate)}</time>
-              </div>
-              <input
-                ref={titleRef}
-                name="journal-title"
-                className="journal-title"
-                aria-label="Entry title"
-                placeholder="Give this entry a title…"
-                maxLength={200}
-                value={draft.title}
-                disabled={saving || opening}
-                onChange={(event) => change({ title: event.target.value })}
-              />
-              <RichEditor
-                key={draft.id}
-                value={draft.content}
-                disabled={saving || opening}
-                label="Entry text"
-                placeholder="What would you like to remember? Start wherever you are…"
-                onChange={(content) => change({ content })}
-                footer={<span>{tooLong ? "Too long to save: please shorten it" : words === 1 ? "1 word" : words + " words"}</span>}
-              />
-              <div className="journal-meta">
-                <div className="journal-meta-row">
-                  <span>Mood</span>
-                  <MoodPicker value={draft.mood} disabled={saving || opening} onChange={(mood) => change({ mood })} />
-                </div>
-                <div className="journal-meta-row">
-                  <span>Tags</span>
-                  <TagInput value={draft.tags} disabled={saving || opening} onChange={(tags) => change({ tags })} />
-                </div>
-              </div>
-              {problem && <p className="doc-error" role="alert"><span>{problem}</span></p>}
-              <div className="journal-foot">
-                <span role="status">
-                  {opening ? "Opening…" : saved ? "Saved" : dirty && hasText ? (draftKept ? "Not saved yet · draft kept on this device" : "Not saved yet") : ""}
-                </span>
-                {draft.stored && !dirty && (
-                  <button
-                    type="button"
-                    className="doc-link"
-                    onClick={() => void summarize("“" + (draft.title.trim() || "Untitled") + "”", { entryId: draft.id })}
-                    disabled={saving || opening}
-                  >
-                    Summarize this entry
-                  </button>
-                )}
-                {draft.stored && !dirty && (
-                  <MoveToSpace
-                    kind="entry"
-                    id={draft.id}
-                    name="this entry"
-                    spaceId={draft.spaceId}
-                    disabled={saving || opening}
-                    onMoved={(spaceId) => {
-                      setDraft((before) => (before.id === draft.id ? { ...before, spaceId } : before));
-                      reload();
-                    }}
-                    onError={setProblem}
-                  />
-                )}
-                {draft.stored && (
-                  <button type="button" className="doc-link" onClick={() => void remove()} disabled={saving}>Delete</button>
-                )}
-                <button type="submit" className="lib-upload" disabled={!hasText || saving || opening || tooLong}>
-                  {saving ? "Saving…" : "Save entry"}
-                </button>
-              </div>
-            </form>
+              onMoveError={setProblem}
+            />
 
             <section className="journal-card" aria-labelledby="journal-recent-title">
               <div className="journal-card-head">
@@ -650,7 +472,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                   }}
                 />
               </div>
-                            <div className="journal-filters" role="group" aria-label="Search by">
+              <div className="journal-filters" role="group" aria-label="Search by">
                 <span aria-hidden="true">Search by</span>
                 {MODES.map((item) => (
                   <button key={item.id} type="button" aria-pressed={mode === item.id} onClick={() => chooseMode(item.id)}>
@@ -658,48 +480,12 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                   </button>
                 ))}
               </div>
-              <details className="journal-filter-box">
-                <summary className={filtersOn > 0 ? "is-set" : undefined}>Filter{filtersOn > 0 ? ` (${filtersOn} on)` : ""}</summary>
-                <div>
-              <div className="journal-filters" role="group" aria-label="Filter by date">
-                <span aria-hidden="true">Date</span>
-                {FILTERS.map((item) => (
-                  <button key={item.id} type="button" aria-pressed={filter === item.id && !selectedDay} onClick={() => { setFilter(item.id); setSelectedDay(null); }}>
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="journal-filters" role="group" aria-label="Filter by mood">
-                <span aria-hidden="true">Mood</span>
-                {MOODS.map((item) => (
-                  <button
-                    key={item.value}
-                    type="button"
-                    aria-label={item.label}
-                    title={item.label}
-                    aria-pressed={moodFilter === item.value}
-                    onClick={() => setMoodFilter(moodFilter === item.value ? 0 : item.value)}
-                  >
-                    {item.emoji}
-                  </button>
-                ))}
-              </div>
-              {(tagsSeen.length > 0 || (!!list && list.total > list.items.length)) && (
-                <div className="journal-filters" role="group" aria-label="Filter by tag">
-                  <span aria-hidden="true">Tag</span>
-                  {tagsSeen.map((tag) => (
-                    <button key={tag} type="button" aria-pressed={tagFilter === tag} onClick={() => setTagFilter(tagFilter === tag ? "" : tag)}>
-                      #{tag}
-                    </button>
-                  ))}
-                  {!!list && list.total > list.items.length && olderTags.length === 0 && (
-                    <button type="button" onClick={loadAllTags}>All tags</button>
-                  )}
-                </div>
-              )}
-                </div>
-              </details>
+              <JournalFilters
+                filter={selectedDay ? null : filter} onFilter={(next) => { setFilter(next); setSelectedDay(null); }}
+                mood={moodFilter} onMood={setMoodFilter} tag={tagFilter} onTag={setTagFilter} tags={tagsSeen}
+                onAllTags={!!list && list.total > list.items.length && olderTags.length === 0 ? loadAllTags : undefined}
+                moreTags={!!list && list.total > list.items.length}
+              />
               {selectedDay && (
                 <p className="journal-active">
                   <span>Showing {readableDate(selectedDay)}</span>
@@ -718,45 +504,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                 )}
               </div>
 
-              {summary && (
-                <section className="journal-summary" ref={summaryRef} aria-label={"Summary: " + summary.label}>
-                  <div className="journal-summary-head">
-                    <strong>Summary · {summary.label}</strong>
-                    <button type="button" className="doc-link" onClick={closeSummary}>Close</button>
-                  </div>
-                  {summary.state === "loading" && (
-                    <p className="lib-loading" role="status"><span className="doc-spinner" aria-hidden="true" /> Writing the summary…</p>
-                  )}
-                  {summary.state === "error" && <p className="doc-error" role="alert"><span>{summary.problem}</span></p>}
-                  {summary.state === "done" && summary.result && !summary.result.text && (
-                    <p className="journal-empty">No entries to summarize.</p>
-                  )}
-                  {summary.state === "done" && summary.result?.text && (
-                    <>
-                      <SummaryText text={summary.result.text} />
-                      <ul className="journal-summary-used" aria-label="Entries read">
-                        {summary.result.used.map((entry, index) => (
-                          <li key={entry.id}>
-                            <span>J{index + 1} · {readableDate(entry.entryDate)} · </span>
-                            <button
-                              type="button"
-                              className="doc-link"
-                              onClick={() => void openEntry({ id: entry.id, title: entry.title, entryDate: entry.entryDate, preview: "" })}
-                            >
-                              {entry.title || "Untitled"}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                      {summary.result.matched > summary.result.used.length && (
-                        <p className="doc-hint">
-                          Only the newest {summary.result.used.length} of {summary.result.matched} matching entries were read.
-                        </p>
-                      )}
-                    </>
-                  )}
-                </section>
-              )}
+              {summary && <JournalSummaryPanel summary={summary} onClose={closeSummary} onOpen={openEntry} />}
 
               {listError && (
                 <p className="doc-error" role="alert">

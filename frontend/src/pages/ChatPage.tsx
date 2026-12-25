@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ask } from "../services/confirm";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import type { BudgetCardData, BudgetTickResult, FactProposal, Identity } from "../types";
@@ -6,26 +6,28 @@ import {
   UnauthorizedError,
   continueConversation,
   deleteChat,
-  getHealth,
-  setMessageForgotten,
   tickBudgetItem,
 } from "../api";
 import { mergeCard, mergeCards } from "../components/budgetCards";
-import { isForgetCommand } from "../services/forgetCommand";
-import { RateLimitError, useChatSocket } from "../hooks/useChatSocket";
+import { useChatSocket } from "../hooks/useChatSocket";
 import { useChatAddress } from "../hooks/useChatAddress";
+import { useChosenDocuments } from "../hooks/useChosenDocuments";
 import { useConversations } from "../hooks/useConversations";
+import { useForgetting } from "../hooks/useForgetting";
+import { useHealth } from "../hooks/useHealth";
+import { useQuestions } from "../hooks/useQuestions";
+import { useSendMessage } from "../hooks/useSendMessage";
 import { useSideMenu } from "../hooks/useSideMenu";
 import { useSpace } from "../hooks/useSpace";
 import { useChatMessages } from "../hooks/useChatMessages";
-import { useDocuments, type Notice } from "../hooks/useDocuments";
+import { useDocuments } from "../hooks/useDocuments";
 import { Sidebar } from "../components/Sidebar";
 import { ConnectionStatus } from "../components/ConnectionStatus";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { MessageList } from "../components/MessageList";
 import { ChatInput } from "../components/ChatInput";
-import { WebSearchSwitch } from "../components/WebSearchSwitch";
-import { webModeToSend, type WebChoice } from "../components/webMode";
+import { AttachmentBar, ComposerTools } from "../components/ComposerParts";
+import type { WebChoice } from "../components/webMode";
 import { ContinueBanner } from "../components/ContinueBanner";
 import { ContinuedFromLink } from "../components/ContinuedFromLink";
 import { DocumentPanel } from "../components/DocumentPanel";
@@ -34,14 +36,7 @@ import { Toasts } from "../components/toasts";
 import { PrivacyNote } from "../components/PrivacyNote";
 import { MemoryPanel } from "../components/MemoryPanel";
 import { ThemeToggle } from "../components/ThemeToggle";
-import {
-  CloseIcon,
-  FileIcon,
-  MenuIcon,
-  PaperclipIcon,
-} from "../components/Icons";
-import { STATUS_LABELS, isBusy } from "../components/documentStatus";
-import { ACCEPTED_EXTENSIONS } from "../services/documentLimits";
+import { MenuIcon } from "../components/Icons";
 
 export function ChatPage({
   identity,
@@ -193,31 +188,9 @@ export function ChatPage({
     dismissNotice: dismissDocumentNotice,
   } = useDocuments(onLogout);
 
-  // The documents to choose from. One that is ticked stays ticked in any space.
-  const listedDocuments = active ? documents.filter((d) => d.spaceId === active) : documents;
-
-  // The documents the user ticked. Only ready documents count, so a document
-  // that was deleted or is not ready is dropped here without extra bookkeeping.
-  const [pickedDocIds, setPickedDocIds] = useState<readonly string[]>([]);
-
-  const selectedDocIds = useMemo(() => {
-    const ready = new Set(
-      documents.filter((d) => d.status === "ready").map((d) => d.id),
-    );
-    return pickedDocIds.filter((id) => ready.has(id));
-  }, [documents, pickedDocIds]);
-
-  const toggleDocument = useCallback((id: string) => {
-    setPickedDocIds((current) =>
-      current.includes(id)
-        ? current.filter((x) => x !== id)
-        : [...current, id],
-    );
-  }, []);
-
-  // The documents each question was sent with, so retry, edit and regenerate
-  // use the same ones after the chat box has been cleared. Kept until a reload.
-  const messageDocsRef = useRef(new Map<string, readonly string[]>());
+  const {
+    listedDocuments, selectedDocIds, setPickedDocIds, toggleDocument, messageDocsRef, docsOpen, setDocsOpen, composerRef,
+  } = useChosenDocuments(documents, active);
 
   const [draft, setDraft] = useState("");
 
@@ -227,681 +200,35 @@ export function ChatPage({
   const [webMode, setWebMode] = useState<WebChoice>("off");
 
   // ---- Documents in the chat box -------------------------------------
-  const [docsOpen, setDocsOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const composerRef = useRef<HTMLDivElement>(null);
-  const attachInputRef = useRef<HTMLInputElement>(null);
-
-  // Esc or a click outside the chat box closes the documents popover
-  useEffect(() => {
-    if (!docsOpen) return;
-
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setDocsOpen(false);
-    };
-
-    const onPointer = (event: MouseEvent) => {
-      if (
-        composerRef.current &&
-        !composerRef.current.contains(event.target as Node)
-      ) {
-        setDocsOpen(false);
-      }
-    };
-
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("mousedown", onPointer);
-
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("mousedown", onPointer);
-    };
-  }, [docsOpen]);
 
   const attachFiles = (files: FileList | null | undefined) => {
     const file = files?.[0];
     if (file) void uploadDocument(file, chatSpace?.id ?? null);
   };
 
-  // Which chats are waiting for an answer.
-  // Several chats can wait at the same time.
-  const [sendingIds, setSendingIds] = useState<ReadonlySet<string>>(new Set());
-  const [apiError, setApiError] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const menu = useSideMenu(sidebarOpen, () => setSidebarOpen(false));
 
-  const sendingRef = useRef<Set<string>>(new Set());
+  const apiError = useHealth();
+  const { sendingRef, sendingIds, isSending, cooldownSeconds, sendExistingMessage } = useSendMessage({
+    selectedId, conversations, selectedDocIds, messageDocsRef, webMode, setWebMode, send, markSynced,
+    addMessage, updateMessage, removeMessage,
+  });
 
-  // After a rate-limit response, sending is paused until this time.
-  const [cooldownUntil, setCooldownUntil] = useState(0);
-  const [now, setNow] = useState(() => Date.now());
+  const { memoryNotices, showMemoryNotice, dismissNotice, handleForget } = useForgetting({
+    selectedId, sendingRef, messages, updateMessage, dismissDocumentNotice, onLogout,
+  });
 
-  const cooldownSeconds = Math.max(
-    0,
-    Math.ceil((cooldownUntil - now) / 1000),
-  );
-
-  useEffect(() => {
-    if (cooldownUntil <= Date.now()) return;
-
-    const timer = window.setInterval(() => {
-      const current = Date.now();
-      setNow(current);
-
-      if (current >= cooldownUntil) {
-        window.clearInterval(timer);
-      }
-    }, 500);
-
-    return () => window.clearInterval(timer);
-  }, [cooldownUntil]);
-
-  const isSending = sendingIds.has(selectedId);
-
-  const markSending = useCallback((id: string, on: boolean) => {
-    if (on) {
-      sendingRef.current.add(id);
-    } else {
-      sendingRef.current.delete(id);
-    }
-
-    setSendingIds(new Set(sendingRef.current));
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    let again = 0;
-
-    const check = () => {
-      getHealth()
-        .then(() => {
-          if (active) setApiError(false);
-        })
-        .catch(() => {
-          if (!active) return;
-
-          setApiError(true);
-          again = window.setTimeout(check, 10_000);
-        });
-    };
-
-    check();
-
-    return () => {
-      active = false;
-      window.clearTimeout(again);
-    };
-  }, []);
-
-  // Sends a message and streams the assistant response.
-  // Can also be used to retry an existing user message.
-  //
-  // messageId is the idempotency key. It is sent with every request, so if
-  // the same question reaches the server twice (a retry after the connection
-  // dropped) it gets the saved answer back instead of a second one.
-  // regenerate = true means "I want a NEW answer to this same question".
-  const sendExistingMessage = useCallback(
-    async (
-      query: string,
-      messageId: string,
-      conversationId: string,
-      regenerate = false,
-      web: WebChoice = webMode,
-    ) => {
-      if (sendingRef.current.has(conversationId)) return;
-
-      markSending(conversationId, true);
-
-      // A question from before a reload has no record: use what is ticked now
-      const documentIds =
-        messageDocsRef.current.get(messageId) ?? selectedDocIds;
-
-      if (web === "always") setWebMode("off");
-
-      // Only a new chat is made in a space; one the server has keeps its own
-      const chat = conversations.find((item) => item.id === conversationId);
-      const newChatSpace = chat?.isLocal ? chat.spaceId : null;
-
-      updateMessage(conversationId, messageId, (message) => ({
-        ...message,
-        status: "pending",
-        error: undefined,
-      }));
-
-      // The assistant bubble is created when the first token arrives.
-      const assistantId = crypto.randomUUID();
-      let started = false;
-
-      const handleToken = (token: string) => {
-        if (!started) {
-          started = true;
-
-          addMessage(conversationId, {
-            id: assistantId,
-            role: "assistant",
-            content: token,
-            createdAt: new Date().toISOString(),
-          });
-        } else {
-          updateMessage(conversationId, assistantId, (message) => ({
-            ...message,
-            content: message.content + token,
-          }));
-        }
-      };
-
-      try {
-        const response = await send(
-          {
-            query,
-            conversation_id: conversationId,
-            user_message_id: messageId,
-            regenerate,
-            // Left out when no document was chosen: the server then searches
-            // all the user's documents
-            ...(documentIds.length > 0
-              ? { document_ids: [...documentIds] }
-              : {}),
-            ...webModeToSend(web),
-            ...(newChatSpace ? { space_id: newChatSpace } : {}),
-            // Journal entries offered from this message are dated in it
-            time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          },
-          handleToken,
-        );
-
-        updateMessage(conversationId, messageId, (message) => ({
-          ...message,
-          status: "sent",
-          error: undefined,
-        }));
-
-        markSynced(conversationId);
-
-        if (started) {
-          // Finish the assistant bubble we were streaming into.
-          // Take the server's id, so a facts proposal can find this answer
-          updateMessage(conversationId, assistantId, (message) => ({
-            ...message,
-            id: response.assistant_message_id || message.id,
-            content: response.answer,
-            context: response.results,
-          }));
-        } else if (response.answer) {
-          addMessage(conversationId, {
-            id: response.assistant_message_id || assistantId,
-            role: "assistant",
-            content: response.answer,
-            createdAt: new Date().toISOString(),
-            context: response.results,
-          });
-        }
-      } catch (error) {
-        // Remove a partially written answer if the request fails.
-        if (started) {
-          removeMessage(conversationId, assistantId);
-        }
-
-        if (error instanceof RateLimitError) {
-          const until = Date.now() + error.retryAfter * 1000;
-          setNow(Date.now());
-          setCooldownUntil(until);
-        }
-
-        const message =
-          error instanceof Error
-            ? error.message
-            : "Something went wrong while sending your message.";
-
-        updateMessage(conversationId, messageId, (current) => ({
-          ...current,
-          status: "failed",
-          error: message,
-        }));
-      } finally {
-        markSending(conversationId, false);
-      }
-    },
-    [
-      addMessage,
-      conversations,
-      markSending,
-      markSynced,
-      removeMessage,
-      selectedDocIds,
-      send,
-      updateMessage,
-      webMode,
-    ],
-  );
+  const { handleSend, handleRetry, handleEdit, handleRegenerate, handleSearchWeb } = useQuestions({
+    selectedId, draft, setDraft, documents, selectedDocIds, messageDocsRef, setPickedDocIds, setDocsOpen,
+    handleForget, showMemoryNotice, touchConversation, sendingRef, cooldownSeconds, sendExistingMessage,
+    messages, historyStatus, addMessage, updateMessage, removeAfter,
+  });
 
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const closeMemory = useCallback(() => setMemoryOpen(false), []);
-
-  // Messages about forgetting. Negative ids never clash with document notices.
-  const [memoryNotices, setMemoryNotices] = useState<Notice[]>([]);
-  const memoryNoticeId = useRef(0);
-
-  const showMemoryNotice = useCallback((kind: Notice["kind"], message: string) => {
-    memoryNoticeId.current -= 1;
-    const id = memoryNoticeId.current;
-
-    setMemoryNotices((current) => [...current, { id, kind, message }]);
-  }, []);
-
-  const dismissNotice = useCallback(
-    (id: number) => {
-      if (id < 0) {
-        setMemoryNotices((current) => current.filter((item) => item.id !== id));
-      } else {
-        dismissDocumentNotice(id);
-      }
-    },
-    [dismissDocumentNotice],
-  );
-
-  // Forget a question and its answer, or remember them again.
-  // Returns false if the user said no or it can not be done now.
-  const handleForget = useCallback(
-    async (messageId: string, forgotten: boolean): Promise<boolean> => {
-      const conversationId = selectedId;
-      const index = messages.findIndex((message) => message.id === messageId);
-
-      if (index === -1 || sendingRef.current.has(conversationId)) return false;
-
-      if (
-        forgotten &&
-        !(await ask({
-          title: "Forget this message and its reply?",
-          text:
-            "The AI will no longer use them in this chat or any other chat. " +
-            "They stay visible here, and you can undo this with Remember.\n\n" +
-            "Other replies that already repeated this information are not changed.",
-          action: "Forget",
-        }))
-      ) {
-        return false;
-      }
-
-      const reply = messages[index + 1];
-      const ids = reply?.role === "assistant" ? [messageId, reply.id] : [messageId];
-
-      setMessageForgotten(conversationId, messageId, forgotten)
-        .then(() => {
-          ids.forEach((id) =>
-            updateMessage(conversationId, id, (message) => ({ ...message, forgotten })),
-          );
-          showMemoryNotice(
-            "success",
-            forgotten
-              ? "Forgotten. The AI will no longer use that message or its reply."
-              : "The AI can use that message and its reply again.",
-          );
-        })
-        .catch((error: unknown) => {
-          if (error instanceof UnauthorizedError) {
-            onLogout();
-            return;
-          }
-
-          showMemoryNotice(
-            "error",
-            "Could not change what the AI remembers. Nothing was changed on screen; please try again.",
-          );
-        });
-
-      return true;
-    },
-    [messages, onLogout, selectedId, showMemoryNotice, updateMessage],
-  );
-
-  // Send a brand-new message.
-  const handleSend = useCallback(
-    (rawText?: string) => {
-      const query = (rawText ?? draft).trim().slice(0, 4000);
-
-      if (!query || sendingRef.current.has(selectedId) || !selectedId) {
-        return;
-      }
-
-      // "forget this" is not sent to the AI: it forgets the last question
-      if (historyStatus === "ready" && isForgetCommand(query)) {
-        const target = [...messages]
-          .reverse()
-          .find(
-            (message) =>
-              message.role === "user" &&
-              !message.forgotten &&
-              message.status !== "failed",
-          );
-
-        if (!target) {
-          showMemoryNotice("info", "There is no earlier message in this chat to forget.");
-          setDraft("");
-        } else {
-          void handleForget(target.id, true).then((done) => {
-            if (done) setDraft("");
-          });
-        }
-
-        return;
-      }
-
-      // Wait until history is loaded and respect the rate limit.
-      if (historyStatus !== "ready" || cooldownSeconds > 0) {
-        return;
-      }
-
-      const messageId = crypto.randomUUID();
-      const conversationId = selectedId;
-
-      const attachments = selectedDocIds
-        .map((id) => documents.find((item) => item.id === id))
-        .filter((item): item is NonNullable<typeof item> => item !== undefined)
-        .map((item) => ({ document_id: item.id, filename: item.filename }));
-
-      addMessage(conversationId, {
-        id: messageId,
-        role: "user",
-        content: query,
-        createdAt: new Date().toISOString(),
-        status: "pending",
-        ...(attachments.length > 0 ? { attachments } : {}),
-      });
-
-      touchConversation(conversationId, query);
-      setDraft("");
-      // The documents popover has done its job once the question is sent
-      setDocsOpen(false);
-
-      // The chosen documents go with this question and leave the chat box
-      messageDocsRef.current.set(messageId, selectedDocIds);
-      setPickedDocIds([]);
-
-      void sendExistingMessage(query, messageId, conversationId);
-    },
-    [
-      addMessage,
-      cooldownSeconds,
-      documents,
-      draft,
-      handleForget,
-      historyStatus,
-      messages,
-      selectedDocIds,
-      selectedId,
-      sendExistingMessage,
-      showMemoryNotice,
-      touchConversation,
-    ],
-  );
-
-  // Retry a user message that failed, or the last one if it got no answer.
-  const handleRetry = useCallback(
-    (messageId: string) => {
-      const failedMessage = messages.find(
-        (message) => message.id === messageId,
-      );
-
-      if (
-        cooldownSeconds > 0 ||
-        sendingRef.current.has(selectedId)
-      ) {
-        return;
-      }
-
-      // Only the last message may be retried without having failed: the
-      // server drops everything after the message it answers again.
-      const unanswered = messages[messages.length - 1]?.id === messageId;
-
-      if (
-        !failedMessage ||
-        failedMessage.role !== "user" ||
-        (failedMessage.status !== "failed" && !unanswered)
-      ) {
-        return;
-      }
-
-      touchConversation(selectedId);
-
-      void sendExistingMessage(
-        failedMessage.content,
-        failedMessage.id,
-        selectedId,
-      );
-    },
-    [
-      cooldownSeconds,
-      messages,
-      selectedId,
-      sendExistingMessage,
-      touchConversation,
-    ],
-  );
-
-  // Edit an existing user message and generate a new response.
-  const handleEdit = useCallback(
-    (messageId: string, text: string): boolean => {
-      const editedMessage = messages.find(
-        (message) => message.id === messageId,
-      );
-
-      const query = text.trim().slice(0, 4000);
-
-      if (
-        !query ||
-        !selectedId ||
-        cooldownSeconds > 0 ||
-        sendingRef.current.has(selectedId)
-      ) {
-        return false;
-      }
-
-      if (!editedMessage || editedMessage.role !== "user") {
-        return false;
-      }
-
-      // Remove the old assistant response and all messages after
-      // the message being edited.
-      removeAfter(selectedId, messageId);
-
-      // Update the existing user message with the edited text.
-      updateMessage(selectedId, messageId, (message) => ({
-        ...message,
-        content: query,
-        status: "pending",
-        error: undefined,
-      }));
-
-      touchConversation(selectedId, query);
-
-      // Generate a new response using the edited text.
-      void sendExistingMessage(query, messageId, selectedId);
-
-      return true;
-    },
-    [
-      cooldownSeconds,
-      messages,
-      removeAfter,
-      selectedId,
-      sendExistingMessage,
-      touchConversation,
-      updateMessage,
-    ],
-  );
-
-  // Regenerate the assistant response for the preceding user message.
-  const handleRegenerate = useCallback(
-    (assistantMessageId: string, web?: WebChoice) => {
-      if (
-        !selectedId ||
-        cooldownSeconds > 0 ||
-        sendingRef.current.has(selectedId)
-      ) {
-        return;
-      }
-
-      const assistantIndex = messages.findIndex(
-        (message) => message.id === assistantMessageId,
-      );
-
-      if (assistantIndex === -1 || assistantIndex === 0) {
-        return;
-      }
-
-      const assistantMessage = messages[assistantIndex];
-      const userMessage = messages[assistantIndex - 1];
-
-      // Regenerate is only valid for an assistant message
-      // immediately following a user message.
-      if (
-        assistantMessage.role !== "assistant" ||
-        userMessage.role !== "user"
-      ) {
-        return;
-      }
-
-      // Keep the user message but remove the old assistant response
-      // and anything that came after it.
-      removeAfter(selectedId, userMessage.id);
-
-      touchConversation(selectedId);
-
-      // Generate a fresh assistant response (true = do not replay the old one).
-      void sendExistingMessage(
-        userMessage.content,
-        userMessage.id,
-        selectedId,
-        true,
-        web,
-      );
-    },
-    [
-      cooldownSeconds,
-      messages,
-      removeAfter,
-      selectedId,
-      sendExistingMessage,
-      touchConversation,
-    ],
-  );
-
-  // A new answer to the newest question, this time searching the web
-  const handleSearchWeb = useCallback(
-    (assistantMessageId: string) => {
-      handleRegenerate(assistantMessageId, "always");
-    },
-    [handleRegenerate],
-  );
-
-  // ---- Pieces of the chat box (attachments and buttons) ----------------
-  const attachedDocs = selectedDocIds.flatMap((id) => {
-    const found = documents.find((item) => item.id === id);
-    return found ? [found] : [];
-  });
-
-  const busyDocs = listedDocuments.filter((item) => isBusy(item.status));
-  const showDocError = Boolean(documentError) && !docsOpen;
-
-  const attachmentBar =
-    attachedDocs.length > 0 ||
-    busyDocs.length > 0 ||
-    uploading ||
-    showDocError ? (
-      <div className="doc-chips" aria-label="Attached documents">
-        {uploading && (
-          <span className="doc-chip is-busy">
-            <span className="doc-spinner" aria-hidden="true" />
-            <span className="doc-chip-name">
-              {uploadProgress != null && uploadProgress > 0 && uploadProgress < 1
-                ? "Uploading " + Math.round(uploadProgress * 100) + "%"
-                : "Uploading…"}
-            </span>
-          </span>
-        )}
-
-        {busyDocs.map((item) => (
-          <span className="doc-chip is-busy" key={item.id} title={item.filename}>
-            <span className="doc-spinner" aria-hidden="true" />
-            <span className="doc-chip-name">{item.filename}</span>
-            <span className="doc-chip-state">{STATUS_LABELS[item.status]}</span>
-          </span>
-        ))}
-
-        {attachedDocs.map((item) => (
-          <span className="doc-chip" key={item.id} title={item.filename}>
-            <FileIcon />
-            <span className="doc-chip-name">{item.filename}</span>
-            <button
-              type="button"
-              aria-label={"Stop asking about " + item.filename}
-              onClick={() => toggleDocument(item.id)}
-            >
-              <CloseIcon />
-            </button>
-          </span>
-        ))}
-
-        {showDocError && (
-          <span className="doc-chip is-error" role="alert">
-            <span className="doc-chip-name">{documentError}</span>
-            <button
-              type="button"
-              aria-label="Dismiss"
-              onClick={dismissDocumentError}
-            >
-              <CloseIcon />
-            </button>
-          </span>
-        )}
-      </div>
-    ) : null;
-
-  const composerTools = (
-    <>
-      <input
-        ref={attachInputRef}
-        id="composer-file-input"
-        className="sr-only"
-        type="file"
-        aria-label="Attach a file"
-        accept={ACCEPTED_EXTENSIONS.join(",")}
-        tabIndex={-1}
-        onChange={(event) => {
-          const files = event.target.files;
-          attachFiles(files);
-          event.target.value = "";
-        }}
-      />
-
-      <button
-        type="button"
-        className="composer-tool"
-        disabled={uploading}
-        aria-label="Attach a document"
-        title="Attach a document or picture (PDF, DOCX, TXT, MD, PNG, JPG, WEBP)"
-        onClick={() => attachInputRef.current?.click()}
-      >
-        <PaperclipIcon />
-      </button>
-
-      <button
-        type="button"
-        className={"composer-tool composer-tool--text" + (docsOpen ? " is-active" : "")}
-        aria-expanded={docsOpen}
-        onClick={() => setDocsOpen((open) => !open)}
-      >
-        Documents
-        {selectedDocIds.length > 0 && (
-          <span className="composer-badge">{selectedDocIds.length}</span>
-        )}
-      </button>
-
-      <WebSearchSwitch value={webMode} onChange={setWebMode} />
-    </>
-  );
 
   // The list may change while the server is deleting, so the newest version of
   // deleteConversation is the one to call afterwards.
@@ -1170,8 +497,19 @@ export function ChatPage({
               onSend={() => handleSend()}
               onStop={() => cancel(selectedId)}
               sending={isSending}
-              header={attachmentBar}
-              tools={composerTools}
+              header={
+                <AttachmentBar
+                  documents={documents} listedDocuments={listedDocuments} selectedDocIds={selectedDocIds}
+                  uploading={uploading} uploadProgress={uploadProgress} documentError={documentError} docsOpen={docsOpen}
+                  toggleDocument={toggleDocument} dismissDocumentError={dismissDocumentError}
+                />
+              }
+              tools={
+                <ComposerTools
+                  uploading={uploading} attachFiles={attachFiles} docsOpen={docsOpen} setDocsOpen={setDocsOpen}
+                  chosen={selectedDocIds.length} webMode={webMode} setWebMode={setWebMode}
+                />
+              }
             />
           </div>
 

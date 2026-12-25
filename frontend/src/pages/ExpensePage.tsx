@@ -3,20 +3,12 @@ import { ask } from "../services/confirm";
 import { useSearchParams } from "react-router-dom";
 import {
   UnauthorizedError,
-  clearTrackerList,
-  createTrackerList,
   deleteRecord,
-  deleteTrackerList,
-  getBudget,
-  getRecordTotals,
-  getRecordUnits,
-  getRecords,
   getTrackerLists,
-  renameTrackerList,
   saveRecord,
   setRecordDone,
 } from "../api";
-import type { BudgetCardData, ExpenseRecord, ExpenseTotal, TrackerList } from "../types";
+import type { ExpenseRecord, TrackerList } from "../types";
 import { BudgetSummary } from "../components/BudgetSummary";
 import { ExpenseForm } from "../components/ExpenseForm";
 import { ExpenseLists } from "../components/ExpenseLists";
@@ -24,33 +16,21 @@ import { ExpenseMonths } from "../components/ExpenseMonths";
 import { ExpenseTotals } from "../components/ExpenseTotals";
 import { KindForm } from "../components/KindForm";
 import { KindOverview } from "../components/KindOverview";
-import { StatCard } from "../components/StatCard";
+import { RecordTable } from "../components/RecordTable";
+import { TrackerFigures } from "../components/TrackerFigures";
+import { TrackerFilters } from "../components/TrackerFilters";
 import { WorkoutOverview } from "../components/WorkoutOverview";
+import { EXTRA_KINDS, useTrackerData } from "../hooks/useTrackerData";
+import { useListActions } from "../hooks/useListActions";
 import { useSpace } from "../hooks/useSpace";
 import { PageHead } from "../components/PageHead";
 import { WorkspaceShell } from "../components/WorkspaceShell";
-import { addAmounts, monthlyTotals, monthsBack, type MonthTotal } from "../services/expenseMonths";
-import { cleanCategory, formatAmount } from "../services/expenseText";
-import { dateRange, localDate, readableDate, type DateFilter } from "../services/journalText";
-import { describeWorkout, personalBests, trainingDays } from "../services/workoutStats";
+import { monthsBack } from "../services/expenseMonths";
+import { cleanCategory } from "../services/expenseText";
+import { dateRange, localDate, type DateFilter } from "../services/journalText";
 import { burst } from "../services/sparks";
 
-const SHOWN = 200; // the newest records listed; the totals always cover all of them
-const ALL_FROM = "1970-01-01";
-const ALL_TO = "9999-12-31";
 const CATEGORY_DELAY_MS = 250;
-const MONTH_RECORDS = 1000; // the most the server returns; the month breakdown counts these
-
-const FILTERS: { id: DateFilter; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "week", label: "This week" },
-  { id: "month", label: "This month" },
-];
-
-interface Listed { items: ExpenseRecord[]; total: number; matched: number }
-
-const EXTRA_KINDS: TrackerList["kind"][] = ["habit", "total", "average", "reading"]; // lists with their own summary
-
 const DEFAULT_GOAL = 3; // workout days wanted per week until the user picks another
 
 // The weekly goal is a personal setting kept in the browser, per list
@@ -87,21 +67,13 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   const [category, setCategory] = useState("");
   const [lists, setLists] = useState<TrackerList[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [months, setMonths] = useState<{ rows: MonthTotal[]; capped: boolean } | null>(null);
-  const [training, setTraining] = useState<{ items: ExpenseRecord[]; capped: boolean; since: string } | null>(null);
-  const [overview, setOverview] = useState<{ items: ExpenseRecord[]; capped: boolean } | null>(null); // habit, measure and reading lists
   const [goals, setGoals] = useState<Record<string, number>>({});
-  const [list, setList] = useState<Listed | null>(null);
-  const [totals, setTotals] = useState<ExpenseTotal[] | null>(null);
-  const [budget, setBudget] = useState<BudgetCardData | null>(null);
-  const [units, setUnits] = useState<string[]>([]);
   const [editing, setEditing] = useState<ExpenseRecord | null>(null);
   const [formKey, setFormKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [tickError, setTickError] = useState("");
   const [moveError, setMoveError] = useState("");
-  const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
   const [today] = useState(() => localDate(new Date()));
   const savingRef = useRef(false);
@@ -109,8 +81,6 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   // A link from the chat names its list; otherwise the one open last
   const [firstList] = useState(() => params.get("list") ?? readLastList());
   const linked = useRef(params.get("list")); // until that list has been found
-  const wanted = useRef(0); // the latest range the user chose to see
-  const budgetTurn = useRef(0); // the latest look at the budget
   const logoutRef = useRef(onLogout);
 
   useEffect(() => {
@@ -125,7 +95,6 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
 
   // Your own dates win over the buttons
   const custom = from !== "" || to !== "";
-  const backwards = from !== "" && to !== "" && from > to;
   const range = custom ? { from: from || undefined, to: to || undefined } : dateRange(filter, new Date());
   const rangeFrom = range.from;
   const rangeTo = range.to;
@@ -134,6 +103,9 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   const shownLists = lists && inSpace(lists, active);
   const selected = shownLists?.find((item) => item.id === selectedId) ?? null;
   const kind = selected?.kind ?? null;
+
+  const { list, setList, totals, months, training, overview, budget, units, loadError, setLoadError, load, loadBudget, loadUnits, clearShown } =
+    useTrackerData({ selectedId, kind, rangeFrom, rangeTo, category, signedOut });
 
   // The lists, and which one is open: the one that was open, or else the default
   const loadLists = useCallback(() => {
@@ -156,7 +128,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
       .catch((failure: unknown) => {
         if (!signedOut(failure)) setLoadError("Could not load your lists. Please try again.");
       });
-  }, [signedOut, firstList, active, setActive]);
+  }, [signedOut, firstList, active, setActive, setLoadError]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -171,81 +143,6 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   useEffect(() => {
     loadLists();
   }, [loadLists]);
-
-  // Where the open list's budget stands: shown only for a spending list that has one. It is looked at
-  // again after every load of the records (a tick, a save, a delete) and when the window gets focus,
-  // since a budget can be set or changed in the chat.
-  const loadBudget = useCallback(() => {
-    const turn = ++budgetTurn.current;
-
-    if (!selectedId || kind !== "spending") return; // a workout list has no budget
-
-    getBudget(selectedId)
-      .then((found) => {
-        if (turn === budgetTurn.current) setBudget(found);
-      })
-      .catch((failure: unknown) => {
-        // No budget on this list (not found) or a busy server: no summary, and the page works as before
-        if (!signedOut(failure) && turn === budgetTurn.current) setBudget(null);
-      });
-  }, [selectedId, kind, signedOut]);
-
-  const load = useCallback(() => {
-    if (!selectedId) return;
-
-    const turn = ++wanted.current;
-
-    Promise.all([
-      getRecords({ from: rangeFrom, to: rangeTo, category: category || undefined, limit: SHOWN, listId: selectedId }),
-      getRecordTotals({ from: rangeFrom ?? ALL_FROM, to: rangeTo ?? ALL_TO, category: category || undefined, listId: selectedId }),
-      // The month breakdown (money lists) and the training overview (workout lists) cover the
-      // last twelve months, whatever the date filter is
-      kind === "spending" || kind === "workout" || (kind !== null && EXTRA_KINDS.includes(kind))
-        ? getRecords({ from: monthsBack(new Date(), 11), limit: MONTH_RECORDS, listId: selectedId })
-        : Promise.resolve(null),
-    ])
-      .then(([records, sums, recent]) => {
-        if (turn !== wanted.current) return;
-
-        setList(records);
-        setTotals(sums);
-        setMonths(recent && kind === "spending" ? { rows: monthlyTotals(recent.items), capped: recent.matched > recent.items.length } : null);
-        setTraining(
-          recent && kind === "workout"
-            ? { items: recent.items, capped: recent.matched > recent.items.length, since: monthsBack(new Date(), 11) }
-            : null,
-        );
-        setOverview(
-          recent && kind !== null && EXTRA_KINDS.includes(kind) ? { items: recent.items, capped: recent.matched > recent.items.length } : null,
-        );
-        setLoadError("");
-        loadBudget();
-      })
-      .catch((failure: unknown) => {
-        if (signedOut(failure) || turn !== wanted.current) return;
-        setLoadError("Could not load your records. Please try again.");
-      });
-  }, [rangeFrom, rangeTo, category, selectedId, kind, signedOut, loadBudget]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  useEffect(() => {
-    window.addEventListener("focus", loadBudget);
-
-    return () => window.removeEventListener("focus", loadBudget);
-  }, [loadBudget]);
-
-  const loadUnits = useCallback(() => {
-    getRecordUnits().then(setUnits).catch((failure: unknown) => {
-      signedOut(failure); // suggestions are optional: any other failure leaves the list as it was
-    });
-  }, [signedOut]);
-
-  useEffect(() => {
-    loadUnits();
-  }, [loadUnits]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setCategory(cleanCategory(categoryText)), CATEGORY_DELAY_MS);
@@ -338,10 +235,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     setTo("");
     setCategoryText("");
     setCategory("");
-    setList(null);
-    setTotals(null);
-    setMonths(null);
-    setOverview(null);
+    clearShown();
     setEditing(null);
     setFormKey((key) => key + 1);
     setError("");
@@ -364,80 +258,11 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     choose(openFirst(inSpace(next, active), selectedId));
   };
 
-  const createList = async (name: string, newKind: TrackerList["kind"], checklist: boolean): Promise<string | null> => {
-    try {
-      const made = active
-        ? await createTrackerList(name, newKind, checklist, active)
-        : checklist ? await createTrackerList(name, newKind, true) : await createTrackerList(name, newKind);
-
-      setLists((current) => [...(current ?? []), made]);
-      choose(made.id);
-
-      return null;
-    } catch (failure) {
-      if (signedOut(failure)) return null;
-
-      return failure instanceof Error ? failure.message : "Could not create the list.";
-    }
-  };
-
-  const renameList = async (name: string): Promise<string | null> => {
-    if (!selected) return null;
-
-    try {
-      const renamed = await renameTrackerList(selected.id, name);
-
-      setLists((current) => (current ?? []).map((item) => (item.id === renamed.id ? { ...item, name: renamed.name } : item)));
-
-      return null;
-    } catch (failure) {
-      if (signedOut(failure)) return null;
-
-      return failure instanceof Error ? failure.message : "Could not rename the list.";
-    }
-  };
-
-  const removeList = async () => {
-    if (!selected) return;
-    if (!(await ask({ title: `Delete the list "${selected.name}" and all its records?`, text: "This cannot be undone.", action: "Delete", danger: true }))) return;
-
-    setError("");
-    setNotice("");
-
-    try {
-      await deleteTrackerList(selected.id);
-
-      const rest = (lists ?? []).filter((item) => item.id !== selected.id);
-
-      setLists(rest);
-      choose(openFirst(inSpace(rest, active)));
-      setNotice("List deleted.");
-      loadLists(); // deleting the main list gives that role to another
-    } catch (failure) {
-      if (!signedOut(failure)) setError(failure instanceof Error ? failure.message : "Could not delete the list.");
-    }
-  };
-
-  const clearList = async () => {
-    if (!selected || selected.count === 0) return;
-
-    const what = selected.count === 1 ? "the 1 record" : `all ${selected.count} records`;
-    if (!(await ask({ title: `Delete ${what} in "${selected.name}"?`, text: "The list stays. This cannot be undone.", action: "Delete", danger: true }))) return;
-
-    setError("");
-    setNotice("");
-
-    try {
-      await clearTrackerList(selected.id);
-      setEditing(null);
-      setFormKey((key) => key + 1);
-      setNotice("All records deleted.");
-      load();
-      loadLists();
-    } catch (failure) {
-      if (!signedOut(failure)) setError(failure instanceof Error ? failure.message : "Could not delete the records.");
-    }
-  };
+  const { createList, renameList, removeList, clearList } = useListActions({
+    active, lists, setLists, selected, choose, openFirst: (rest) => openFirst(inSpace(rest, active)), signedOut, setError, setNotice,
+    reloadLists: loadLists,
+    onCleared: () => { setEditing(null); setFormKey((key) => key + 1); load(); },
+  });
 
   // Tick an item off or back on: shown at once, put back if the server refuses
   const tick = async (record: ExpenseRecord) => {
@@ -483,23 +308,6 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     }
     setGoals((current) => ({ ...current, [selectedId]: days }));
   };
-
-  const headline = (totals ?? []).reduce<Map<string, string[]>>((sums, line) => {
-    sums.set(line.unit, [...(sums.get(line.unit) ?? []), line.total]);
-    return sums;
-  }, new Map());
-
-  // Highest single amount, within the unit used most: currencies are not compared
-  const shownItems = list?.items ?? [];
-  const unitUse = new Map<string, number>();
-  for (const item of shownItems) unitUse.set(item.unit, (unitUse.get(item.unit) ?? 0) + 1);
-  const mainUnit = [...unitUse.keys()].sort((a, b) => unitUse.get(b)! - unitUse.get(a)!)[0] ?? "";
-  const highest = shownItems.filter((item) => item.unit === mainUnit)
-    .reduce<ExpenseRecord | null>((best, item) => (!best || Number(item.amount) > Number(best.amount) ? item : best), null);
-  const capped = !!list && list.matched > list.items.length;
-  const categoryCount = totals ? new Set(totals.map((line) => line.category)).size : null;
-  const bought = shownItems.filter((item) => item.done).length;
-  const waiting = loadError ? "–" : "…";
 
   const edit = (record: ExpenseRecord) => {
     setEditing(record);
@@ -566,102 +374,17 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
 
           {budget !== null && kind === "spending" && budget.list_id === selectedId && <BudgetSummary card={budget} />}
 
-          <section className="journal-card tracker-filters" aria-label="Filters">
-            <div className="journal-card-head">
-              <h2>Filters</h2>
-              {(filter !== "all" || custom || categoryText !== "") && (
-                <button type="button" className="doc-link"
-                  onClick={() => { setFilter("all"); setFrom(""); setTo(""); setCategoryText(""); setCategory(""); }}>
-                  Clear filters
-                </button>
-              )}
-            </div>
-            <div className="journal-filters" role="group" aria-label="Filter by date">
-              <span aria-hidden="true">Date</span>
-              {FILTERS.map((item) => (
-                <button key={item.id} type="button" aria-pressed={filter === item.id && !custom}
-                  onClick={() => { setFilter(item.id); setFrom(""); setTo(""); }}>
-                  {item.label}
-                </button>
-              ))}
-            </div>
-            <div className="expense-filter-row">
-              <div className="expense-field">
-                <label htmlFor="expense-from">From</label>
-                <input id="expense-from" type="date" value={from} max={to || undefined} aria-invalid={backwards} aria-describedby={backwards ? "expense-dates" : undefined} onChange={(event) => setFrom(event.target.value)} />
-              </div>
-              <div className="expense-field">
-                <label htmlFor="expense-to">To</label>
-                <input id="expense-to" type="date" value={to} min={from || undefined} aria-invalid={backwards} aria-describedby={backwards ? "expense-dates" : undefined} onChange={(event) => setTo(event.target.value)} />
-              </div>
-              <div className="expense-field">
-                <label htmlFor="expense-filter-category">Filter by category</label>
-                <input id="expense-filter-category" type="text" maxLength={40} autoComplete="off"
-                  value={categoryText} onChange={(event) => setCategoryText(event.target.value)} />
-              </div>
-            </div>
-            {backwards && <p className="expense-hint is-problem" id="expense-dates" role="alert">The From date is after the To date, so nothing can match.</p>}
-          </section>
+          <TrackerFilters
+            filter={filter} from={from} to={to} categoryText={categoryText}
+            onFilter={(next) => { setFilter(next); setFrom(""); setTo(""); }} onFrom={setFrom} onTo={setTo} onCategory={setCategoryText}
+            onClear={() => { setFilter("all"); setFrom(""); setTo(""); setCategoryText(""); setCategory(""); }}
+          />
 
           {!extra && (
-          <div className="tracker-stats">
-            <StatCard title={workout ? "Workouts" : checklist ? "Total price" : "Total spending"}
-              label={workout ? "Workouts logged" : "Total of this list"}
-              hint={rangeLabel}>
-              {workout ? (
-                <strong>{list ? list.matched : waiting}</strong>
-              ) : totals === null ? (
-                <p className="journal-empty">{loadError ? "Not loaded." : "Loading…"}</p>
-              ) : headline.size === 0 ? (
-                <p className="journal-empty">Nothing recorded in this range.</p>
-              ) : (
-                <p className="expense-headline-numbers">
-                  {[...headline.keys()].sort().map((unit) => (
-                    <strong key={unit}>{formatAmount(addAmounts(headline.get(unit)!)) + (unit ? " " + unit : "")}</strong>
-                  ))}
-                </p>
-              )}
-            </StatCard>
-            {workout ? (
-              <>
-                <StatCard title="Training days" hint="last 12 months">
-                  <strong>{training ? trainingDays(training.items).size : waiting}</strong>
-                </StatCard>
-                <StatCard title="Exercises" hint={rangeLabel}>
-                  <strong>{categoryCount ?? waiting}</strong>
-                </StatCard>
-                <StatCard title="Bests on record" hint="last 12 months">
-                  <strong>{training ? personalBests(training.items).length : waiting}</strong>
-                </StatCard>
-              </>
-            ) : (
-              <>
-                <StatCard title={checklist ? "Items" : "Total records"} hint={rangeLabel}>
-                  <strong>{list ? list.matched : waiting}</strong>
-                </StatCard>
-                {checklist ? (
-                  <>
-                    <StatCard title="Ticked off" hint={capped ? "of the newest " + shownItems.length : "bought so far"}>
-                      <strong>{list ? bought : waiting}</strong>
-                    </StatCard>
-                    <StatCard title="Still to buy" hint={capped ? "of the newest " + shownItems.length : "left on the list"}>
-                      <strong>{list ? shownItems.length - bought : waiting}</strong>
-                    </StatCard>
-                  </>
-                ) : (
-                  <>
-                    <StatCard title="Highest expense"
-                      hint={highest ? highest.category + (capped ? " (newest " + shownItems.length + ")" : "") + (unitUse.size > 1 ? " · " + (mainUnit || "no unit") + " only" : "") : rangeLabel}>
-                      <strong>{highest ? formatAmount(highest.amount) + (highest.unit ? " " + highest.unit : "") : list ? "–" : waiting}</strong>
-                    </StatCard>
-                    <StatCard title="Categories" hint={rangeLabel}>
-                      <strong>{categoryCount ?? waiting}</strong>
-                    </StatCard>
-                  </>
-                )}
-              </>
-            )}
-          </div>
+            <TrackerFigures
+              kind={kind} checklist={checklist} list={list} totals={totals} training={training?.items ?? null}
+              rangeLabel={rangeLabel} failed={loadError !== ""}
+            />
           )}
 
           {extra && kind && !(loadError && !overview) && (
@@ -718,41 +441,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
                 {list.total === 0 ? "No records yet. Add your first one above." : "No records match these filters."}
               </p>
             ) : (
-              <>
-              <div className={"tracker-table-head" + (checklist ? " has-ticks" : "")} aria-hidden="true">
-                {checklist && <span />}
-                <span>Date</span><span>{workout ? "Exercise" : kind === "habit" ? "Habit" : kind === "reading" ? "Title" : "Category"}</span><span>{workout ? "Details" : simple ? "" : "Amount"}</span><span>Actions</span>
-              </div>
-              <ul className={"expense-list tracker-table" + (checklist ? " has-ticks" : "")}>
-                {list.items.map((record) => (
-                  <li key={record.id} className={checklist && record.done ? "is-done" : undefined}>
-                    {checklist && (
-                      <input type="checkbox" className="expense-tick" checked={!!record.done}
-                        aria-label={`Mark ${record.category} as bought`} onChange={() => void tick(record)} />
-                    )}
-                    <time dateTime={record.entryDate}>{readableDate(record.entryDate)}</time>
-                    <div className="expense-list-main">
-                      <span>{record.category}</span>
-                      <strong>
-                        {workout
-                          ? describeWorkout(record) || "no details"
-                          : kind === "habit"
-                            ? "Done"
-                            : kind === "reading"
-                              ? "Finished"
-                              : checklist && Number(record.amount) === 0
-                            ? "no price yet"
-                            : formatAmount(record.amount) + (record.unit ? " " + record.unit : "")}
-                      </strong>
-                    </div>
-                    <div className="expense-list-actions">
-                      <button type="button" onClick={() => edit(record)}>Edit</button>
-                      <button type="button" onClick={() => void remove(record)}>Delete</button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-              </>
+              <RecordTable records={list.items} kind={kind} checklist={checklist} onTick={(record) => void tick(record)} onEdit={edit} onDelete={(record) => void remove(record)} />
             )}
             {list && list.matched > list.items.length && (
               <p className="journal-empty">Showing the newest {list.items.length} of {list.matched}. The totals cover all of them.</p>
