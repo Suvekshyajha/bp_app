@@ -539,6 +539,37 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
           {!(shownLists !== null && selected === null && active !== null) && (
           <>
 
+          <section className="journal-card" aria-label={editing ? "Change record" : "Add a record"}>
+            <div className="journal-card-head"><h2>{editing ? "Change record" : "Add a record"}</h2></div>
+            {simple ? (
+              <KindForm
+                key={formKey}
+                kind={kind as "habit" | "reading"}
+                editing={editing}
+                today={today}
+                saving={saving}
+                error={error}
+                suggestions={kind === "habit" ? [...new Set((overview?.items ?? []).map((item) => item.category))] : []}
+                onSave={save}
+                onCancel={() => { setEditing(null); setFormKey((key) => key + 1); setError(""); }}
+              />
+            ) : (
+            <ExpenseForm
+              key={formKey}
+              units={units}
+              editing={editing}
+              today={today}
+              saving={saving}
+              error={error}
+              priceOptional={checklist}
+              workout={workout}
+              onSave={save}
+              onCancel={() => { setEditing(null); setFormKey((key) => key + 1); setError(""); }}
+            />
+            )}
+            {notice && <p className="journal-restore" role="status">{notice}</p>}
+          </section>
+
           {budget !== null && kind === "spending" && budget.list_id === selectedId && <BudgetSummary card={budget} />}
 
           <section className="journal-card tracker-filters" aria-label="Filters">
@@ -671,37 +702,6 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
               }}
             />
           )}
-
-          <section className="journal-card" aria-label={editing ? "Change record" : "Add a record"}>
-            <div className="journal-card-head"><h2>{editing ? "Change record" : "Add a record"}</h2></div>
-            {simple ? (
-              <KindForm
-                key={formKey}
-                kind={kind as "habit" | "reading"}
-                editing={editing}
-                today={today}
-                saving={saving}
-                error={error}
-                suggestions={kind === "habit" ? [...new Set((overview?.items ?? []).map((item) => item.category))] : []}
-                onSave={save}
-                onCancel={() => { setEditing(null); setFormKey((key) => key + 1); setError(""); }}
-              />
-            ) : (
-            <ExpenseForm
-              key={formKey}
-              units={units}
-              editing={editing}
-              today={today}
-              saving={saving}
-              error={error}
-              priceOptional={checklist}
-              workout={workout}
-              onSave={save}
-              onCancel={() => { setEditing(null); setFormKey((key) => key + 1); setError(""); }}
-            />
-            )}
-            {notice && <p className="journal-restore" role="status">{notice}</p>}
-          </section>
 
           <section id="expense-records" className="journal-card" aria-label="Records">
             <div className="journal-card-head">
