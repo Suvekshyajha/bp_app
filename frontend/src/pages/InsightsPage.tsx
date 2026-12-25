@@ -72,6 +72,9 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
   const days = ready(data.days);
   const budgets = ready(data.budgets) ?? [];
 
+  // What the calendar and the day cannot show, so an empty day is never called empty by mistake
+  const missing = [(data.lists.status === "error" || data.records.status === "error") && "your lists", data.days.status === "error" && "your journal"].filter(Boolean).join(" and ");
+
   const loading = [data.lists, data.records, data.days, data.budgets].some((load) => load.status === "loading");
   const failed = [
     (data.lists.status === "error" || data.records.status === "error") && "your lists",
@@ -191,14 +194,15 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
               <div>
                 <h2 id="insights-calendar">Your month, day by day</h2>
                 <p className="insights-quiet">{name}. Choose a day to see what you saved.</p>
-                <MonthCalendar key={period.from} days={calendar} month={month} today={today} selected={day} onSelect={setDay} />
+                <MonthCalendar key={period.from} days={calendar} month={month} today={today} selected={day} onSelect={setDay} complete={!missing} />
               </div>
               {day ? (
                 <DayPanel
                   key={day} day={day} records={records?.items ?? []} lists={lists ?? []} spentIds={new Set(spending?.counted.map((record) => record.id))}
-                  written={days?.find((entry) => entry.date === day)?.count ?? 0} onLogout={onLogout}
+                  written={days?.find((entry) => entry.date === day)?.count ?? 0} missing={missing} onLogout={onLogout}
                 />
-              ) : <p className="insights-day insights-quiet">Nothing is marked in {name} yet. A day gets a mark when you spend, train or write.</p>}
+              ) : missing ? <p className="insights-day insights-quiet">Not loaded: {missing}. Use Try again at the top of the page.</p>
+                : <p className="insights-day insights-quiet">Nothing is marked in {name} yet. A day gets a mark when you spend, train or write.</p>}
             </section>
           )}
 

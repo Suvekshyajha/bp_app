@@ -291,6 +291,15 @@ describe("the calendar", () => {
     expect(document.activeElement).toBe(dayButton(24));
   });
 
+  it("never calls a day empty when something could not be loaded", () => {
+    give({ records: { status: "error" }, days: { status: "error" } });
+    open();
+
+    expect(screen.queryByText(/Nothing is marked/)).toBeNull();
+    expect(screen.getByText(/^Not loaded: your lists and your journal/)).toBeTruthy();
+    expect(screen.queryAllByRole("button", { name: /nothing marked/ })).toEqual([]);
+  });
+
   it("tries the journal again after a failure", async () => {
     getJournal.mockRejectedValueOnce(new Error("down"));
     open();

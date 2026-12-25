@@ -6,17 +6,18 @@ import { addDays, monthGrid, type Month } from "../../services/journalStats";
 const WEEKDAYS = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(undefined, { weekday: "short" }));
 const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 
-const labelFor = ({ day, spent, trained, wrote }: ActivityDay) =>
-  `${longDay(day)}: ${[spent && "spent money", trained && "trained", wrote && "wrote"].filter(Boolean).join(", ") || "nothing marked"}`;
+const labelFor = ({ day, spent, trained, wrote }: ActivityDay, complete: boolean) =>
+  `${longDay(day)}: ${[spent && "spent money", trained && "trained", wrote && "wrote"].filter(Boolean).join(", ") || (complete ? "nothing marked" : "not loaded")}`;
 
 // The month, always whole: a diamond on a day with spending, a circle on a day trained, a square on a day written.
 // Every day up to today can be chosen. The calendar is one stop for the Tab key; the arrow keys move inside it.
-export function MonthCalendar({ days, month, today, selected, onSelect }: {
+export function MonthCalendar({ days, month, today, selected, onSelect, complete = true }: {
   days: ActivityDay[];
   month: Month;
   today: string;
   selected: string | null;
   onSelect: (day: string) => void;
+  complete?: boolean; // false: something failed to load, so no mark does not mean an empty day
 }) {
   const grid = useRef<HTMLUListElement>(null);
   const [reached, setReached] = useState<string | null>(null); // the day the arrow keys are on
@@ -54,7 +55,7 @@ export function MonthCalendar({ days, month, today, selected, onSelect }: {
             <li key={entry.day}>
               <button
                 type="button" data-day={entry.day} disabled={entry.day > today} tabIndex={entry.day === stop ? 0 : -1}
-                aria-label={labelFor(entry)} aria-pressed={entry.day === selected} aria-current={entry.day === today ? "date" : undefined}
+                aria-label={labelFor(entry, complete)} aria-pressed={entry.day === selected} aria-current={entry.day === today ? "date" : undefined}
                 onClick={() => { setReached(entry.day); onSelect(entry.day); }}
               >
                 <span aria-hidden="true">{Number(entry.day.slice(8))}</span>

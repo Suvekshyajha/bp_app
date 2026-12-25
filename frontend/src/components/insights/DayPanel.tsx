@@ -33,12 +33,13 @@ const withoutPrice = (record: ExpenseRecord) =>
   Number(record.amount) > 0 ? money(record.amount, record.unit) + (record.unit.trim() ? ", no price" : ", no currency") : "No price";
 
 // Everything saved on one day. The records are already on the page; the journal is asked for that day only.
-export function DayPanel({ day, records, lists, spentIds, written, onLogout }: {
+export function DayPanel({ day, records, lists, spentIds, written, missing = "", onLogout }: {
   day: string;
   records: ExpenseRecord[]; // of any day
   lists: TrackerList[];
   spentIds: ReadonlySet<string>; // the records that count as money spent
   written: number; // journal entries that day
+  missing?: string; // what could not be loaded, in words
   onLogout: () => void;
 }) {
   const [attempt, setAttempt] = useState(0);
@@ -59,7 +60,8 @@ export function DayPanel({ day, records, lists, spentIds, written, onLogout }: {
     <section className="insights-day" aria-labelledby="insights-day">
       <h2 id="insights-day" aria-live="polite">{longDay(day)}</h2>
 
-      {mine.length === 0 && written === 0 && (
+      {missing && <p className="insights-quiet">Not loaded: {missing}. Something you saved on this day may be missing here.</p>}
+      {!missing && mine.length === 0 && written === 0 && (
         <p className="insights-quiet">
           Nothing saved on this day. <Link to="/expenses">Open the Tracker</Link> <Link to="/journal">Open the Journal</Link>
         </p>
