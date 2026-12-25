@@ -1,5 +1,6 @@
 import type { DateFilter } from "../services/journalText";
 import { MOODS } from "../services/journalStats";
+import { MoodFace } from "./MoodFace";
 
 const FILTERS: { id: DateFilter; label: string }[] = [
   { id: "all", label: "All" },
@@ -46,7 +47,7 @@ export function JournalFilters({ filter, onFilter, mood, onMood, tag: chosenTag,
               aria-pressed={mood === item.value}
               onClick={() => onMood(mood === item.value ? 0 : item.value)}
             >
-              {item.emoji}
+              <MoodFace value={item.value} />
             </button>
           ))}
         </div>

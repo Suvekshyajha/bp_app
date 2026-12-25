@@ -1,3 +1,4 @@
+import { MoodFace } from "../MoodFace";
 import { CLEAR, MIN_WEEKS, moodSplit, weekdayMood, weeklyMood } from "../../services/insightsMood";
 import { shortDay } from "../../services/insightsPeriod";
 import { MOODS } from "../../services/journalStats";
@@ -26,7 +27,7 @@ export function MoodCard({ days, trainingDays }: { days: JournalDay[]; trainingD
       {weeks.length >= MIN_WEEKS && (
         <div className="insights-mood">
           <div className="insights-mood-scale" aria-hidden="true">
-            {[...MOODS].reverse().map((mood) => <span key={mood.value}>{mood.emoji} <em>{mood.label}</em></span>)}
+            {[...MOODS].reverse().map((mood) => <span key={mood.value}><MoodFace value={mood.value} /> <em>{mood.label}</em></span>)}
           </div>
           <ul aria-label="Average mood by week">
             {weeks.map((week, index) => {

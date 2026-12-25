@@ -149,7 +149,7 @@
 /* Mood by week: 36px for each step of the scale, bars from zero */
 .insights-mood { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 14px; padding: 12px 0 28px; }
 .insights-mood-scale { display: flex; height: 144px; flex-direction: column; justify-content: space-between; color: var(--text-muted); font-size: var(--text-md); }
-.insights-mood-scale span { height: 0; line-height: 0; white-space: nowrap; }
+.insights-mood-scale span { display: flex; height: 0; align-items: center; gap: 6px; line-height: 0; white-space: nowrap; }
 .insights-mood-scale em { font-style: normal; }
 .insights-mood ul { display: flex; height: 180px; margin: 0; padding: 0; border-bottom: 1px solid var(--border); background: repeating-linear-gradient(to bottom, var(--border-soft) 0 1px, transparent 1px 36px); list-style: none; }
 .insights-mood li { position: relative; display: flex; min-width: 0; flex: 1 1 0; align-items: flex-end; justify-content: center; }

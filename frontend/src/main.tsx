@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { PageGuard } from "./components/PageGuard";
+import "@fontsource-variable/inter";
 import "./index.css";
 import "./study.css";
 import "./insights.css";

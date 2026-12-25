@@ -341,6 +341,19 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
           {!(shownLists !== null && selected === null && active !== null) && (
           <>
 
+          <TrackerFilters
+            filter={filter} from={from} to={to} categoryText={categoryText}
+            onFilter={(next) => { setFilter(next); setFrom(""); setTo(""); }} onFrom={setFrom} onTo={setTo} onCategory={setCategoryText}
+            onClear={() => { setFilter("all"); setFrom(""); setTo(""); setCategoryText(""); setCategory(""); }}
+          />
+
+          {!extra && (
+            <TrackerFigures
+              kind={kind} checklist={checklist} list={list} totals={totals} training={training?.items ?? null}
+              rangeLabel={rangeLabel} failed={loadError !== ""}
+            />
+          )}
+
           <section className="journal-card" aria-label={editing ? "Change record" : "Add a record"}>
             <div className="journal-card-head"><h2>{editing ? "Change record" : "Add a record"}</h2></div>
             {simple ? (
@@ -373,19 +386,6 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
           </section>
 
           {budget !== null && kind === "spending" && budget.list_id === selectedId && <BudgetSummary card={budget} />}
-
-          <TrackerFilters
-            filter={filter} from={from} to={to} categoryText={categoryText}
-            onFilter={(next) => { setFilter(next); setFrom(""); setTo(""); }} onFrom={setFrom} onTo={setTo} onCategory={setCategoryText}
-            onClear={() => { setFilter("all"); setFrom(""); setTo(""); setCategoryText(""); setCategory(""); }}
-          />
-
-          {!extra && (
-            <TrackerFigures
-              kind={kind} checklist={checklist} list={list} totals={totals} training={training?.items ?? null}
-              rangeLabel={rangeLabel} failed={loadError !== ""}
-            />
-          )}
 
           {extra && kind && !(loadError && !overview) && (
             <KindOverview

@@ -193,7 +193,7 @@ describe("the Insights page", () => {
     expect(tile("Spent")).toBe("Spent450 Rs200 Rs more than the same days in NovemberAlso 20 USD");
     expect(tile("Trained")).toBe("Trained1 day");
     expect(tile("Wrote")).toBe("Wrote4 days");
-    expect(tile("Mood")).toBe("Mood🙂 4.0 of 5Good");
+    expect(tile("Mood")).toBe("Mood4.0 of 5Good");
   });
 
   it("jumps from a tile to its part, with the keyboard too", () => {

@@ -92,11 +92,11 @@ export function ExpenseLists({
   const menuOpen = menuId !== null && menuId === selected?.id;
 
   return (
-    <section className="journal-card expense-lists" aria-label="Your lists">
+    <section className="expense-lists" aria-label="Your lists">
       <div className="tracker-lists-bar">
         <div className="expense-tabs" role="group" aria-label="Lists">
           {lists.map((item) => (
-            <button key={item.id} type="button" aria-pressed={item.id === selected?.id} onClick={() => { setMenuId(null); onSelect(item.id); }}>
+            <button key={item.id} type="button" title={item.name} aria-pressed={item.id === selected?.id} onClick={() => { setMenuId(null); onSelect(item.id); }}>
               {item.name} <span className="tracker-count">({item.count})</span>
             </button>
           ))}

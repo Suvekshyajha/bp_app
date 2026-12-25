@@ -153,7 +153,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
     },
     {
       id: "mood", label: "Mood",
-      value: shown(days, enoughMood ? `${moodFor(moodNow.mood)?.emoji ?? ""} ${moodNow.mood?.toFixed(1)} of 5` : period.whole ? "Too few days" : "Not yet"),
+      value: shown(days, enoughMood ? `${moodNow.mood?.toFixed(1)} of 5` : period.whole ? "Too few days" : "Not yet"),
       notes: enoughMood ? [moodFor(moodNow.mood)?.label ?? ""] : days && atNow ? [`Log ${plural(moodMissing, "more day", "more days")} to see it`] : [],
     },
   ];

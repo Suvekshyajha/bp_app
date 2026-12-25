@@ -1,4 +1,5 @@
 import { MOODS } from "../services/journalStats";
+import { MoodFace } from "./MoodFace";
 
 // How the user felt: one of five faces. Pressing the chosen one again clears it.
 export function MoodPicker({
@@ -18,7 +19,7 @@ export function MoodPicker({
           className={"mood-btn mood-" + mood.value + (value === mood.value ? " is-on" : "")}
           onClick={() => onChange(value === mood.value ? 0 : mood.value)}
         >
-          <span aria-hidden="true">{mood.emoji}</span>
+          <MoodFace value={mood.value} />
         </button>
       ))}
     </div>
