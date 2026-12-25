@@ -2,12 +2,14 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRightIcon } from "../components/Icons";
 import { ActivityCard } from "../components/insights/ActivityCard";
+import { BarList } from "../components/insights/BarList";
 import { BudgetsCard } from "../components/insights/BudgetsCard";
 import { KindsCard } from "../components/insights/KindsCard";
 import { MoneySection } from "../components/insights/MoneySection";
 import { MoodCard } from "../components/insights/MoodCard";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { isCurrency } from "../services/currencies";
+import { trainingRows } from "../services/insightsActivity";
 import { kindsSummary, thingTiles } from "../services/insightsKinds";
 import { MIN_WEEKS, moodBetween, weeklyMood } from "../services/insightsMood";
 import { periodOf, within } from "../services/insightsPeriod";
@@ -16,6 +18,7 @@ import { MIN_MOOD_DAYS, daysHeadline, moodSentence, plural, type Counted } from 
 import { monthOf, shiftMonth, type Month } from "../services/journalStats";
 import { localDate } from "../services/journalText";
 import { monthName } from "../services/monthLabel";
+import { describeWorkout } from "../services/workoutStats";
 import { useInsightsData, type Load } from "./useInsightsData";
 
 const sameMonth = (a: Month, b: Month) => a.year === b.year && a.month === b.month;
@@ -79,6 +82,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
     before: found.filter((day) => within(day, period.beforeFrom, period.beforeTo)).length,
   });
   const trained = trainingDays && trainingDays.size > 0 ? count([...trainingDays]) : null;
+  const training = workoutIds && records ? trainingRows(records.items, workoutIds, period) : [];
   const written = days?.filter((day) => day.count > 0).map((day) => day.date) ?? [];
   const wrote = written.length > 0 ? count(written) : null;
   const hasMood = Boolean(days?.some((day) => day.mood));
@@ -119,6 +123,12 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
       >
         {trained && <p className="insights-headline">{daysHeadline("trained", trained, period, name)}</p>}
         {trained && trained.now > 0 && <ActivityCard records={records?.items ?? []} workoutIds={workoutIds} days={null} month={month} today={today} />}
+        {training.length > 0 && (
+          <BarList
+            key={period.from} rows={training.map((row) => ({ title: row.exercise, value: plural(row.days, "day", "days"), size: row.days, entries: row.entries }))}
+            label="Training by exercise" what="exercises" tone="trained" describe={(entry) => describeWorkout(entry) || "Done"}
+          />
+        )}
         {tracked && (
           <div>
             <h3>Things you track</h3>

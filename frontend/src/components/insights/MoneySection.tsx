@@ -9,10 +9,10 @@ import { monthName } from "../../services/monthLabel";
 import type { BudgetCardData } from "../../types";
 import { UnitSwitch } from "../UnitSwitch";
 import { BudgetsCard } from "./BudgetsCard";
-import { EntryList, SpendingCard } from "./SpendingCard";
+import { SpendingCard } from "./SpendingCard";
 import { SpendingLine } from "./SpendingLine";
 
-export const MIN_SPENT_DAYS = 5; // days with spending before a line or an average a day says anything
+export const MIN_SPENT_DAYS = 5; // days with spending before a chart or an average a day says anything
 
 // What was spent, in one currency at a time: a sentence, one picture, and the budgets
 export function MoneySection({ spending, summary, units, unit, onUnit, period, month, unnamed, budgets, budgetsNow }: {
@@ -44,10 +44,7 @@ export function MoneySection({ spending, summary, units, unit, onUnit, period, m
       )}
 
       {summary && enough && spendingNotes(summary, unit, period).map((line) => <p key={line} className="insights-line">{line}</p>)}
-      {summary && entries.length > 0 && !enough && <EntryList key={unit + period.from} entries={entries} />}
-      {summary && enough && summary.rows.filter((row) => row.current !== "0").length > 1 && (
-        <SpendingCard key={unit + period.from} summary={summary} unit={unit} />
-      )}
+      {summary && entries.length > 0 && <SpendingCard key={unit + period.from} summary={summary} unit={unit} entries={entries} period={period} />}
 
       {waiting !== "0" && <p className="insights-quiet">Not counted: {money(waiting, unit)} on your checklists that is not ticked yet.</p>}
       {unnamed > 0 && (

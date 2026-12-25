@@ -55,6 +55,13 @@ describe("the Insights page", () => {
     expect(part("Habits").textContent).toMatch(/Meditate1 of 24 days/);
   });
 
+  it("opens an exercise to its days", () => {
+    open();
+    fireEvent.click(within(part("Habits")).getByRole("button", { name: /^Run1 day/ }));
+
+    expect(within(part("Habits")).getByRole("list", { name: "Run: entries" }).textContent).toMatch(/5 km$/);
+  });
+
   it("switches the currency inside Money only", () => {
     open();
     fireEvent.click(within(within(part("Money")).getByRole("group", { name: "Currency" })).getByRole("button", { name: "USD" }));
@@ -80,16 +87,15 @@ describe("the Insights page", () => {
     expect(headings()).toEqual(["Habits"]);
   });
 
-  it("lists the entries until five days have spending, then draws them", () => {
+  it("shows the categories from the first entry, and the line and a daily average from five days", () => {
     give({}, [LISTS[0]], [1, 2, 3, 4].map((day) => spent("a" + day, "Rs", day)), []);
     open();
-    expect(within(part("Money")).getByRole("list", { name: "What you spent" })).toBeTruthy();
+    expect(within(part("Money")).getByRole("list", { name: "Spending by category" })).toBeTruthy();
     expect(part("Money").textContent).not.toMatch(/Day by day|a day/);
 
     cleanup();
     give({}, [LISTS[0]], [1, 2, 3, 4, 5].map((day) => spent("a" + day, "Rs", day, day > 3 ? "Bus" : "Food")), []);
     open();
-    expect(within(part("Money")).queryByRole("list", { name: "What you spent" })).toBeNull();
     expect(within(part("Money")).getByRole("list", { name: "Spending by category" })).toBeTruthy();
     expect(within(part("Money")).getByText("Day by day")).toBeTruthy();
   });

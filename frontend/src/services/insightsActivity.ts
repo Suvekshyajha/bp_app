@@ -1,4 +1,5 @@
 import type { ExpenseRecord, JournalDay } from "../types";
+import { within, type Period } from "./insightsPeriod";
 import type { Month } from "./journalStats";
 
 export interface ActivityDay {
@@ -28,4 +29,31 @@ export function activityDays(
 
     return { day, trained: trained.has(day), wrote: wrote.has(day) };
   });
+}
+
+export interface TrainingRow {
+  exercise: string;
+  days: number; // two entries on one day are one day
+  entries: ExpenseRecord[]; // the newest first
+}
+
+// What was trained in the period, one row per exercise whatever its capitals, the one done on most days first
+export function trainingRows(records: ExpenseRecord[], workoutListIds: ReadonlySet<string>, period: Period): TrainingRow[] {
+  const found = new Map<string, ExpenseRecord[]>();
+
+  for (const record of records) {
+    if (record.listId === undefined || !workoutListIds.has(record.listId) || !within(record.entryDate, period.from, period.to)) continue;
+
+    const key = record.category.trim().toLowerCase();
+
+    found.set(key, [...(found.get(key) ?? []), record]);
+  }
+
+  return [...found.values()]
+    .map((entries) => ({
+      exercise: entries[0].category.trim(),
+      days: new Set(entries.map((entry) => entry.entryDate)).size,
+      entries: entries.sort((a, b) => (a.entryDate < b.entryDate ? 1 : a.entryDate > b.entryDate ? -1 : a.id < b.id ? -1 : 1)),
+    }))
+    .sort((a, b) => b.days - a.days || a.exercise.localeCompare(b.exercise));
 }

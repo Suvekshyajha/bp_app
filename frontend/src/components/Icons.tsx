@@ -86,6 +86,10 @@ export const ArrowRightIcon = () => (
   <Icon><path d="M5 12h14M13 6l6 6-6 6" /></Icon>
 );
 
+export const ChevronDownIcon = () => (
+  <Icon><path d="m6 9 6 6 6-6" /></Icon>
+);
+
 export const StopIcon = () => (
   <Icon><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" /></Icon>
 );

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ExpenseRecord, JournalDay } from "../types";
-import { activityDays } from "./insightsActivity";
+import { activityDays, trainingRows } from "./insightsActivity";
+import { periodOf } from "./insightsPeriod";
 
 const DEC = { year: 2026, month: 11 };
 const WORKOUT = new Set(["w1"]);
@@ -53,5 +54,18 @@ describe("activityDays", () => {
     const days = activityDays([rec("2026-12-02"), rec("2026-12-02")], WORKOUT, [], DEC);
 
     expect(days.filter((d) => d.trained)).toHaveLength(1);
+  });
+});
+
+describe("trainingRows", () => {
+  it("counts days for each exercise, joins its spellings and leaves out other lists and other months", () => {
+    const push = (entryDate: string) => ({ ...rec(entryDate), category: "Push ups" });
+    const rows = trainingRows(
+      [rec("2026-12-02"), rec("2026-12-02"), rec("2026-12-05"), { ...rec("2026-12-09"), category: "Run" }, push("2026-12-04"), rec("2026-11-30"), rec("2026-12-06", "s1")],
+      WORKOUT, periodOf(DEC, "2026-12-24"),
+    );
+
+    expect(rows.map((row) => [row.exercise.toLowerCase(), row.days, row.entries.length])).toEqual([["run", 3, 4], ["push ups", 1, 1]]);
+    expect(rows[0].entries[0].entryDate).toBe("2026-12-09");
   });
 });

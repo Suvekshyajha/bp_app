@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { periodOf } from "../../services/insightsPeriod";
-import { runningTotal, spendingSummary } from "../../services/insightsSpending";
+import { periodOf, shortDay } from "../../services/insightsPeriod";
+import { entriesOf, runningTotal, spendingSummary } from "../../services/insightsSpending";
 import type { ExpenseRecord } from "../../types";
 import { SpendingCard } from "./SpendingCard";
 import { SpendingLine } from "./SpendingLine";
@@ -10,7 +10,7 @@ const DEC = { ...periodOf({ year: 2026, month: 11 }, "2026-12-24"), against: "by
 let n = 0;
 const rec = (category: string, amount: string, entryDate: string): ExpenseRecord => ({ id: "r" + ++n, amount, unit: "rs", category, entryDate, listId: "s1" });
 const RECORDS = [rec("coffee", "60", "2026-12-05"), rec("coffee", "40", "2026-12-12"), rec("lunch", "300", "2026-12-05"), rec("coffee", "80", "2026-11-20"), rec("taxi", "120", "2026-11-03")];
-const card = (records: ExpenseRecord[]) => render(<SpendingCard summary={spendingSummary(records, DEC, "rs")} unit="rs" />);
+const card = (records: ExpenseRecord[]) => render(<SpendingCard summary={spendingSummary(records, DEC, "rs")} unit="rs" entries={entriesOf(records, "rs", DEC)} period={DEC} />);
 const rows = () => within(screen.getByRole("list", { name: "Spending by category" })).getAllByRole("listitem");
 
 afterEach(cleanup);
@@ -19,7 +19,22 @@ describe("where the money went", () => {
   it("shows each category with its amount and share, biggest first", () => {
     card(RECORDS);
 
-    expect(rows().map((row) => row.textContent)).toEqual(["Lunch300 Rs 75%", "Coffee100 Rs 25%"]);
+    expect(rows().map((row) => row.textContent)).toEqual(["Lunch300 Rs 75%", "Coffee100 Rs 25%20 Rs more than by 24 Nov"]);
+  });
+
+  it("opens a category to the entries behind it, one at a time, and closes it again", () => {
+    card(RECORDS);
+    const coffee = screen.getByRole("button", { name: /^Coffee/ });
+    expect(coffee.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(coffee);
+    const entries = within(screen.getByRole("list", { name: "Coffee: entries" })).getAllByRole("listitem");
+    expect(entries.map((entry) => entry.textContent)).toEqual([shortDay("2026-12-12") + "40 Rs", shortDay("2026-12-05") + "60 Rs"]); // not November's
+
+    fireEvent.click(screen.getByRole("button", { name: /^Lunch/ }));
+    expect(screen.queryByRole("list", { name: "Coffee: entries" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Lunch/ }));
+    expect(screen.queryByRole("list", { name: "Lunch: entries" })).toBeNull();
   });
 
   it("shows six categories first and the rest on a click", () => {
