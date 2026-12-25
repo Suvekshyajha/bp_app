@@ -32,6 +32,7 @@ import { addAmounts, monthlyTotals, monthsBack, type MonthTotal } from "../servi
 import { cleanCategory, formatAmount } from "../services/expenseText";
 import { dateRange, localDate, readableDate, type DateFilter } from "../services/journalText";
 import { describeWorkout, personalBests, trainingDays } from "../services/workoutStats";
+import { burst } from "../services/sparks";
 
 const SHOWN = 200; // the newest records listed; the totals always cover all of them
 const ALL_FROM = "1970-01-01";
@@ -296,6 +297,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     try {
       await saveRecord(crypto.randomUUID(), { amount: "1", unit: "", category: habit, entryDate: today, listId: selectedId });
       setNotice(`${habit} done today.`);
+      burst();
       load();
       loadLists();
     } catch (failure) {
@@ -452,6 +454,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
 
     try {
       await setRecordDone(record.id, done);
+      if (done) burst();
     } catch (failure) {
       show(!done);
       if (!signedOut(failure)) setTickError(failure instanceof Error ? failure.message : "Could not update the item.");

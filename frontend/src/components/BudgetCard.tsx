@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { burst } from "../services/sparks";
 import { UnauthorizedError, getBudget } from "../api";
 import type { BudgetCardData, BudgetItem, BudgetTickResult } from "../types";
 import { budgetAlert, formatAmount, hasNoPrice } from "./budgetCards";
@@ -68,6 +69,7 @@ export function BudgetCard({
 
         setPricing(null);
         setPrice("");
+        if (done) burst();
       })
       .catch((problem: unknown) => {
         if (problem instanceof UnauthorizedError) onAuthError?.();

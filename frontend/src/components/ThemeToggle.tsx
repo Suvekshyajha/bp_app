@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { flushSync } from "react-dom";
+import { revealFrom } from "../services/themeReveal";
 import { initialTheme, saveTheme } from "../services/theme";
 
 const iconProps = {
@@ -22,10 +24,11 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
       className={("theme-toggle " + className).trim()}
       aria-label={label}
       title={label}
-      onClick={() => {
-        saveTheme(next);
-        setTheme(next);
-      }}
+      onClick={(event) =>
+        revealFrom(event.currentTarget, () => {
+          saveTheme(next);
+          flushSync(() => setTheme(next));
+        })}
     >
       {theme === "dark" ? (
         <svg {...iconProps}>

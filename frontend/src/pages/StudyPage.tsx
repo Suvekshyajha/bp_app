@@ -10,6 +10,7 @@ import { SignedOutContext } from "../components/study/signedOut";
 import { SourcesPanel } from "../components/study/SourcesPanel";
 import { EmptyState, ErrorNote } from "../components/study/StudyNotes";
 import { WorkspaceShell } from "../components/WorkspaceShell";
+import { burst } from "../services/sparks";
 import { useStudyAsk } from "../hooks/useStudyAsk";
 import { useStudySession } from "../hooks/useStudySession";
 import { useStudySources } from "../hooks/useStudySources";
@@ -33,6 +34,14 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
     void reload();
   };
   const reviewing = tab === "review";
+  const finished = reviewing && !session.loading && !session.error && !current && session.position > 1; // cards were graded and none is left
+  const cheered = useRef(0); // coming back to the tab is not finishing again
+  useEffect(() => {
+    if (!finished || cheered.current === session.position) return;
+
+    cheered.current = session.position;
+    burst();
+  }, [finished, session.position]);
   const show = (id: Tab) => {
     setTab(id);
     setOpened((now) => (now.includes(id) ? now : [...now, id]));

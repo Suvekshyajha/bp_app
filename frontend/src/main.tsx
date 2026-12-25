@@ -7,6 +7,7 @@ import "./study.css";
 import "./insights.css";
 import "./system.css";
 import "./spaces.css";
+import "./touches.css";
 import { applyTheme, initialTheme } from "./services/theme";
 
 // Before the first paint, so a dark page does not flash light
