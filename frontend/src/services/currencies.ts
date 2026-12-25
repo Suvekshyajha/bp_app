@@ -27,6 +27,15 @@ const CURRENCIES = new Set([...FIRST, ...known().filter((code) => !ALSO_THINGS.i
 // Whether a unit is money ("Rs", "npr", "$") and not a quantity ("packets", "km"). No unit at all is neither.
 export const isCurrency = (unit: string): boolean => CURRENCIES.has(unit.trim().replace(/\.$/, "").toLowerCase());
 
+// How a currency is written on a page: "rs" as "Rs", "usd" as "USD". Any other unit stays as the user typed it.
+export function unitName(unit: string): string {
+  const key = unit.trim().replace(/\.$/, "").toLowerCase();
+
+  if (key === "rs") return "Rs";
+
+  return isCurrency(unit) && /^[a-z]{3}$/.test(key) ? key.toUpperCase() : unit;
+}
+
 export function currencyOptions(): { value: string; label: string }[] {
   const names = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(undefined, { type: "currency" }) : null;
   return [...new Set([...FIRST, ...known()])].map((code) => ({ value: code, label: nameOf(code, names) }));

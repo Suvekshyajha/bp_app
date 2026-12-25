@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { unitName } from "../../services/currencies";
 import type { Period } from "../../services/insightsPeriod";
 import { entriesOf, runningTotal, spentBetween, type Spending, type SpendingSummary } from "../../services/insightsSpending";
 import { money, plural, spendingNotes, spentHeadline } from "../../services/insightsSummary";
@@ -38,7 +39,7 @@ export function MoneySection({ spending, summary, units, unit, onUnit, period, m
       {units.length > 1 && (
         <div className="insights-currency">
           <span aria-hidden="true">Currency</span>
-          <UnitSwitch units={units} value={unit} onChange={onUnit} label="Currency" />
+          <UnitSwitch units={units} value={unit} onChange={onUnit} label="Currency" nameOf={unitName} />
         </div>
       )}
 

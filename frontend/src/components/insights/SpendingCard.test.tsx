@@ -19,7 +19,7 @@ describe("where the money went", () => {
   it("shows each category with its amount and share, biggest first", () => {
     card(RECORDS);
 
-    expect(rows().map((row) => row.textContent)).toEqual(["Lunch300 rs 75%", "Coffee100 rs 25%"]);
+    expect(rows().map((row) => row.textContent)).toEqual(["Lunch300 Rs 75%", "Coffee100 Rs 25%"]);
   });
 
   it("shows six categories first and the rest on a click", () => {
@@ -38,16 +38,16 @@ describe("spending through the month", () => {
       unit="rs" nowName="December 2026" beforeName="November 2026" perDay={400 / 24}
     />,
   );
-  const plot = () => screen.getByRole("group", { name: /Spending through December 2026: 400 rs in all/ });
+  const plot = () => screen.getByRole("group", { name: /Spending through December 2026: 400 Rs in all/ });
 
   it("reads a day with the arrow keys, starting at today, and has no number for a day to come", () => {
     line(RECORDS);
 
     fireEvent.keyDown(plot(), { key: "ArrowRight" });
-    expect(screen.getByRole("status").textContent).toBe("Day 24December 2026: 400 rsNovember 2026: 200 rs");
+    expect(screen.getByRole("status").textContent).toBe("Day 24December 2026: 400 RsNovember 2026: 200 Rs");
 
     fireEvent.keyDown(plot(), { key: "ArrowRight" });
-    expect(screen.getByRole("status").textContent).toBe("Day 25November 2026: 200 rs");
+    expect(screen.getByRole("status").textContent).toBe("Day 25November 2026: 200 Rs");
   });
 
   it("draws one line only when the month before has nothing", () => {
@@ -59,8 +59,8 @@ describe("spending through the month", () => {
   it("gives the amount a day and the same numbers as a table", () => {
     line(RECORDS);
 
-    expect(screen.getByText("That is about 17 rs a day.")).toBeTruthy();
+    expect(screen.getByText("That is about 17 Rs a day.")).toBeTruthy();
     const body = within(screen.getByRole("table", { name: "Spending by day", hidden: true })).getAllByRole("row", { hidden: true }).slice(1);
-    expect(body.map((row) => within(row).getAllByRole("cell", { hidden: true }).map((cell) => cell.textContent))).toEqual([["360 rs", "360 rs"], ["40 rs", "400 rs"]]);
+    expect(body.map((row) => within(row).getAllByRole("cell", { hidden: true }).map((cell) => cell.textContent))).toEqual([["360 Rs", "360 Rs"], ["40 Rs", "400 Rs"]]);
   });
 });

@@ -1,3 +1,4 @@
+import { unitName } from "../../services/currencies";
 import { budgetShare } from "../../services/insightsBudget";
 import type { BudgetCardData } from "../../types";
 import { budgetAlert, formatAmount } from "../budgetCards";
@@ -10,7 +11,8 @@ export function BudgetsCard({ budgets }: { budgets: BudgetCardData[] }) {
   return (
     <div className="insights-budgets">
       <ul aria-label="Budgets" className="insights-budget-list">
-        {budgets.map((card) => {
+        {budgets.map((found) => {
+          const card = { ...found, unit: unitName(found.unit), missing: found.missing.map(unitName) };
           const share = budgetShare(card);
           const alert = budgetAlert(card);
           const left = Math.abs(Number(card.remaining));

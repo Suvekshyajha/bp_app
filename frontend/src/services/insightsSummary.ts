@@ -1,3 +1,4 @@
+import { unitName } from "./currencies";
 import { formatAmount } from "./expenseText";
 import type { Period } from "./insightsPeriod";
 import type { SpendingSummary } from "./insightsSpending";
@@ -17,7 +18,7 @@ export const MIN_MOOD_DAYS = 3; // days with a mood before an average is shown
 const MOOD_STEP = 0.3; // a smaller difference is called the same
 const NOTABLE = 5; // percent of the spending before: a smaller change is not worth a sentence
 
-export const money = (amount: string, unit: string): string => formatAmount(amount.replace("-", "")) + (unit ? " " + unit : "");
+export const money = (amount: string, unit: string): string => formatAmount(amount.replace("-", "")) + (unit ? " " + unitName(unit) : "");
 export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 export const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 

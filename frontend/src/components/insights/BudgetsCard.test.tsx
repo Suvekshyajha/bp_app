@@ -18,16 +18,16 @@ describe("the budgets card", () => {
 
     expect(items()).toHaveLength(2);
     expect(items()[0].textContent).toMatch(/Groceries/);
-    expect(items()[0].textContent).toMatch(/4,200 of 5,000 rs/);
-    expect(items()[0].textContent).toMatch(/800 rs left/);
+    expect(items()[0].textContent).toMatch(/4,200 of 5,000 Rs/);
+    expect(items()[0].textContent).toMatch(/800 Rs left/);
     expect(within(items()[0]).getByRole("progressbar", { name: "Groceries: 84% of the budget used" }).getAttribute("aria-valuenow")).toBe("84");
-    expect(items()[1].textContent).toMatch(/15,000 rs left/);
+    expect(items()[1].textContent).toMatch(/15,000 Rs left/);
   });
 
   it("says Over budget in words, not only in colour, and fills the bar", () => {
     show(card({ spent: "6000", remaining: "-1000", over: true }));
 
-    expect(items()[0].textContent).toMatch(/Over budget by 1,000 rs/);
+    expect(items()[0].textContent).toMatch(/Over budget by 1,000 Rs/);
     expect(items()[0].textContent).not.toMatch(/left/);
     expect(within(items()[0]).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("100");
   });
@@ -35,14 +35,14 @@ describe("the budgets card", () => {
   it("shows what is planned on a checklist, and the warning when the rest would go over", () => {
     show(card({ checklist: true, spent: "4000", planned: "1500", remaining: "1000" }));
 
-    expect(items()[0].textContent).toMatch(/Planned 1,500 rs/);
-    expect(items()[0].textContent).toMatch(/would go over budget by 500 rs/);
+    expect(items()[0].textContent).toMatch(/Planned 1,500 Rs/);
+    expect(items()[0].textContent).toMatch(/would go over budget by 500 Rs/);
   });
 
   it("says which units are not counted yet because no rate was given", () => {
     show(card({ missing: ["usd", "eur"] }));
 
-    expect(items()[0].textContent).toMatch(/Not counted yet, no rate for: usd, eur/);
+    expect(items()[0].textContent).toMatch(/Not counted yet, no rate for: USD, EUR/);
   });
 
   it("explains that a budget covers everything saved in its list, not one month", () => {
