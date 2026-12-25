@@ -86,7 +86,7 @@ describe("the Insights page", () => {
     expect(headline("Money")).toBe("You spent 300 Rs in December 2026.");
     expect(part("Money").textContent).not.toMatch(/packets/);
     expect(part("Money").textContent).toMatch(/1 entry has no currency, so it is not counted/);
-    expect(part("Habits").textContent).toMatch(/From your spending listsMilk62 packetson 1 day/);
+    expect(part("Habits").textContent).toMatch(/Milk62 packetsOn 1 day/);
   });
 
   it("says that no money was saved when there are only quantities", () => {

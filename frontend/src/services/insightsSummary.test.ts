@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { periodOf } from "./insightsPeriod";
-import type { CategoryRow, SpendingSummary } from "./insightsSpending";
-import { changeText, daysChange, daysHeadline, moodSentence, spendingNotes, spentHeadline } from "./insightsSummary";
+import type { SpendingSummary } from "./insightsSpending";
+import { changeText, daysChange, daysHeadline, moodSentence, spentHeadline } from "./insightsSummary";
 
 const DEC = { ...periodOf({ year: 2026, month: 11 }, "2026-12-24"), against: "the same days in November" }; // the date format is the reader's own
 const NOV = { ...periodOf({ year: 2026, month: 10 }, "2026-12-24"), against: "October" };
-const row = (category: string, current: string, previous: string): CategoryRow => ({ category, current, previous, delta: String(Number(current) - Number(previous)), share: 10 });
-const summary = (total: string, before: string, ...rows: CategoryRow[]): SpendingSummary => ({ total, before, delta: String(Number(total) - Number(before)), perDay: 0, rows });
+const summary = (total: string, before: string): SpendingSummary => ({ total, before, delta: String(Number(total) - Number(before)), perDay: 0, rows: [] });
 
 describe("the sentence that starts a section", () => {
   it("says what was spent", () => {
@@ -37,19 +36,5 @@ describe("the sentence that starts a section", () => {
     expect(moodSentence({ mood: 4.2, days: 10 }, { mood: 3, days: 1 }, DEC)).toMatch(/from 10 days/);
     expect(moodSentence({ mood: 5, days: 2 }, { mood: 3, days: 9 }, DEC)).toBeNull();
     expect(moodSentence({ mood: null, days: 0 }, { mood: 3, days: 9 }, DEC)).toBeNull();
-  });
-});
-
-describe("what changed", () => {
-  it("names the biggest rise and the biggest fall", () => {
-    expect(spendingNotes(summary("1000", "1000", row("shopping", "500", "200"), row("food", "300", "250"), row("taxi", "200", "550")), "Rs", DEC)).toEqual([
-      "Shopping went up the most: 300 Rs more than the same days in November.", "Taxi went down the most: 350 Rs less than the same days in November.",
-    ]);
-  });
-
-  it("says nothing about small changes, nothing to compare with, or one category, which the headline already tells", () => {
-    expect(spendingNotes(summary("1000", "1000", row("food", "520", "500"), row("taxi", "480", "500")), "Rs", DEC)).toEqual([]);
-    expect(spendingNotes(summary("1000", "0", row("food", "600", "0"), row("taxi", "400", "0")), "Rs", DEC)).toEqual([]);
-    expect(spendingNotes(summary("1000", "200", row("food", "1000", "200")), "Rs", DEC)).toEqual([]);
   });
 });

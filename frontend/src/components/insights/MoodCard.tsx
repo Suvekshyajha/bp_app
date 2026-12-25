@@ -5,7 +5,7 @@ import type { JournalDay } from "../../types";
 
 const weekdayName = (weekday: number) => new Date(2024, 0, 1 + weekday).toLocaleDateString(undefined, { weekday: "long" }); // 1 Jan 2024 is a Monday
 
-// The average mood of each week on its 1 to 5 scale. The sentences under it appear only when there are enough days
+// The average mood of each week, a bar on its scale of 5. The sentences under it appear only when there are enough days
 // and the difference is clear, and say "tends to": two things that go together need not cause each other.
 export function MoodCard({ days, trainingDays }: { days: JournalDay[]; trainingDays: ReadonlySet<string> | null }) {
   const weeks = weeklyMood(days);
@@ -35,7 +35,7 @@ export function MoodCard({ days, trainingDays }: { days: JournalDay[]; trainingD
               return (
                 <li key={week.week} aria-label={spoken} title={spoken}>
                   {week.mood !== null && (
-                    <span className="insights-dot" style={{ bottom: 25 * (week.mood - 1) + "%" }} aria-hidden="true"><b>{week.mood.toFixed(1)}</b></span>
+                    <span className="insights-week" style={{ height: 20 * week.mood + "%" }} aria-hidden="true"><b>{week.mood.toFixed(1)}</b></span>
                   )}
                   {(weeks.length <= 5 || index % 4 === 0) && <small aria-hidden="true">{shortDay(week.week)}</small>}
                 </li>

@@ -11,6 +11,7 @@ export interface KindTile {
 export interface KindsList {
   listId: string;
   name: string;
+  kind: TrackerList["kind"]; // "spending": quantities saved in spending lists
   tiles: KindTile[]; // empty: nothing logged in the period
 }
 
@@ -26,7 +27,7 @@ export function kindsSummary(lists: TrackerList[], records: ExpenseRecord[], per
       const mine = records.filter((record) => record.listId === entry.id && record.entryDate <= period.to);
       const inPeriod = mine.filter((record) => within(record.entryDate, period.from, period.to));
 
-      return { listId: entry.id, name: entry.name, tiles: inPeriod.length ? tilesOf(entry.kind, mine, inPeriod, period) : [] };
+      return { listId: entry.id, name: entry.name, kind: entry.kind, tiles: inPeriod.length ? tilesOf(entry.kind, mine, inPeriod, period) : [] };
     });
 }
 

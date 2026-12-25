@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { unitName } from "../../services/currencies";
 import type { Period } from "../../services/insightsPeriod";
 import { entriesOf, runningTotal, spentBetween, type Spending, type SpendingSummary } from "../../services/insightsSpending";
-import { money, plural, spendingNotes, spentHeadline } from "../../services/insightsSummary";
+import { money, plural, spentHeadline } from "../../services/insightsSummary";
 import type { Month } from "../../services/journalStats";
 import { monthBounds, shiftMonth } from "../../services/journalStats";
 import { monthName } from "../../services/monthLabel";
@@ -43,7 +43,6 @@ export function MoneySection({ spending, summary, units, unit, onUnit, period, m
         </div>
       )}
 
-      {summary && enough && spendingNotes(summary, unit, period).map((line) => <p key={line} className="insights-line">{line}</p>)}
       {summary && entries.length > 0 && <SpendingCard key={unit + period.from} summary={summary} unit={unit} entries={entries} period={period} />}
 
       {waiting !== "0" && <p className="insights-quiet">Not counted: {money(waiting, unit)} on your checklists that is not ticked yet.</p>}
@@ -52,6 +51,13 @@ export function MoneySection({ spending, summary, units, unit, onUnit, period, m
           {plural(unnamed, "entry has", "entries have")} no currency, so {unnamed === 1 ? "it is" : "they are"} not counted.{" "}
           <Link to="/expenses">Add one in the Tracker</Link>
         </p>
+      )}
+
+      {budgets.length > 0 && (
+        <div>
+          <h3>{budgetsNow ? "Budgets" : "Budgets, as they are now"}</h3>
+          <BudgetsCard budgets={budgets} />
+        </div>
       )}
 
       {summary && spending && enough && (
@@ -63,13 +69,6 @@ export function MoneySection({ spending, summary, units, unit, onUnit, period, m
             unit={unit} nowName={monthName(month)} beforeName={monthName(before)} perDay={summary.perDay}
           />
         </details>
-      )}
-
-      {budgets.length > 0 && (
-        <div>
-          <h3>{budgetsNow ? "Budgets" : "Budgets, as they are now"}</h3>
-          <BudgetsCard budgets={budgets} />
-        </div>
       )}
     </div>
   );

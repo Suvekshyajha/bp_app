@@ -1,10 +1,19 @@
+import type { ReactNode } from "react";
+import { DumbbellIcon, PencilIcon, SmileIcon, WalletIcon } from "../Icons";
+
 export interface SummaryTile {
   id: "money" | "habits" | "journal" | "mood"; // the heading it jumps to: "insights-" + id
   label: string;
-  mark: "spent" | "trained" | "wrote" | null;
   value: string;
   notes: string[];
 }
+
+const LOOK: Record<SummaryTile["id"], { tone: string; icon: ReactNode }> = {
+  money: { tone: "is-money", icon: <WalletIcon /> },
+  habits: { tone: "is-trained", icon: <DumbbellIcon /> },
+  journal: { tone: "is-wrote", icon: <PencilIcon /> },
+  mood: { tone: "is-mood", icon: <SmileIcon /> },
+};
 
 // Moves the reader, and the keyboard, to a part of the page
 function jumpTo(id: string) {
@@ -20,8 +29,8 @@ export function SummaryTiles({ tiles }: { tiles: SummaryTile[] }) {
     <ul className="insights-summary" aria-label="Your month at a glance">
       {tiles.map((tile) => (
         <li key={tile.id}>
-          <button type="button" className={"is-" + (tile.mark ?? "mood")} onClick={() => jumpTo(tile.id)}>
-            <span className="insights-summary-label">{tile.mark && <i className={"mark mark-" + tile.mark} aria-hidden="true" />} {tile.label}</span>
+          <button type="button" className={LOOK[tile.id].tone} onClick={() => jumpTo(tile.id)}>
+            <span className="insights-summary-label">{LOOK[tile.id].icon} {tile.label}</span>
             <strong>{tile.value}</strong>
             {tile.notes.map((note) => <small key={note}>{note}</small>)}
           </button>

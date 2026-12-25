@@ -190,3 +190,31 @@ export const CheckIcon = () => (
 export const AlertIcon = () => (
   <Icon><path d="M12 4l9 15.5H3L12 4z" /><path d="M12 10v4M12 17h.01" /></Icon>
 );
+
+export const DumbbellIcon = () => (
+  <Icon><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11" /></Icon>
+);
+
+export const PencilIcon = () => (
+  <Icon><path d="M4 20l1-4.2L16.3 4.5a1.8 1.8 0 0 1 2.6 0l.6.6a1.8 1.8 0 0 1 0 2.6L8.2 19 4 20zM14.5 6.5l3 3" /></Icon>
+);
+
+export const SmileIcon = () => (
+  <Icon><circle cx="12" cy="12" r="8.5" /><path d="M8.5 14a4.2 4.2 0 0 0 7 0M9 9.5h.01M15 9.5h.01" /></Icon>
+);
+
+export const DropIcon = () => (
+  <Icon><path d="M12 3.5s6 6.2 6 10.5a6 6 0 0 1-12 0c0-4.3 6-10.5 6-10.5z" /></Icon>
+);
+
+export const MoonIcon = () => (
+  <Icon><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2z" /></Icon>
+);
+
+export const BookIcon = () => (
+  <Icon><path d="M12 6.5C10 5 7 4.7 3.5 5v13.5c3.5-.3 6.5 0 8.5 1.5 2-1.5 5-1.8 8.5-1.5V5C17 4.7 14 5 12 6.5zM12 6.5V20" /></Icon>
+);
+
+export const BoxIcon = () => (
+  <Icon><path d="M12 3.5l8 4.2v8.6l-8 4.2-8-4.2V7.7l8-4.2zM4 7.7l8 4.3 8-4.3M12 12v8.5" /></Icon>
+);

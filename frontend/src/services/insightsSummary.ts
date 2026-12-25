@@ -16,7 +16,6 @@ export interface MoodAverage {
 
 export const MIN_MOOD_DAYS = 3; // days with a mood before an average is shown
 const MOOD_STEP = 0.3; // a smaller difference is called the same
-const NOTABLE = 5; // percent of the spending before: a smaller change is not worth a sentence
 
 export const money = (amount: string, unit: string): string => formatAmount(amount.replace("-", "")) + (unit ? " " + unitName(unit) : "");
 export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -61,21 +60,4 @@ export function moodSentence(now: MoodAverage, before: MoodAverage, period: Peri
       : `${difference > 0 ? "better" : "lower"} than ${period.against}`;
 
   return `Your mood was ${now.mood.toFixed(1)} of 5 (${moodFor(now.mood)?.label ?? ""}), ${change}.`;
-}
-
-// The category that went up the most and the one that went down the most, when the change is worth a sentence
-export function spendingNotes(summary: SpendingSummary, unit: string, period: Period): string[] {
-  if (summary.before === "0" || summary.total === "0") return [];
-
-  const notable = summary.rows.filter((row) => 100 * Math.abs(Number(row.delta)) >= NOTABLE * Number(summary.before));
-  const up = notable.filter((row) => Number(row.delta) > 0).sort((a, b) => Number(b.delta) - Number(a.delta))[0];
-  const down = notable.filter((row) => Number(row.delta) < 0).sort((a, b) => Number(a.delta) - Number(b.delta))[0];
-
-  // With one category these would only say the headline again
-  if (summary.rows.length < 2) return [];
-
-  return [
-    up && `${capital(up.category)} went up the most: ${changeText(up.delta, unit, period.against)}.`,
-    down && `${capital(down.category)} went down the most: ${changeText(down.delta, unit, period.against)}.`,
-  ].filter((line): line is string => Boolean(line));
 }

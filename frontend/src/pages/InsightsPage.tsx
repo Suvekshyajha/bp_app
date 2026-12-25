@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRightIcon } from "../components/Icons";
+import { ArrowRightIcon, ChartIcon, DumbbellIcon, PencilIcon, WalletIcon } from "../components/Icons";
 import { BarList } from "../components/insights/BarList";
 import { BudgetsCard } from "../components/insights/BudgetsCard";
 import { KindsCard } from "../components/insights/KindsCard";
@@ -27,12 +27,13 @@ const sameMonth = (a: Month, b: Month) => a.year === b.year && a.month === b.mon
 const ready = <T,>(load: Load<T>): T | null => (load.status === "ready" ? load.data : null);
 
 // A question the page answers, with one small button that says where its numbers come from
-function Section({ id, title, info, children }: { id: string; title: string; info: string; children: ReactNode }) {
+function Section({ id, title, tone, icon, info, children }: { id: string; title: string; tone: string; icon: ReactNode; info: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
 
   return (
     <section className="insights-card" aria-labelledby={"insights-" + id}>
       <div className="insights-title">
+        <span className={"insights-icon " + tone}>{icon}</span>
         <h2 id={"insights-" + id} tabIndex={-1}>{title}</h2>
         <button type="button" className="insights-info" aria-label={`How ${title} is worked out`} aria-expanded={open} onClick={() => setOpen(!open)}>
           <span aria-hidden="true">i</span>
@@ -101,7 +102,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
   const things = spending ? thingTiles(spending.things, period) : [];
   const kinds = [
     ...(lists && records ? kindsSummary(lists, records.items, period) : []),
-    ...(things.length > 0 ? [{ listId: "things", name: "From your spending lists", tiles: things }] : []),
+    ...(things.length > 0 ? [{ listId: "things", name: "From your spending lists", kind: "spending" as const, tiles: things }] : []),
   ];
 
   // The calendar opens on the newest day with a mark, so there is something to read at once
@@ -133,22 +134,22 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
   const moodMissing = moodNow ? MIN_MOOD_DAYS - moodNow.days : 0;
   const tiles: SummaryTile[] = [
     {
-      id: "money", label: "Spent", mark: "spent", value: shown(spending, summary && summary.total !== "0" ? money(summary.total, unit) : period.whole ? "Nothing" : "Nothing yet"),
+      id: "money", label: "Spent", value: shown(spending, summary && summary.total !== "0" ? money(summary.total, unit) : period.whole ? "Nothing" : "Nothing yet"),
       notes: [
         summary && summary.before !== "0" ? capital(changeText(summary.delta, unit, period.against)) : "",
         others.length > 0 ? "Also " + others.map((entry) => money(entry.total, entry.unit)).join(" and ") : "",
       ].filter(Boolean),
     },
     {
-      id: "habits", label: "Trained", mark: "trained", value: shown(lists && records, trained?.now ? plural(trained.now, "day", "days") : none),
+      id: "habits", label: "Trained", value: shown(lists && records, trained?.now ? plural(trained.now, "day", "days") : none),
       notes: trained ? [capital(daysChange(trained, period))].filter(Boolean) : [],
     },
     {
-      id: "journal", label: "Wrote", mark: "wrote", value: shown(days, wrote?.now ? plural(wrote.now, "day", "days") : none),
+      id: "journal", label: "Wrote", value: shown(days, wrote?.now ? plural(wrote.now, "day", "days") : none),
       notes: wrote ? [capital(daysChange(wrote, period))].filter(Boolean) : [],
     },
     {
-      id: "mood", label: "Mood", mark: null,
+      id: "mood", label: "Mood",
       value: shown(days, enoughMood ? `${moodFor(moodNow.mood)?.emoji ?? ""} ${moodNow.mood?.toFixed(1)} of 5` : period.whole ? "Too few days" : "Not yet"),
       notes: enoughMood ? [moodFor(moodNow.mood)?.label ?? ""] : days && atNow ? [`Log ${plural(moodMissing, "more day", "more days")} to see it`] : [],
     },
@@ -160,7 +161,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
         <div className="insights-inner">
           <header className="insights-head">
             <div>
-              <h1>Insights</h1>
+              <h1><ChartIcon /> Insights</h1>
               <p>Your spending, habits and mood in one place, added up from what you saved.</p>
             </div>
 
@@ -190,7 +191,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
             <section className="insights-card insights-month" aria-labelledby="insights-calendar">
               <div>
                 <h2 id="insights-calendar">Your month, day by day</h2>
-                <p className="insights-quiet">Choose a day to see what you saved.</p>
+                <p className="insights-quiet">{name}. Choose a day to see what you saved.</p>
                 <MonthCalendar key={period.from} days={calendar} month={month} today={today} selected={day} onSelect={setDay} />
               </div>
               {day ? (
@@ -205,7 +206,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
           <div className="insights-columns">
             {spending && (
               <Section
-                id="money" title="Money"
+                id="money" title="Money" tone="is-money" icon={<WalletIcon />}
                 info={`Everything in your spending lists ${period.whole ? "that month" : "from the 1st up to today"} that has a currency, compared with ${same}. Checklist items count once you tick them. Currencies are never added together, and amounts such as packets are under Habits.`}
               >
                 {(summary || unnamed > 0 || moneyBudgets.length > 0) && (
@@ -223,7 +224,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
             <div className="insights-column">
               {lists && records && (
                 <Section
-                  id="habits" title="Habits"
+                  id="habits" title="Habits" tone="is-trained" icon={<DumbbellIcon />}
                   info={`Days with something in a workout list, compared with ${same}, and what your other lists come to. A longest run looks back 90 days at most.`}
                 >
                   {trained && <p className="insights-headline">{daysHeadline("trained", trained, period, name)}</p>}
@@ -247,7 +248,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
 
               {days && (
                 <Section
-                  id="journal" title="Journal and mood"
+                  id="journal" title="Journal and mood" tone="is-wrote" icon={<PencilIcon />}
                   info={`Days with a journal entry, compared with ${same}. Mood is the average of the moods in your journal, from 1 (very low) to 5 (great). The chart covers the 90 days up to the end of the month, and a pattern is mentioned only when enough days show it.`}
                 >
                   {wrote && <p className="insights-headline">{daysHeadline("wrote", wrote, period, name)}</p>}
