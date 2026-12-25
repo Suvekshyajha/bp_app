@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ask } from "../services/confirm";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import type { BudgetCardData, BudgetTickResult, FactProposal, Identity } from "../types";
 import {
   UnauthorizedError,
@@ -13,6 +13,7 @@ import {
 import { mergeCard, mergeCards } from "../components/budgetCards";
 import { isForgetCommand } from "../services/forgetCommand";
 import { RateLimitError, useChatSocket } from "../hooks/useChatSocket";
+import { useChatAddress } from "../hooks/useChatAddress";
 import { useConversations } from "../hooks/useConversations";
 import { useSideMenu } from "../hooks/useSideMenu";
 import { useSpace } from "../hooks/useSpace";
@@ -30,6 +31,7 @@ import { ContinuedFromLink } from "../components/ContinuedFromLink";
 import { DocumentPanel } from "../components/DocumentPanel";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { Toasts } from "../components/toasts";
+import { PrivacyNote } from "../components/PrivacyNote";
 import { MemoryPanel } from "../components/MemoryPanel";
 import { ThemeToggle } from "../components/ThemeToggle";
 import {
@@ -59,7 +61,8 @@ export function ChatPage({
     if (askedForNew) navigate(location.pathname, { replace: true, state: null });
   }, [askedForNew, location.pathname, navigate]);
 
-  const { spaces, active } = useSpace();
+  const { spaces, active, setActive } = useSpace();
+  const { chatId } = useParams();
 
   const {
     conversations,
@@ -76,7 +79,13 @@ export function ChatPage({
     addContinuedConversation,
     setConversationSpace,
     deleteConversation,
-  } = useConversations(onLogout, askedForNew, active);
+  } = useConversations(onLogout, askedForNew, active, chatId);
+
+  useChatAddress({
+    selectedId, conversations, status: listStatus, hasMore, loadingMore, loadMore,
+    select: selectConversation, create: createConversation,
+    inSpace: active !== null, leaveSpace: useCallback(() => setActive(null), [setActive]),
+  });
 
   const selectedConversation = conversations.find(
     (conversation) => conversation.id === selectedId,
@@ -467,6 +476,7 @@ export function ChatPage({
   );
 
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const closeMemory = useCallback(() => setMemoryOpen(false), []);
 
   // Messages about forgetting. Negative ids never clash with document notices.
@@ -856,6 +866,7 @@ export function ChatPage({
         id="composer-file-input"
         className="sr-only"
         type="file"
+        aria-label="Attach a file"
         accept={ACCEPTED_EXTENSIONS.join(",")}
         tabIndex={-1}
         onChange={(event) => {
@@ -952,6 +963,9 @@ export function ChatPage({
     setSidebarOpen(false);
   };
 
+  // An empty chat greets with a heading of its own
+  const ChatTitle = messages.length > 0 ? "h1" : "strong";
+
   return (
     <main className="chat-app">
       <button
@@ -994,6 +1008,8 @@ export function ChatPage({
         />
       </div>
 
+      {privacyOpen && <PrivacyNote onClose={() => setPrivacyOpen(false)} />}
+
       {memoryOpen && (
         <MemoryPanel
           onClose={closeMemory}
@@ -1014,13 +1030,13 @@ export function ChatPage({
           </button>
 
           <div className="topbar-title">
-            <span className="topbar-kicker">{chatSpace ? "SPACE: " + chatSpace.name : "YOUR WORKSPACE"}</span>
+            {chatSpace && <span className="topbar-kicker">Space: {chatSpace.name}</span>}
 
-            <strong>
+            <ChatTitle>
               {conversations.find(
                 (conversation) => conversation.id === selectedId,
               )?.title ?? "My Chat"}
-            </strong>
+            </ChatTitle>
           </div>
 
           <div className="topbar-actions">
@@ -1160,10 +1176,10 @@ export function ChatPage({
           </div>
 
           <p className="composer-disclaimer">
-            AI can make mistakes. Sources are shown as context, not verified
-            facts. Messages are stored encrypted, sent to outside AI services
-            (Groq and Google) to create replies, and may be recalled in your
-            other chats. Nobody monitors chats for emergencies.
+            AI can make mistakes. Nobody monitors chats for emergencies.{" "}
+            <button type="button" className="doc-link" onClick={() => setPrivacyOpen(true)}>
+              How your messages are used
+            </button>
           </p>
         </footer>
       </section>

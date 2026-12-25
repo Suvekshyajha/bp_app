@@ -210,40 +210,46 @@ export function FactApproval({
                   </label>
                   <div className="fact-approval-body">
                     <span className="record-proposal-fields">
-                      <input name="record-amount"
-                        className="fact-approval-input record-amount"
-                        type="text"
-                        inputMode="decimal"
-                        value={choice.amount}
-                        aria-label="Amount"
-                        aria-invalid={badAmount}
-                        disabled={busy || !choice.approve}
-                        onChange={(event) => change(position, { amount: event.target.value })}
-                      />
-                      <input name="record-unit"
-                        className="fact-approval-input record-unit"
-                        type="text"
-                        value={choice.unit}
-                        maxLength={MAX_UNIT_CHARS}
-                        placeholder="no unit"
-                        aria-label="Unit"
-                        disabled={busy || !choice.approve}
-                        onChange={(event) => change(position, { unit: event.target.value })}
-                      />
-                      <input name="record-category"
-                        className="fact-approval-input record-category"
-                        type="text"
-                        value={choice.category}
-                        maxLength={MAX_CATEGORY_CHARS}
-                        aria-label="Category"
-                        disabled={busy || !choice.approve}
-                        onChange={(event) => change(position, { category: event.target.value })}
-                      />
+                      <label className="record-field">
+                        <span>Amount</span>
+                        <input name="record-amount"
+                          className="fact-approval-input record-amount"
+                          type="text"
+                          inputMode="decimal"
+                          value={choice.amount}
+                          aria-invalid={badAmount}
+                          disabled={busy || !choice.approve}
+                          onChange={(event) => change(position, { amount: event.target.value })}
+                        />
+                      </label>
+                      <label className="record-field">
+                        <span>Unit</span>
+                        <input name="record-unit"
+                          className="fact-approval-input record-unit"
+                          type="text"
+                          value={choice.unit}
+                          maxLength={MAX_UNIT_CHARS}
+                          placeholder="no unit"
+                          disabled={busy || !choice.approve}
+                          onChange={(event) => change(position, { unit: event.target.value })}
+                        />
+                      </label>
+                      <label className="record-field">
+                        <span>Category</span>
+                        <input name="record-category"
+                          className="fact-approval-input record-category"
+                          type="text"
+                          value={choice.category}
+                          maxLength={MAX_CATEGORY_CHARS}
+                          disabled={busy || !choice.approve}
+                          onChange={(event) => change(position, { category: event.target.value })}
+                        />
+                      </label>
                     </span>
                     {item.detail_text && (
                       <span className="record-proposal-fields">
                         {WORKOUT_FIELDS.map(({ key, label, valid }) => (
-                          <label key={key} className="record-workout-field">
+                          <label key={key} className="record-field">
                             <span>{label}</span>
                             <input name={"record-" + key}
                               className="fact-approval-input"
@@ -259,15 +265,17 @@ export function FactApproval({
                         ))}
                       </span>
                     )}
-                    <span className="journal-proposal-date">
-                      <input name="record-date"
-                        type="date"
-                        value={choice.date}
-                        max={today}
-                        aria-label="Date"
-                        disabled={busy || !choice.approve}
-                        onChange={(event) => change(position, { date: event.target.value })}
-                      />
+                    <span className="record-proposal-day">
+                      <label className="record-field">
+                        <span>Date</span>
+                        <input name="record-date"
+                          type="date"
+                          value={choice.date}
+                          max={today}
+                          disabled={busy || !choice.approve}
+                          onChange={(event) => change(position, { date: event.target.value })}
+                        />
+                      </label>
                       {choice.date && (
                         <span>
                           {item.date_assumed && choice.date === item.date ? "Today (you didn't say a day)" : readableDate(choice.date)}
@@ -275,8 +283,8 @@ export function FactApproval({
                       )}
                     </span>
                     {item.list_name && (lists.length > 1 && item.op !== "update" ? (
-                      <label className="fact-approval-previous record-list">
-                        Save to{" "}
+                      <label className="record-field record-list">
+                        <span>Save to</span>
                         <select
                           name="record-list"
                           className="fact-approval-input"
@@ -293,7 +301,7 @@ export function FactApproval({
                     ))}
                     {item.previous && <span className="fact-approval-previous">Was: {item.previous}</span>}
                     {badAmount && (
-                      <span className="fact-approval-previous">Enter an amount above 0 with up to 2 decimals.</span>
+                      <span className="fact-approval-previous is-problem" role="alert">Enter an amount above 0 with up to 2 decimals.</span>
                     )}
                   </div>
                 </li>

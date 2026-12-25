@@ -134,7 +134,6 @@ export function MessageList({
         ) : messages.length === 0 ? (
           <section className="empty-state" aria-labelledby="welcome-title">
             <div className="empty-mark" aria-hidden="true"><LogoIcon /></div>
-            <p className="eyebrow">{displayName ? "A CLEARER PLACE TO THINK" : "INFOMATE"}</p>
             <h1 id="welcome-title">{displayName ? greetingFor(displayName, new Date()) : "A clearer place to think."}</h1>
             <p className="empty-copy">Ask a question. When it helps, related messages from your past conversations can add context.</p>
             <div className="prompt-list" aria-label="Example prompts">

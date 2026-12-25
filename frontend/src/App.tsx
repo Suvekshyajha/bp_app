@@ -162,7 +162,7 @@ export default function App() {
               : <Outlet />
           }
         >
-        <Route path="/chat" element={gate((me) => <ChatPage identity={me} onLogout={logOut} />)} />
+        <Route path="/chat/:chatId?" element={gate((me) => <ChatPage identity={me} onLogout={logOut} />)} />
         <Route path="/library" element={gate((me) => <LibraryPage displayName={me.displayName} onLogout={logOut} />)} />
         <Route path="/journal" element={gate((me) => <JournalPage displayName={me.displayName} onLogout={logOut} />)} />
         <Route path="/expenses" element={gate((me) => <ExpensePage displayName={me.displayName} onLogout={logOut} />)} />

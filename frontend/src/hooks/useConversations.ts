@@ -75,9 +75,11 @@ const loadPage = (spaceId: string | null, cursor?: string) =>
   spaceId ? getConversations(cursor, undefined, spaceId) : cursor ? getConversations(cursor) : getConversations();
 
 // startFresh: stay on the new blank chat instead of reopening the last one.
+// openId: the chat to open first (from the address) instead of the last one.
 // spaceId: list only that space's chats, and make new ones in it (null = all of them, new ones in no space).
-export function useConversations(onAuthError?: () => void, startFresh = false, spaceId: string | null = null) {
+export function useConversations(onAuthError?: () => void, startFresh = false, spaceId: string | null = null, openId?: string) {
   const [fresh] = useState(startFresh);
+  const firstRef = useRef(openId);
   // Start on a blank local chat. The server list is merged in when it arrives.
   const [initial, setInitial] = useState(() => newRecord(crypto.randomUUID(), spaceId));
   const [conversations, setConversations] = useState<Conversation[]>([initial]);
@@ -141,7 +143,8 @@ export function useConversations(onAuthError?: () => void, startFresh = false, s
 
         // Reopen the chat that was open last time (only if still on the blank
         // one). The blank start-up chat then leaves the list.
-        const saved = safeGetJson<string>(selectedKey());
+        const saved = firstRef.current ?? safeGetJson<string>(selectedKey());
+        firstRef.current = undefined;
         if (!fresh && saved && server.some((c) => c.id === saved) && selectedRef.current === initial.id) {
           setSelectedId(saved);
           setConversations((current) => withoutBlanks(current, saved));

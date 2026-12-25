@@ -30,6 +30,8 @@ function CitationElement(props: ComponentPropsWithoutRef<"cite">) {
 // user sees where it goes and nothing is loaded or clickable.
 const SAFE_MARKDOWN_COMPONENTS: Components = {
   cite: CitationElement,
+  // A wide block scrolls sideways: the keyboard has to reach it to do that
+  pre: ({ children }) => <pre tabIndex={0} role="region" aria-label="Code">{children}</pre>,
   img: ({ alt }) => <span>{alt ? `[image: ${alt}]` : "[image removed]"}</span>,
   a: ({ href, children }) => {
     // A bare URL (autolinked by remark-gfm) already shows its own address

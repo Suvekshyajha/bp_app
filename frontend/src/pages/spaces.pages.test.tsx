@@ -88,7 +88,7 @@ describe("the chat page", () => {
     open(page);
     await screen.findByText("exam chat");
     expect(screen.queryByText("home chat")).toBeNull();
-    expect(screen.getByText("SPACE: Exams")).toBeTruthy();
+    expect(screen.getByText("Space: Exams")).toBeTruthy();
     expect(await ask("hello")).toMatchObject({ query: "hello", space_id: "s1" });
   });
 

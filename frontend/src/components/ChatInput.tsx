@@ -1,6 +1,8 @@
 import { useRef, type ReactNode } from "react";
 import { ArrowUpIcon, StopIcon } from "./Icons";
 
+const MAX_CHARS = 4000;
+
 export function ChatInput({
   value,
   onChange,
@@ -35,7 +37,7 @@ export function ChatInput({
         ref={inputRef}
         id="chat-message-input"
         value={value}
-        onChange={(event) => onChange(event.target.value.slice(0, 4000))}
+        onChange={(event) => onChange(event.target.value.slice(0, MAX_CHARS))}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
@@ -43,14 +45,19 @@ export function ChatInput({
           }
         }}
         placeholder={sending ? "Type your next message while the answer is written…" : "Ask a question, or attach a document…"}
-        maxLength={4000}
+        maxLength={MAX_CHARS}
         rows={1}
         aria-describedby="chat-input-hint"
       />
       <div className="composer-footer">
         <div className="composer-tools">
           {tools}
-          <span id="chat-input-hint">Enter to send · Shift+Enter for a new line · 4,000 character limit</span>
+          <span id="chat-input-hint">Enter to send</span>
+          {value.length > MAX_CHARS - 500 && (
+            <span className="composer-count" role="status">
+              {value.length === MAX_CHARS ? "That is the most in one message" : `${MAX_CHARS - value.length} characters left`}
+            </span>
+          )}
         </div>
         {sending && onStop ? (
           <button className="send-button" type="button" onClick={onStop} aria-label="Stop generating">
