@@ -9,7 +9,7 @@ export interface Period {
   beforeFrom: string;
   beforeTo: string;
   whole: boolean; // two whole months
-  against: string; // "in November" or "by 24 Nov", after "more than" and "less than"
+  against: string; // "November" or "the same days in November", after "more than" and "less than"
 }
 
 const dateOf = (day: string) => new Date(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8)));
@@ -30,6 +30,6 @@ export function periodOf(month: Month, today: string): Period {
 
   return {
     from, to, days: Number(to.slice(8)), beforeFrom: before.from, beforeTo, whole,
-    against: whole ? "in " + dateOf(before.from).toLocaleDateString(undefined, { month: "long" }) : "by " + shortDay(beforeTo),
+    against: (whole ? "" : "the same days in ") + dateOf(before.from).toLocaleDateString(undefined, { month: "long" }),
   };
 }

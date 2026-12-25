@@ -22,27 +22,33 @@ export const money = (amount: string, unit: string): string => formatAmount(amou
 export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 export const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
-// "900 Rs less than by 24 Nov"
+// "900 Rs less than the same days in November"
 export function changeText(delta: string, unit: string, against: string): string {
-  if (delta === "0") return `the same as ${against}`;
+  if (delta === "0") return `no change from ${against}`;
 
   return `${money(delta, unit)} ${delta.startsWith("-") ? "less" : "more"} than ${against}`;
 }
 
-// One sentence starts each section. It compares only when there is something to compare with.
+// One sentence starts each section. The comparison stands in the tile at the top, so it is not said again here.
 export function spentHeadline(summary: SpendingSummary, unit: string, period: Period, month: string): string {
   if (summary.total === "0") return `Nothing spent in ${month}${period.whole ? "" : " yet"}.`;
 
-  return `You spent ${money(summary.total, unit)} in ${month}${summary.before === "0" ? "" : ", " + changeText(summary.delta, unit, period.against)}.`;
+  return `You spent ${money(summary.total, unit)} in ${month}.`;
 }
 
 export function daysHeadline(what: "trained" | "wrote", days: Counted, period: Period, month: string): string {
   if (days.now === 0) return `${what === "trained" ? "No training" : "Nothing written"} in ${month}${period.whole ? "" : " yet"}.`;
 
-  const difference = days.now - days.before;
-  const change = days.before === 0 ? "" : difference === 0 ? `, the same as ${period.against}` : `, ${Math.abs(difference)} ${difference > 0 ? "more" : "fewer"} than ${period.against}`;
+  return `You ${what} on ${plural(days.now, "day", "days")} in ${month}.`;
+}
 
-  return `You ${what} on ${plural(days.now, "day", "days")} in ${month}${change}.`;
+// "2 more than the same days in November"; empty when there is nothing to compare with
+export function daysChange(days: Counted, period: Period): string {
+  const difference = days.now - days.before;
+
+  if (days.before === 0) return "";
+
+  return difference === 0 ? `no change from ${period.against}` : `${Math.abs(difference)} ${difference > 0 ? "more" : "fewer"} than ${period.against}`;
 }
 
 // null while there are too few days with a mood for an average

@@ -1,5 +1,5 @@
 /* The Insights page. Its colours are the ones of .library-page in index.css. */
-.insights-inner { display: grid; max-width: 800px; gap: 22px; margin: 0 auto; padding: 26px clamp(14px, 2.4vw, 32px) 56px; }
+.insights-inner { display: grid; max-width: 1240px; gap: 22px; margin: 0 auto; padding: 26px clamp(14px, 2.4vw, 32px) 56px; }
 .insights-inner > * { min-width: 0; }
 .insights-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 24px; }
 .insights-head h1 { margin: 0; font-size: 32px; letter-spacing: -0.02em; line-height: 1.2; }
@@ -15,6 +15,27 @@
 .insights-quiet { margin: 0; color: var(--text-muted); font-size: 17px; line-height: 1.55; overflow-wrap: anywhere; }
 .insights-failed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 16px; border: 1px solid var(--error); border-radius: 14px; background: var(--error-soft); }
 .insights-failed p { margin: 0; color: var(--error-ink); font-size: 16px; }
+
+/* Four numbers that lead to their part of the page */
+.insights-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.insights-summary li { display: grid; }
+.insights-summary button { display: grid; min-width: 0; align-content: start; gap: 6px; padding: 18px 20px; border: 1px solid var(--border); border-top: 4px solid var(--tone, var(--text-muted)); border-radius: 16px; background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.insights-summary button:hover { border-color: var(--tone, var(--text-muted)); }
+.insights-summary .is-spent { --tone: var(--money); }
+.insights-summary-label { display: flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 650; }
+.insights-summary strong { font-size: 30px; font-weight: 760; letter-spacing: -0.02em; line-height: 1.15; overflow-wrap: anywhere; }
+.insights-summary small { font-size: 15px; line-height: 1.4; }
+
+/* Money beside habits and the journal; one column when there is no room */
+.insights-columns { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; gap: 22px; }
+.insights-columns > :only-child { grid-column: 1 / -1; }
+.insights-column { display: grid; min-width: 0; gap: 22px; }
+.insights-empty { display: grid; justify-items: start; gap: 12px; padding: 16px 18px; border: 1.5px dashed var(--border); border-radius: 13px; }
+.insights-empty p { margin: 0; font-size: 16px; line-height: 1.5; }
+.insights-action { display: inline-flex; min-height: 44px; align-items: center; padding: 0 18px; border-radius: 11px; background: var(--primary); color: var(--surface); font-size: 16px; font-weight: 650; text-decoration: none; }
+.insights-page :is(h2, h3)[tabindex] { scroll-margin-top: 24px; }
+@media (max-width: 1180px) { .insights-columns { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 860px) { .insights-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .insights-summary button { padding: 14px; } .insights-summary strong { font-size: 24px; } }
 
 /* Numbers of a list */
 .insights-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
@@ -36,8 +57,6 @@
 .insights-currency { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 17px; font-weight: 600; }
 .insights-card .insights-quiet a { display: inline-flex; min-height: 44px; align-items: center; color: var(--primary); font-weight: 650; }
 .insights-part { display: grid; min-width: 0; gap: 14px; }
-.insights-nothing p { margin: 0; font-size: 16px; line-height: 1.6; }
-.insights-nothing a { display: inline-flex; min-height: 44px; align-items: center; margin-right: 18px; color: var(--primary); font-weight: 650; }
 .insights-line { margin: 0; font-size: 17px; line-height: 1.55; }
 .insights-how { border-top: 1px solid var(--border-soft); }
 .insights-how summary { display: flex; min-height: 44px; align-items: center; color: var(--primary); font-size: 15px; font-weight: 600; cursor: pointer; }
@@ -48,8 +67,8 @@
 .insights-how th:first-child { font-weight: 600; text-align: left; }
 
 /* One colour for each thing the page is about; a shape or a word always goes with it */
-.insights-page { --money: #5146c8; --trained: #b04a08; --wrote: #0b6e6e; }
-:root[data-theme="dark"] .insights-page { --money: #b3aaff; --trained: #ffa869; --wrote: #5fd3cd; }
+.insights-page { --text-muted: #565158; --money: #5146c8; --trained: #b04a08; --wrote: #0b6e6e; }
+.insights-page:is(:root[data-theme="dark"] *) { --text-muted: #c6c2d8; --money: #b3aaff; --trained: #ffa869; --wrote: #5fd3cd; }
 .insights-page .is-money { --tone: var(--money); }
 .insights-page .is-trained { --tone: var(--trained); }
 .insights-page .is-wrote { --tone: var(--wrote); }
@@ -115,7 +134,7 @@
 .insights-mood-scale em { font-style: normal; }
 .insights-mood ul { display: flex; height: 180px; margin: 0; padding: 0; border-bottom: 1px solid var(--border); background: repeating-linear-gradient(to bottom, var(--border-soft) 0 1px, transparent 1px 45px); list-style: none; }
 .insights-mood li { position: relative; min-width: 0; flex: 1 1 0; }
-.insights-dot { position: absolute; left: 50%; box-sizing: content-box; width: 12px; height: 12px; border: 2px solid var(--surface); border-radius: 50%; background: var(--primary); transform: translate(-50%, 50%); }
+.insights-dot { position: absolute; left: 50%; box-sizing: content-box; width: 12px; height: 12px; border: 2px solid var(--surface); border-radius: 3px; background: var(--wrote); transform: translate(-50%, 50%); }
 .insights-dot b { position: absolute; bottom: 14px; left: 50%; font-size: 15px; font-variant-numeric: tabular-nums; transform: translateX(-50%); }
 .insights-mood small { position: absolute; top: calc(100% + 8px); left: 50%; color: var(--text-muted); font-size: 15px; transform: translateX(-50%); white-space: nowrap; }
 

@@ -8,6 +8,7 @@ import { DayPanel } from "../components/insights/DayPanel";
 import { MoneySection } from "../components/insights/MoneySection";
 import { MonthCalendar } from "../components/insights/MonthCalendar";
 import { MoodCard } from "../components/insights/MoodCard";
+import { SummaryTiles, type SummaryTile } from "../components/insights/SummaryTiles";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { isCurrency } from "../services/currencies";
 import { activityDays, trainingRows } from "../services/insightsActivity";
@@ -15,8 +16,8 @@ import { kindsSummary, thingTiles } from "../services/insightsKinds";
 import { MIN_WEEKS, moodBetween, weeklyMood } from "../services/insightsMood";
 import { periodOf, within } from "../services/insightsPeriod";
 import { spendingOf, spendingSummary, spendingUnits } from "../services/insightsSpending";
-import { MIN_MOOD_DAYS, daysHeadline, moodSentence, plural, type Counted } from "../services/insightsSummary";
-import { monthOf, shiftMonth, type Month } from "../services/journalStats";
+import { MIN_MOOD_DAYS, capital, changeText, daysChange, daysHeadline, money, moodSentence, plural, type Counted } from "../services/insightsSummary";
+import { monthOf, moodFor, shiftMonth, type Month } from "../services/journalStats";
 import { localDate } from "../services/journalText";
 import { monthName } from "../services/monthLabel";
 import { describeWorkout } from "../services/workoutStats";
@@ -32,7 +33,7 @@ function Section({ id, title, info, children }: { id: string; title: string; inf
   return (
     <section className="insights-card" aria-labelledby={"insights-" + id}>
       <div className="insights-title">
-        <h2 id={"insights-" + id}>{title}</h2>
+        <h2 id={"insights-" + id} tabIndex={-1}>{title}</h2>
         <button type="button" className="insights-info" aria-label={`How ${title} is worked out`} aria-expanded={open} onClick={() => setOpen(!open)}>
           <span aria-hidden="true">i</span>
         </button>
@@ -43,8 +44,18 @@ function Section({ id, title, info, children }: { id: string; title: string; inf
   );
 }
 
-// Worked out in the browser from what is already saved, never by the AI and never stored. A part that the user has
-// no list, budget or journal for is left out, and one that could not be read is named at the top.
+// What to do when a part has nothing to show yet
+function Empty({ text, to, action }: { text: string; to: string; action: string }) {
+  return (
+    <div className="insights-empty">
+      <p>{text}</p>
+      <Link className="insights-action" to={to}>{action}</Link>
+    </div>
+  );
+}
+
+// Worked out in the browser from what is already saved, never by the AI and never stored. A part with
+// nothing in it says what to do; one that could not be read is named at the top.
 export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => void; displayName?: string }) {
   const today = localDate(new Date());
   const thisMonth = monthOf(today);
@@ -87,7 +98,6 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
   const training = workoutIds && records ? trainingRows(records.items, workoutIds, period) : [];
   const written = days?.filter((day) => day.count > 0).map((day) => day.date) ?? [];
   const wrote = written.length > 0 ? count(written) : null;
-  const hasMood = Boolean(days?.some((day) => day.mood));
   const things = spending ? thingTiles(spending.things, period) : [];
   const kinds = [
     ...(lists && records ? kindsSummary(lists, records.items, period) : []),
@@ -111,56 +121,38 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
   const tracked = kinds.length > 0 || thingBudgets.length > 0;
   const same = period.whole ? "the whole month before" : "the same days of last month";
 
-  const sections = [
-    (summary || unnamed > 0 || moneyBudgets.length > 0) && (
-      <Section
-        key="money" id="money" title="Money"
-        info={`Everything in your spending lists ${period.whole ? "that month" : "from the 1st up to today"} that has a currency, compared with ${same}. Checklist items count once you tick them. Currencies are never added together, and amounts such as packets are under Habits.`}
-      >
-        <MoneySection
-          spending={spending} summary={summary} units={units} unit={unit} onUnit={setUnit} period={period} month={month}
-          unnamed={unnamed} budgets={moneyBudgets} budgetsNow={atNow}
-        />
-      </Section>
-    ),
-    (trained || tracked) && (
-      <Section
-        key="habits" id="habits" title="Habits"
-        info={`Days with something in a workout list, compared with ${same}, and what your other lists come to. A longest run looks back 90 days at most.`}
-      >
-        {trained && <p className="insights-headline">{daysHeadline("trained", trained, period, name)}</p>}
-        {training.length > 0 && (
-          <BarList
-            key={period.from} rows={training.map((row) => ({ title: row.exercise, value: plural(row.days, "day", "days"), size: row.days, entries: row.entries }))}
-            label="Training by exercise" what="exercises" tone="trained" describe={(entry) => describeWorkout(entry) || "Done"}
-          />
-        )}
-        {tracked && (
-          <div>
-            <h3>Things you track</h3>
-            {kinds.length > 0 && <KindsCard lists={kinds} />}
-            {thingBudgets.length > 0 && <BudgetsCard budgets={thingBudgets} />}
-          </div>
-        )}
-      </Section>
-    ),
-    days && (wrote || hasMood) && (
-      <Section
-        key="journal" id="journal" title="Journal and mood"
-        info={`Days with a journal entry, compared with ${same}. Mood is the average of the moods in your journal, from 1 (very low) to 5 (great). The chart covers the 90 days up to the end of the month, and a pattern is mentioned only when enough days show it.`}
-      >
-        {wrote && <p className="insights-headline">{daysHeadline("wrote", wrote, period, name)}</p>}
-        {mood && <p className="insights-line">{mood}</p>}
-        {!mood && moodNow && atNow && (
-          <p className="insights-quiet">
-            Mood: log {plural(MIN_MOOD_DAYS - moodNow.days, "more day", "more days")} to see this. <Link to="/journal">Open the Journal</Link>
-          </p>
-        )}
-        {moodChart && <MoodCard days={days} trainingDays={trainingDays} />}
-      </Section>
-    ),
-  ].filter(Boolean);
-  const nothing = !loading && failed.length === 0 && sections.length === 0;
+  const workoutHref = "/expenses" + (workouts[0] ? "?list=" + encodeURIComponent(workouts[0]) : "");
+  const others = spending
+    ? units.filter((entry) => entry !== unit).map((entry) => ({ unit: entry, total: spendingSummary(spending.counted, period, entry).total })).filter((entry) => entry.total !== "0")
+    : [];
+
+  // The month in four numbers. "Not loaded" is not "nothing": what failed is also named at the top.
+  const none = period.whole ? "None" : "None yet";
+  const shown = (ready: unknown, value: string) => (ready ? value : loading ? "…" : "Not loaded");
+  const enoughMood = moodNow !== null && moodNow.mood !== null && moodNow.days >= MIN_MOOD_DAYS;
+  const moodMissing = moodNow ? MIN_MOOD_DAYS - moodNow.days : 0;
+  const tiles: SummaryTile[] = [
+    {
+      id: "money", label: "Spent", mark: "spent", value: shown(spending, summary && summary.total !== "0" ? money(summary.total, unit) : period.whole ? "Nothing" : "Nothing yet"),
+      notes: [
+        summary && summary.before !== "0" ? capital(changeText(summary.delta, unit, period.against)) : "",
+        others.length > 0 ? "Also " + others.map((entry) => money(entry.total, entry.unit)).join(" and ") : "",
+      ].filter(Boolean),
+    },
+    {
+      id: "habits", label: "Trained", mark: "trained", value: shown(lists && records, trained?.now ? plural(trained.now, "day", "days") : none),
+      notes: trained ? [capital(daysChange(trained, period))].filter(Boolean) : [],
+    },
+    {
+      id: "journal", label: "Wrote", mark: "wrote", value: shown(days, wrote?.now ? plural(wrote.now, "day", "days") : none),
+      notes: wrote ? [capital(daysChange(wrote, period))].filter(Boolean) : [],
+    },
+    {
+      id: "mood", label: "Mood", mark: null,
+      value: shown(days, enoughMood ? `${moodFor(moodNow.mood)?.emoji ?? ""} ${moodNow.mood?.toFixed(1)} of 5` : period.whole ? "Too few days" : "Not yet"),
+      notes: enoughMood ? [moodFor(moodNow.mood)?.label ?? ""] : days && atNow ? [`Log ${plural(moodMissing, "more day", "more days")} to see it`] : [],
+    },
+  ];
 
   return (
     <WorkspaceShell current="insights" title="Insights" displayName={displayName} onLogout={onLogout}>
@@ -191,6 +183,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
             </div>
           )}
           {loading && <p className="insights-quiet" role="status">Adding up your month…</p>}
+          <SummaryTiles tiles={tiles} />
           {records?.capped && <p className="insights-quiet">Only your newest 1,000 records were read, so older days may be missing.</p>}
 
           {!loading && (
@@ -209,15 +202,72 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
             </section>
           )}
 
-          {nothing && (
-            <section className="insights-card insights-nothing">
-              <h2>Nothing to show for {monthName(month)}</h2>
-              <p>Save what you spend, train or do in the Tracker, or write in your Journal, and it is added up here.</p>
-              <p><Link to="/expenses">Open the Tracker</Link> <Link to="/journal">Open the Journal</Link></p>
-            </section>
-          )}
+          <div className="insights-columns">
+            {spending && (
+              <Section
+                id="money" title="Money"
+                info={`Everything in your spending lists ${period.whole ? "that month" : "from the 1st up to today"} that has a currency, compared with ${same}. Checklist items count once you tick them. Currencies are never added together, and amounts such as packets are under Habits.`}
+              >
+                {(summary || unnamed > 0 || moneyBudgets.length > 0) && (
+                  <MoneySection
+                    spending={spending} summary={summary} units={units} unit={unit} onUnit={setUnit} period={period} month={month}
+                    unnamed={unnamed} budgets={moneyBudgets} budgetsNow={atNow}
+                  />
+                )}
+                {(!summary || summary.total === "0") && (
+                  <Empty text="Save what you spend and see here where it goes, by category." to="/expenses" action="Add spending" />
+                )}
+              </Section>
+            )}
 
-          {sections}
+            <div className="insights-column">
+              {lists && records && (
+                <Section
+                  id="habits" title="Habits"
+                  info={`Days with something in a workout list, compared with ${same}, and what your other lists come to. A longest run looks back 90 days at most.`}
+                >
+                  {trained && <p className="insights-headline">{daysHeadline("trained", trained, period, name)}</p>}
+                  {training.length > 0 ? (
+                    <BarList
+                      key={period.from} rows={training.map((row) => ({ title: row.exercise, value: plural(row.days, "day", "days"), size: row.days, entries: row.entries }))}
+                      label="Training by exercise" what="exercises" tone="trained" describe={(entry) => describeWorkout(entry) || "Done"}
+                    />
+                  ) : workouts.length > 0
+                    ? <Empty text="Log a workout and its day is marked in your calendar." to={workoutHref} action="Log a workout" />
+                    : <Empty text="Make a workout list in the Tracker to see the days you train." to="/expenses" action="Open the Tracker" />}
+                  {tracked && (
+                    <div>
+                      <h3>Things you track</h3>
+                      {kinds.length > 0 && <KindsCard lists={kinds} />}
+                      {thingBudgets.length > 0 && <BudgetsCard budgets={thingBudgets} />}
+                    </div>
+                  )}
+                </Section>
+              )}
+
+              {days && (
+                <Section
+                  id="journal" title="Journal and mood"
+                  info={`Days with a journal entry, compared with ${same}. Mood is the average of the moods in your journal, from 1 (very low) to 5 (great). The chart covers the 90 days up to the end of the month, and a pattern is mentioned only when enough days show it.`}
+                >
+                  {wrote && <p className="insights-headline">{daysHeadline("wrote", wrote, period, name)}</p>}
+                  {!wrote?.now && <Empty text="Write a few lines and the day is marked in your calendar." to="/journal" action="Write in your journal" />}
+                  <div className="insights-part">
+                    <h3 id="insights-mood" tabIndex={-1}>Mood</h3>
+                    {mood && <p className="insights-line">{mood}</p>}
+                    {!mood && atNow && (
+                      <Empty
+                        text={`Choose a mood when you write. ${plural(moodMissing, "more day", "more days")} this month and your average shows here.`}
+                        to="/journal" action="Log mood"
+                      />
+                    )}
+                    {!mood && !atNow && <p className="insights-quiet">Too few days with a mood in {name} for an average.</p>}
+                    {moodChart && <MoodCard days={days} trainingDays={trainingDays} />}
+                  </div>
+                </Section>
+              )}
+            </div>
+          </div>
         </div>
       </main>
     </WorkspaceShell>

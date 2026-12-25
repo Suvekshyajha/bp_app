@@ -6,7 +6,7 @@ import type { ExpenseRecord } from "../../types";
 import { SpendingCard } from "./SpendingCard";
 import { SpendingLine } from "./SpendingLine";
 
-const DEC = { ...periodOf({ year: 2026, month: 11 }, "2026-12-24"), against: "by 24 Nov" };
+const DEC = { ...periodOf({ year: 2026, month: 11 }, "2026-12-24"), against: "the same days in November" };
 let n = 0;
 const rec = (category: string, amount: string, entryDate: string): ExpenseRecord => ({ id: "r" + ++n, amount, unit: "rs", category, entryDate, listId: "s1" });
 const RECORDS = [rec("coffee", "60", "2026-12-05"), rec("coffee", "40", "2026-12-12"), rec("lunch", "300", "2026-12-05"), rec("coffee", "80", "2026-11-20"), rec("taxi", "120", "2026-11-03")];
@@ -19,7 +19,7 @@ describe("where the money went", () => {
   it("shows each category with its amount and share, biggest first", () => {
     card(RECORDS);
 
-    expect(rows().map((row) => row.textContent)).toEqual(["Lunch300 Rs 75%", "Coffee100 Rs 25%20 Rs more than by 24 Nov"]);
+    expect(rows().map((row) => row.textContent)).toEqual(["Lunch300 Rs 75%", "Coffee100 Rs 25%20 Rs more than the same days in November"]);
   });
 
   it("opens a category to the entries behind it, one at a time, and closes it again", () => {
