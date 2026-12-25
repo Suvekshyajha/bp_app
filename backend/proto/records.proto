@@ -93,6 +93,16 @@ service RecordsService {
     // The cards made from a document go with it
     rpc DeleteStudyCardsForDocument (DeleteStudyCardsForDocumentRequest) returns (DeletedCountResponse);
 
+    // ---- Spaces: names of the user's own that lists, entries, documents and chats can be grouped under ----
+    // INVALID_ARGUMENT: the name or id is not valid; ALREADY_EXISTS: the name is in use (ignoring case);
+    // RESOURCE_EXHAUSTED: at the cap; NOT_FOUND: not the user's space
+    rpc CreateSpace (SpaceRequest) returns (Space);
+    rpc ListSpaces (UserRequest) returns (ListSpacesResponse);
+    rpc GetSpace (SpaceIdRequest) returns (Space);
+    rpc RenameSpace (SpaceRequest) returns (Space);
+    // Clears the tag on the lists and entries in it; never deletes them
+    rpc DeleteSpace (SpaceIdRequest) returns (DeletedResponse);
+
     rpc Health (HealthRequest) returns (HealthResponse);
 }
 
@@ -612,4 +622,27 @@ message DeleteStudyCardsForDocumentRequest {
 
 message DeletedCountResponse {
     int32 deleted = 1;
+}
+
+// ---------------------------------------------------------------- spaces
+
+message Space {
+    string id = 1;
+    string name = 2;
+    google.protobuf.Timestamp created_at = 3;
+}
+
+message SpaceRequest {
+    string user_id = 1;
+    string id = 2;
+    string name = 3;
+}
+
+message SpaceIdRequest {
+    string user_id = 1;
+    string id = 2;
+}
+
+message ListSpacesResponse {
+    repeated Space spaces = 1;   // the oldest first
 }

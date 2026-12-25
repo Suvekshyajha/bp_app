@@ -8,6 +8,17 @@ from common.database import UTCDateTime
 from database import Base
 
 
+class Space(Base):
+    """A name the user groups things under (see space_repo.py). The name is encrypted."""
+
+    __tablename__ = "spaces"
+
+    id = Column(String, primary_key=True)
+    user_id = Column(String, nullable=False, index=True)
+    name = Column(EncryptedText, nullable=False)
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+
+
 class JournalEntry(Base):
     """An entry the user wrote in their journal (see journal_repo.py)."""
 
@@ -27,6 +38,7 @@ class JournalEntry(Base):
     tags = Column(EncryptedText, nullable=True)  # a JSON list
     # For topic search (journal_search). Large, so read only when asked for
     vector = deferred(Column(EncryptedText, nullable=True))
+    space_id = Column(String, nullable=True, index=True)  # the user's space; NULL = no space
     created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
 
@@ -47,6 +59,7 @@ class TrackerList(Base):
     checklist = Column(Boolean, nullable=True)  # a spending list whose items are ticked off as bought
     budget = Column(EncryptedText, nullable=True)  # a decimal number as text; NULL = no budget
     budget_unit = Column(EncryptedText, nullable=True)  # "Rs"; NULL or "" = counts every record
+    space_id = Column(String, nullable=True, index=True)  # the user's space; NULL = no space
     created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
 
 

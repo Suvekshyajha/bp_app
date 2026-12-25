@@ -6,6 +6,7 @@ another service must not be able to store something invalid.
 """
 
 import re
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
@@ -16,6 +17,7 @@ MAX_DECIMALS = 4
 MAX_CATEGORY_CHARS = 40
 MAX_UNIT_CHARS = 20
 MAX_ID_CHARS = 64
+MAX_SPACE_NAME_CHARS = 40
 EARLIEST_DATE = date(1970, 1, 1)
 
 _CURRENCY = re.compile(r"[₹$€£\s]|^(?:rs\.?|inr|usd|eur|gbp)|(?:rs\.?|inr|usd|eur|gbp|rupees)$", re.IGNORECASE)
@@ -88,6 +90,16 @@ def identifier(value: str) -> str | None:
     short and made of plain characters, else None."""
 
     return value if value and len(value) <= MAX_ID_CHARS and re.fullmatch(r"[A-Za-z0-9_.:-]+", value) else None
+
+
+def space_name(raw: str) -> str | None:
+    """A space's name as it is saved: no hidden characters, one space between words. None when it is too long
+    or shows nothing (joiners are kept, because scripts such as Nepali need them, but do not count as a name)."""
+
+    clean = " ".join(strip_hidden_characters(raw or "").split())
+    visible = any(unicodedata.category(char) != "Cf" and not char.isspace() for char in clean)
+
+    return clean if visible and len(clean) <= MAX_SPACE_NAME_CHARS else None
 
 
 def study_today(value: str, now: date | None = None) -> date | None:

@@ -34,6 +34,8 @@ NEW_COLUMNS = [
     # (table, column, SQL type)
     ("study_cards", "topic", "TEXT"),
     ("study_cards", "origin", "VARCHAR"),
+    ("tracker_lists", "space_id", "VARCHAR"),
+    ("journal_entries", "space_id", "VARCHAR"),
 ]
 
 

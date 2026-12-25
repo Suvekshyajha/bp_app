@@ -18,6 +18,7 @@ import journal_repo
 import list_kinds
 import records_pb2
 import records_pb2_grpc
+import space_repo
 import study_repo
 import tracker_budget
 import tracker_lists
@@ -69,6 +70,10 @@ def _study(item: dict) -> records_pb2.StudyCard:
         topic=item["topic"], origin=item["origin"],
         due_on=_iso(item["due_on"]), interval_days=item["interval_days"], reps=item["reps"], lapses=item["lapses"],
     )
+
+
+def _space(item: dict) -> records_pb2.Space:
+    return records_pb2.Space(id=item["id"], name=item["name"], created_at=_stamp(item["created_at"]))
 
 
 def _detail(detail: dict | None) -> records_pb2.WorkoutDetail:
@@ -773,6 +778,75 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
         return records_pb2.DeletedCountResponse(
             deleted=await asyncio.to_thread(study_repo.delete_for_document, user, document),
         )
+
+    # ---------- Spaces ----------
+
+    @staticmethod
+    async def _space_id(request, context) -> str:
+        found = validation.identifier(request.id)
+
+        if found is None:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid space.")
+
+        return found
+
+    @staticmethod
+    async def _write_space(write, user: str, space: str, name: str, context) -> records_pb2.Space:
+        """Create or rename, with the reason when it is refused."""
+
+        try:
+            found = await asyncio.to_thread(write, user, space, name)
+        except space_repo.InvalidName:
+            await context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT,
+                f"A space needs a name of 1 to {validation.MAX_SPACE_NAME_CHARS} characters.",
+            )
+        except space_repo.NameTaken:
+            await context.abort(grpc.StatusCode.ALREADY_EXISTS, "You already have a space with that name.")
+        except space_repo.TooManySpaces:
+            await context.abort(
+                grpc.StatusCode.RESOURCE_EXHAUSTED,
+                f"You can have at most {space_repo.MAX_SPACES_PER_USER} spaces.",
+            )
+
+        if found is None:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Space not found.")
+
+        return _space(found)
+
+    async def CreateSpace(self, request, context):
+        user = await self._user(request, context)
+        space = await self._space_id(request, context)
+
+        return await self._write_space(space_repo.create, user, space, request.name, context)
+
+    async def RenameSpace(self, request, context):
+        user = await self._user(request, context)
+        space = await self._space_id(request, context)
+
+        return await self._write_space(space_repo.rename, user, space, request.name, context)
+
+    async def ListSpaces(self, request, context):
+        user = await self._user(request, context)
+        found = await asyncio.to_thread(space_repo.list_all, user)
+
+        return records_pb2.ListSpacesResponse(spaces=[_space(item) for item in found])
+
+    async def GetSpace(self, request, context):
+        user = await self._user(request, context)
+        space = await self._space_id(request, context)
+        found = await asyncio.to_thread(space_repo.get, user, space)
+
+        if found is None:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Space not found.")
+
+        return _space(found)
+
+    async def DeleteSpace(self, request, context):
+        user = await self._user(request, context)
+        space = await self._space_id(request, context)
+
+        return records_pb2.DeletedResponse(deleted=await asyncio.to_thread(space_repo.delete, user, space))
 
     async def Health(self, request, context):
         return records_pb2.HealthResponse(ok=True)
