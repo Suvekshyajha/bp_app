@@ -18,7 +18,7 @@ export function LoginPage({
 }: {
   onAuthenticated: (identity: Identity) => void;
 }) {
-  const [isSignup, setIsSignup] = useState(true);
+  const [isSignup, setIsSignup] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

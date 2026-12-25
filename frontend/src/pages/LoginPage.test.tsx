@@ -5,19 +5,19 @@ import { LoginPage } from "./LoginPage";
 
 afterEach(cleanup);
 
-// The page opens on "sign up"; "Log in" switches it
-const goToLogin = () => fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+// The page opens on "log in"; this switches it
+const goToSignup = () => fireEvent.click(screen.getByRole("button", { name: /sign up|create (an )?account/i }));
 
 describe("the Forgot password link on the login page", () => {
   it("is shown on the log in form and leads to the page that asks for an e-mail", () => {
     render(<MemoryRouter><LoginPage onAuthenticated={() => undefined} /></MemoryRouter>);
-    goToLogin();
 
     expect(screen.getByRole("link", { name: "Forgot your password?" }).getAttribute("href")).toBe("/forgot-password");
   });
 
   it("is not shown when creating an account", () => {
     render(<MemoryRouter><LoginPage onAuthenticated={() => undefined} /></MemoryRouter>);
+    goToSignup();
 
     expect(screen.queryByRole("link", { name: "Forgot your password?" })).toBeNull();
   });
@@ -30,7 +30,6 @@ describe("what the login keeps about the account", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok, json: async () => reply }));
     const onAuthenticated = vi.fn();
     render(<MemoryRouter><LoginPage onAuthenticated={onAuthenticated} /></MemoryRouter>);
-    goToLogin();
     fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "Asha@Example.com" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct-horse-battery" } });
     fireEvent.click(screen.getAllByRole("button", { name: /^Log in$/ }).at(-1)!);
@@ -69,6 +68,7 @@ describe("the invite code on the signup form", () => {
     );
     vi.stubGlobal("fetch", fetched);
     render(<MemoryRouter><LoginPage onAuthenticated={() => undefined} /></MemoryRouter>);
+    goToSignup();
     return fetched;
   }
 
@@ -117,7 +117,7 @@ describe("the invite code on the signup form", () => {
   it("is never on the log in form", async () => {
     open(says(true));
     await screen.findByLabelText("Invite code");
-    goToLogin();
+    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
 
     expect(screen.queryByLabelText(/Invite code/)).toBeNull();
   });
