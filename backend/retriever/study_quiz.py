@@ -98,7 +98,7 @@ def parse_questions(raw: str, group: list[dict]) -> list[dict]:
         passage = source_text(quote, text) if isinstance(quote, str) else None
 
         if (
-            not 1 <= len(question) <= study_gen.MAX_QUESTION_CHARS or study_gen.about_document(question) or not correct or len(different) < WRONG
+            not 1 <= len(question) <= study_gen.MAX_QUESTION_CHARS or study_gen.unfair(question, item) or not correct or len(different) < WRONG
             or not passage or not _numbers(correct) <= _numbers(text) or not _supported(correct, text)
         ):
             continue

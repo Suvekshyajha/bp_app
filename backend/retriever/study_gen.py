@@ -51,8 +51,10 @@ WIDEN_CHARS = 400               # how far a quote is widened, each way, to make 
 QUESTION_RULE = (
     "Ask about the subject, never about the document: not what is written on a page, line or slide, not what a "
     "heading, figure or table is called or shows, not how the text is ordered, and never a sentence with a missing "
-    "word. The student answers from memory, without seeing the notes. Bad: \"What is on line 3 of page 2?\", \"What "
-    "does this section describe?\". Good: a question on what something means, why it happens, how it works, how two "
+    "word. The student answers from memory, without seeing the notes or their pictures, so never ask about an image, "
+    "diagram or chart, and never for a value that can only be read off one. A passage marked kind=\"picture\" "
+    "describes a picture: ask about the idea it explains, or skip it. Bad: \"What is on line 3 of page 2?\", \"What "
+    "percentage is savings in this diagram?\", \"What does this section describe?\". Good: a question on what something means, why it happens, how it works, how two "
     "things differ, or how to use it.\n"
 )
 
@@ -277,6 +279,9 @@ def labelled(given, group: list[dict]) -> dict | None:
 
 
 _PLACE = r"(?:pages?|lines?|paragraphs?|slides?|sentences?|headings?|passages?|documents?|texts?|notes)"
+_KIND = r"(?:pie|bar|line|flow|column|block|circuit|venn)"
+_DRAWN = r"(?:images?|pictures?|photos?|photographs?|diagrams?|(?:flow)?charts?|infographics?|screenshots?|illustrations?|drawings?)"
+_PICTURE = rf"(?:{_DRAWN}|graphs?|tables?|figures?)"
 _ABOUT_DOCUMENT = re.compile(
     r"\b(?:pages?|lines?|paragraphs?|slides?|passages?|figures?|fig\.?|tables?)\s+(?:no\.?\s*|number\s+)?\d"
     r"|\bthis (?:page|line|paragraph|slide|sentence|heading|passage|document|text|section|chapter|figure|table)\b"
@@ -284,7 +289,18 @@ _ABOUT_DOCUMENT = re.compile(
     rf"|\b(?:first|second|third|fourth|fifth|last|next|top|bottom) {_PLACE} (?:on|of|in) (?:the|a|this|each) {_PLACE}\b"
     r"|\b(?:in|on|at) the (?:first|second|third|fourth|fifth|last|next|top|bottom) (?:page|line|paragraph|slide|sentence)\b"
     r"|\b(?:in|by|to|from|of) the (?:passages?|notes|text|document)\b(?!\s+(?:object|database|model|type))"
-    r"|\bthe passages?\b",
+    r"|\bthe passages?\b"
+    # Pictures. "Table", "graph" and "figure" are also things a subject is about, so they need clearer words.
+    rf"|\b(?:this|these|that|those|above|below|following|given) (?:{_KIND} )?{_PICTURE}\b"
+    rf"|\b(?:shown|seen|given|depicted|displayed|illustrated|pictured|labell?ed|written|drawn)\b.{{0,40}}\b(?:in|on|by) (?:the|an?|each) (?:{_KIND} )?{_PICTURE}\b"
+    rf"|\baccording to the (?:{_KIND} )?{_PICTURE}\b"
+    rf"|\bthe (?:{_KIND} )?{_DRAWN}\b(?! of\b)",
+    re.IGNORECASE,
+)
+# A question that only asks for a value or a look
+_ASKS_VALUE = re.compile(
+    r"\bhow (?:many|much)\b|\b(?:what|which)(?: is| are)?(?: the)?(?: exact| total)? "
+    r"(?:percent(?:age)?|per cent|numbers?|amounts?|shares?|values?|figures?|years?|dates?|colou?rs?|labels?)\b",
     re.IGNORECASE,
 )
 
@@ -294,6 +310,19 @@ def about_document(question: str) -> bool:
     asking about the subject. English only: in other languages the rule in the prompt has to do."""
 
     return bool(_ABOUT_DOCUMENT.search(question))
+
+
+def is_picture(item: dict) -> bool:
+    """Whether a passage is the description of a picture, written when the document was uploaded."""
+
+    return item["payload"].get("chunk_type") == "image_caption"
+
+
+def unfair(question: str, item: dict) -> bool:
+    """Whether nobody could answer the question from memory: it is about the document, or asks for a value that is
+    only written in a picture ("what percentage is savings?")."""
+
+    return about_document(question) or (is_picture(item) and bool(_ASKS_VALUE.search(question)))
 
 
 def beside(item: dict, group: list[dict]) -> str:
@@ -333,7 +362,7 @@ def parse_cards(raw: str, group: list[dict]) -> list[dict]:
         question, answer = _plain(given.get("question")), _answer_of(given, near)
         topic, quote = _plain(given.get("topic")), given.get("quote")
 
-        if not 1 <= len(question) <= MAX_QUESTION_CHARS or question.casefold() in seen or answer is None or about_document(question):
+        if not 1 <= len(question) <= MAX_QUESTION_CHARS or question.casefold() in seen or answer is None or unfair(question, item):
             continue
 
         passage = source_text(quote, text) if isinstance(quote, str) else None
@@ -439,7 +468,8 @@ def _body(group: list[dict]) -> str:
     for number, item in enumerate(group, start=1):
         section = _attribute(item["payload"].get("section_title"))
         lines.append(
-            f'<passage n="{number}"' + (f' section="{section}"' if section else "") + ">\n"
+            f'<passage n="{number}"' + (f' section="{section}"' if section else "")
+            + (' kind="picture"' if is_picture(item) else "") + ">\n"
             f'{_clean(item["payload"]["content"][:GROUP_CHARS])}\n</passage>'
         )
 

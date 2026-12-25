@@ -104,3 +104,11 @@ def test_a_quiz_asks_for_spare_questions_and_gives_no_more_than_wanted(monkeypat
 
     assert len(asyncio.run(study_quiz.make("u", ["d1"], 10))) == 10
     assert orders == ["Write 14 questions."]
+
+
+def test_a_quiz_does_not_ask_what_is_in_a_picture():
+    assert parse(one(question="What does this diagram show?")) == []
+
+    picture = {**GROUP[0], "payload": {**GROUP[0]["payload"], "chunk_type": "image_caption"}}
+    raw = json.dumps([one(question="How many leaves are there?"), one()])
+    assert [q["question"] for q in study_quiz.parse_questions(raw, [picture, *GROUP[1:]])] == [one()["question"]]

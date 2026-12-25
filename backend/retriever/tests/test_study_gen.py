@@ -201,6 +201,10 @@ def test_bad_lengths_and_duplicates_are_dropped_and_the_good_card_stays():
     "Which page describes leaves?", "What is stated in the second paragraph?", "What does Figure 4 show?", "What is shown in Table 2.1?",
     "According to the text, what do plants make?", "What is mentioned in the notes about plants?", "What does the passage say?",
     "What is the title of this document?", "What comes last in the document?",
+    "What percentage is savings in this diagram?", "How many percent of savings are in this image?", "What does the pie chart show?",
+    "What is shown in the graph?", "According to the bar chart, which month is highest?", "What colour is the box in the picture?",
+    "Which label is at the top of the diagram?", "What do these images show?", "What does the above table list?",
+    "What is depicted on the screenshot?", "Which part is labelled A in the figure?", "What is in the image on this page?",
 ])
 def test_a_question_about_the_document_and_not_the_subject_is_dropped(question):
     assert study_gen.about_document(question)
@@ -211,9 +215,43 @@ def test_a_question_about_the_document_and_not_the_subject_is_dropped(question):
     "What do plants make?", "What does the slope of a line show?", "How does a page table map memory?", "What does Section 80C allow?",
     "Which line is perpendicular to the base?", "Why is a hash table fast?", "What sentence did the court give?", "How long is a line of latitude?",
     "What is a document database?", "Which figure of speech compares two things?", "Where does a script tag go on the page?",
+    "What does a class diagram show?", "What is the image of a linear map?", "Why does the image of a convex lens turn upside down?",
+    "When is a bar chart better than a pie chart?", "What is a cycle in a graph?", "How does a primary key identify a row in the table?",
+    "What share of income should go to savings?", "How does the graph of a square function open?", "What is picture superiority?",
 ])
 def test_a_question_about_the_subject_stays(question):
     assert not study_gen.about_document(question)
+
+
+BUDGET = "A pie chart of a monthly budget. Needs 50%, wants 30%, savings 20%. Savings come first, before wants are paid."
+
+
+def picture(text=BUDGET):
+    item = chunk(0, text)
+    item["payload"]["chunk_type"] = "image_caption"
+    return item
+
+
+@pytest.mark.parametrize("question", [
+    "What percentage goes to savings?", "How many percent are wants?", "How much is spent on needs?", "What is the percentage of savings?",
+    "What number stands for savings?",
+])
+def test_a_value_is_not_read_off_a_picture(question):
+    card = reply(question=question, quote="Needs 50%, wants 30%, savings 20%.", summary="Savings 20%.")
+
+    assert study_gen.parse_cards(json.dumps([card]), [picture()]) == []
+    assert len(study_gen.parse_cards(json.dumps([card]), group_of(BUDGET))) == 1  # the notes themselves may be asked for a number
+
+
+def test_the_idea_of_a_picture_can_still_be_asked():
+    card = reply(question="Why do savings come before wants in a budget?", quote="Savings come first, before wants are paid.", summary="Savings come first.")
+
+    assert len(study_gen.parse_cards(json.dumps([card]), [picture()])) == 1
+
+
+def test_the_model_is_told_which_passage_is_a_picture():
+    assert 'kind="picture"' in study_gen._body([picture()])
+    assert "picture" not in study_gen._body(group_of(PLANTS))
 
 
 def test_an_answer_never_passes_the_limit():
