@@ -6,6 +6,8 @@ import { JournalMonth } from "../components/JournalMonth";
 import { MoodPicker } from "../components/MoodPicker";
 import { RichEditor } from "../components/RichEditor";
 import { TagInput } from "../components/TagInput";
+import { MoveToSpace } from "../components/MoveToSpace";
+import { useSpace } from "../hooks/useSpace";
 import { SummaryText } from "../components/SummaryText";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { plainText } from "../services/richText";
@@ -66,6 +68,7 @@ interface Draft {
   stored: boolean; // the server has this entry
   mood: number; // 1 to 5, 0 = none given
   tags: string[];
+  spaceId?: string | null; // of an entry the server has
 }
 
 const freshDraft = (): Draft => ({
@@ -77,6 +80,8 @@ const message = (failure: unknown, fallback: string) =>
   failure instanceof Error && !failure.message.startsWith("HTTP ") ? failure.message : fallback;
 
 export function JournalPage({ displayName, onLogout }: { displayName: string; onLogout: () => void }) {
+  const { active } = useSpace();
+  const inSpace = active ? { spaceId: active } : {}; // added to what is asked of the server
   const [draft, setDraft] = useState(freshDraft);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -116,7 +121,26 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   // Tags of older entries, fetched only when asked for
   const [olderTags, setOlderTags] = useState<string[]>([]);
 
-  const keyFor = (words: string) => JSON.stringify([words, words ? mode : "", filter, showAll, moodFilter, tagFilter, selectedDay]);
+  const keyFor = (words: string) => JSON.stringify([words, words ? mode : "", filter, showAll, moodFilter, tagFilter, selectedDay, active]);
+
+  // Another space: nothing on screen may be left over from the one before
+  const [shownSpace, setShownSpace] = useState(active);
+  if (shownSpace !== active) {
+    setShownSpace(active);
+    setLatest(null);
+    setResults({});
+    setMonthResult(null);
+    setStreakDays(null);
+    setOlderTags([]);
+    setTagFilter("");
+    setSelectedDay(null);
+    setSummary(null);
+  }
+
+  useEffect(() => {
+    summaryTurn.current += 1; // a summary still being written was for the other space
+  }, [active]);
+
   const typed = query.trim();
   const wantedKey = keyFor(typed);
   const known = results[wantedKey];
@@ -130,6 +154,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   const range = selectedDay ? { from: selectedDay, to: selectedDay } : dateRange(filter, new Date());
   const fits =
     sending && !typed &&
+    (!active || sending.item.spaceId === active) &&
     (!moodFilter || sending.item.mood === moodFilter) &&
     (!tagFilter || (sending.item.tags ?? []).includes(tagFilter)) &&
     (!range.from || sending.item.entryDate >= range.from) &&
@@ -159,7 +184,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
 
   useEffect(() => {
     let current = true; // a slower, older answer must not replace a newer one
-    const key = JSON.stringify([search, search ? mode : "", filter, showAll, moodFilter, tagFilter, selectedDay]);
+    const key = JSON.stringify([search, search ? mode : "", filter, showAll, moodFilter, tagFilter, selectedDay, active]);
 
     getJournal({
       query: search,
@@ -168,6 +193,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
       ...(moodFilter ? { mood: moodFilter } : {}),
       ...(tagFilter ? { tag: tagFilter } : {}),
       limit: showAll ? ALL : RECENT,
+      ...(active ? { spaceId: active } : {}),
     })
       .then((found) => {
         if (!current) return;
@@ -182,16 +208,16 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     return () => {
       current = false;
     };
-  }, [search, mode, filter, showAll, moodFilter, tagFilter, selectedDay, version, signedOut]);
+  }, [search, mode, filter, showAll, moodFilter, tagFilter, selectedDay, active, version, signedOut]);
 
   // The days of the month on the calendar (dates and moods only, never text)
-  const monthKey = shownMonth.year + "-" + shownMonth.month + "-" + version;
+  const monthKey = shownMonth.year + "-" + shownMonth.month + "-" + version + "-" + (active ?? "");
 
   useEffect(() => {
     let current = true;
     const { from, to } = monthBounds(shownMonth);
 
-    getJournalDays(from, to)
+    (active ? getJournalDays(from, to, active) : getJournalDays(from, to))
       .then((days) => current && setMonthResult({ key: monthKey, days, failed: false }))
       .catch((failure: unknown) => {
         if (current && !signedOut(failure)) setMonthResult({ key: monthKey, days: [], failed: true });
@@ -200,14 +226,16 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     return () => {
       current = false;
     };
-  }, [shownMonth, monthKey, signedOut]);
+  }, [shownMonth, monthKey, active, signedOut]);
 
   // Every day with an entry in the past year, for the count of days in a row
   useEffect(() => {
     let current = true;
     const today = localDate(new Date());
 
-    getJournalDays(addDays(today, -400), today)
+    const since = addDays(today, -400);
+
+    (active ? getJournalDays(since, today, active) : getJournalDays(since, today))
       .then((days) => current && setStreakDays(new Set(days.map((day) => day.date))))
       .catch((failure: unknown) => {
         signedOut(failure); // otherwise the count is simply not shown
@@ -216,7 +244,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     return () => {
       current = false;
     };
-  }, [version, signedOut]);
+  }, [version, active, signedOut]);
 
   // After a change to the journal every earlier answer is out of date
   const reload = () => {
@@ -227,7 +255,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
   };
 
   const loadAllTags = () => {
-    getJournal({ limit: ALL })
+    getJournal({ limit: ALL, ...inSpace })
       .then((found) => setOlderTags([...new Set(found.items.flatMap((item) => item.tags ?? []))]))
       .catch((failure: unknown) => {
         signedOut(failure); // the tags on screen stay as they are
@@ -353,7 +381,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     setSummary({ label, state: "loading" });
 
     try {
-      const result = await summarizeJournal(scope);
+      const result = await summarizeJournal(scope.entryId ? scope : { ...scope, ...inSpace });
       if (turn === summaryTurn.current) setSummary({ label, state: "done", result });
     } catch (failure) {
       if (turn !== summaryTurn.current || signedOut(failure)) return;
@@ -376,7 +404,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     setExportProblem(null);
 
     try {
-      const entries = await fetchAllEntries((done, total) => setExporting({ done, total }));
+      const entries = await fetchAllEntries((done, total) => setExporting({ done, total }), active);
       const today = localDate(new Date());
 
       if (kind === "markdown") downloadText("journal-" + today + ".md", toMarkdown(entries, readableDate(today)));
@@ -406,7 +434,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     if (item.content || (item.content === "" && !item.preview)) {
       show({
         id: item.id, title: item.title, content: item.content ?? "", entryDate: item.entryDate, stored: true,
-        mood: item.mood ?? 0, tags: item.tags ?? [],
+        mood: item.mood ?? 0, tags: item.tags ?? [], spaceId: item.spaceId,
       });
       return;
     }
@@ -435,12 +463,14 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
     const item = {
       id: sent.id, title: sent.title.trim(), entryDate: sent.entryDate,
       preview: plainText(sent.content), content: sent.content, mood: sent.mood || null, tags: sent.tags,
+      spaceId: sent.stored ? sent.spaceId : active,
     };
     setSending({ item, isNew: !sent.stored });
 
     try {
       await saveJournalEntry(sent.id, {
         title: sent.title, content: sent.content, entryDate: sent.entryDate, mood: sent.mood, tags: sent.tags,
+        ...(sent.stored ? {} : inSpace),
       });
       // Ready for the next entry; the saved one is in the list
       setDraft(freshDraft());
@@ -452,7 +482,8 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
       titleRef.current?.focus();
       // Kept in the list while it is fetched again
       const inView = (!range.from || item.entryDate >= range.from) && (!range.to || item.entryDate <= range.to);
-      if (latest && !typed && inView) setLatest(withEntry(latest, item, !sent.stored, most));
+      const here = !active || item.spaceId === active;
+      if (latest && !typed && inView && here) setLatest(withEntry(latest, item, !sent.stored, most));
       reload();
     } catch (failure) {
       // The draft stays exactly as it was
@@ -564,6 +595,20 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                   >
                     Summarize this entry
                   </button>
+                )}
+                {draft.stored && !dirty && (
+                  <MoveToSpace
+                    kind="entry"
+                    id={draft.id}
+                    name="this entry"
+                    spaceId={draft.spaceId}
+                    disabled={saving || opening}
+                    onMoved={(spaceId) => {
+                      setDraft((before) => (before.id === draft.id ? { ...before, spaceId } : before));
+                      reload();
+                    }}
+                    onError={setProblem}
+                  />
                 )}
                 {draft.stored && (
                   <button type="button" className="doc-link" onClick={() => void remove()} disabled={saving}>Delete</button>
@@ -713,7 +758,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
               {waiting && typed && <p className="lib-loading" role="status">Searching…</p>}
               {!listError && !(waiting && typed) && list && list.items.length === 0 && (
                 <p className="journal-empty">
-                  {narrowed ? "No entries match." : "No entries yet. Write your first entry."}
+                  {narrowed ? "No entries match." : active ? "No entries in this space yet." : "No entries yet. Write your first entry."}
                 </p>
               )}
               {!listError && list && list.items.length > 0 && (
@@ -743,7 +788,7 @@ export function JournalPage({ displayName, onLogout }: { displayName: string; on
                 <span role="status">
                   {exporting
                     ? exporting.total ? "Exporting " + exporting.done + " of " + exporting.total + "…" : "Exporting…"
-                    : "Download all your entries"}
+                    : active ? "Download this space's entries" : "Download all your entries"}
                 </span>
                 <button type="button" className="doc-link" disabled={Boolean(exporting) || !list || list.total === 0} onClick={() => void exportAll("markdown")}>Markdown</button>
                 <button type="button" className="doc-link" disabled={Boolean(exporting) || !list || list.total === 0} onClick={() => void exportAll("pdf")}>PDF</button>

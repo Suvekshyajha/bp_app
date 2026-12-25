@@ -2,7 +2,11 @@ import { useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ChartIcon, ChatIcon, FileIcon, JournalIcon, StudyIcon, LogoIcon, LogoutIcon, MenuIcon, PlusIcon, PulseIcon, UsersIcon, WalletIcon } from "./Icons";
 import { getIdentity } from "../services/identity";
+import { SpaceSwitcher } from "./SpaceSwitcher";
 import { ThemeToggle } from "./ThemeToggle";
+
+// The pages whose content belongs to spaces. The others always show everything.
+const IN_SPACES = ["library", "journal", "expenses"];
 
 const LINKS = [
   { id: "chat", to: "/chat", label: "Back to chat", icon: <ChatIcon /> },
@@ -65,6 +69,7 @@ export function WorkspaceShell({
           >
             <PlusIcon /> New chat
           </button>
+          {IN_SPACES.includes(current) && <SpaceSwitcher />}
           <nav className="workspace-nav" aria-label="Sections">
             {(getIdentity()?.isAdmin ? [...LINKS, ...ADMIN_LINKS] : LINKS).map((link) => (
               <Link

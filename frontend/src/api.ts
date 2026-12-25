@@ -15,6 +15,7 @@ import type {
   ServerConversation,
   ServerDocument,
   ServerMessage,
+  Space,
   JournalDay,
   JournalEntry,
   JournalList,
@@ -70,10 +71,11 @@ async function getJson<T>(path: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-function pageQuery(cursor?: string | null, limit?: number): string {
+function pageQuery(cursor?: string | null, limit?: number, spaceId?: string | null): string {
   const params = new URLSearchParams();
   if (limit) params.set("limit", String(limit));
   if (cursor) params.set("cursor", cursor);
+  if (spaceId) params.set("space_id", spaceId);
   const text = params.toString();
   return text ? "?" + text : "";
 }
@@ -93,12 +95,42 @@ export async function getMe(): Promise<MeResponse> {
   return getJson<MeResponse>("/api/me");
 }
 
-// One page of the user's chats, most recently active first
+// ---- Spaces ----
+
+export async function getSpaces(): Promise<Space[]> {
+  return (await getJson<{ spaces: Space[] }>("/api/spaces")).spaces;
+}
+
+export async function createSpace(name: string): Promise<Space> {
+  return (await sendJson<Space>("POST", "/api/spaces", { name }))!;
+}
+
+export async function renameSpace(id: string, name: string): Promise<Space> {
+  return (await sendJson<Space>("PATCH", "/api/spaces/" + encodeURIComponent(id), { name }))!;
+}
+
+// What was in it stays, in no space
+export async function deleteSpace(id: string): Promise<void> {
+  await sendJson("DELETE", "/api/spaces/" + encodeURIComponent(id));
+}
+
+// Puts an item in a space, or in none (null)
+const moveItem = (path: string) => async (id: string, spaceId: string | null): Promise<void> => {
+  await sendJson("PUT", path + encodeURIComponent(id) + "/space", { space_id: spaceId });
+};
+
+export const moveConversation = moveItem("/api/conversations/");
+export const moveDocument = moveItem("/api/documents/");
+export const moveTrackerList = moveItem("/api/records/lists/");
+export const moveJournalEntry = moveItem("/api/journal/");
+
+// One page of the user's chats, or of one space's, most recently active first
 export function getConversations(
   cursor?: string | null,
   limit?: number,
+  spaceId?: string | null,
 ): Promise<Page<ServerConversation>> {
-  return getJson("/api/conversations" + pageQuery(cursor, limit));
+  return getJson("/api/conversations" + pageQuery(cursor, limit, spaceId));
 }
 
 // One page of a chat's messages. No cursor = the latest page.
@@ -243,6 +275,7 @@ function toDocument(item: ServerDocument): DocumentInfo {
     scanned: item.scanned || undefined,
     skippedPages: item.chunking?.ocr_skipped_pages || undefined,
     createdAt: item.created_at ?? new Date(0).toISOString(),
+    spaceId: item.space_id || null,
   };
 }
 
@@ -264,7 +297,7 @@ async function documentError(response: Response): Promise<Error> {
   return new Error(detail || "HTTP " + response.status);
 }
 
-// All of the user's documents (the server answers with a plain list)
+// All of the user's documents (the server answers with a plain list, so a page picks out its space itself)
 export async function getDocuments(): Promise<DocumentInfo[]> {
   const list = await getJson<ServerDocument[]>("/api/documents");
   return list.map(toDocument);
@@ -274,12 +307,13 @@ export async function getDocuments(): Promise<DocumentInfo[]> {
 // the upload has gone out. Answers like fetch: a Response, or a TypeError when
 // the network fails.
 function postWithProgress(
+  path: string,
   form: FormData,
   onProgress: (fraction: number) => void,
 ): Promise<Response> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open("POST", API_BASE_URL + "/api/documents");
+    request.open("POST", API_BASE_URL + path);
     request.withCredentials = true;
 
     request.upload.onprogress = (event) => {
@@ -301,13 +335,15 @@ function postWithProgress(
 export async function uploadDocument(
   file: File,
   onProgress?: (fraction: number) => void,
+  spaceId?: string | null,
 ): Promise<DocumentInfo> {
+  const path = "/api/documents" + pageQuery(null, undefined, spaceId);
   const form = new FormData();
   form.append("file", file);
 
   const response = onProgress
-    ? await postWithProgress(form, onProgress)
-    : await fetch(API_BASE_URL + "/api/documents", {
+    ? await postWithProgress(path, form, onProgress)
+    : await fetch(API_BASE_URL + path, {
         method: "POST",
         credentials: "include",
         body: form,
@@ -513,12 +549,13 @@ interface ServerEntry {
   entry_date: string;
   mood?: number | null;
   tags?: string[];
+  space_id?: string;
 }
 
 function toEntry(item: ServerEntry): JournalEntry {
   return {
     id: item.id, title: item.title, content: item.content, entryDate: item.entry_date,
-    mood: item.mood ?? null, tags: item.tags ?? [],
+    mood: item.mood ?? null, tags: item.tags ?? [], spaceId: item.space_id || null,
   };
 }
 
@@ -527,7 +564,7 @@ const journalPath = (id: string) => "/api/journal/" + encodeURIComponent(id);
 export async function getJournal(
   options: {
     query?: string; mode?: "keyword" | "topic"; from?: string; to?: string; limit?: number;
-    mood?: number; tag?: string;
+    mood?: number; tag?: string; spaceId?: string | null;
   },
 ): Promise<JournalList> {
   const params = new URLSearchParams();
@@ -538,11 +575,12 @@ export async function getJournal(
   if (options.mode === "topic") params.set("mode", "topic");
   if (options.mood) params.set("mood", String(options.mood));
   if (options.tag) params.set("tag", options.tag);
+  if (options.spaceId) params.set("space_id", options.spaceId);
 
   const body = await getJson<{
     items: {
       id: string; title: string; entry_date: string; preview: string; content?: string;
-      mood?: number | null; tags?: string[];
+      mood?: number | null; tags?: string[]; space_id?: string;
     }[];
     total: number;
     matched: number;
@@ -553,7 +591,7 @@ export async function getJournal(
     matched: body.matched,
     items: body.items.map((item) => ({
       id: item.id, title: item.title, entryDate: item.entry_date, preview: item.preview,
-      content: item.content, mood: item.mood ?? null, tags: item.tags ?? [],
+      content: item.content, mood: item.mood ?? null, tags: item.tags ?? [], spaceId: item.space_id || null,
     })),
   };
 }
@@ -562,29 +600,30 @@ export async function getJournalEntry(id: string): Promise<JournalEntry> {
   return toEntry(await getJson<ServerEntry>(journalPath(id)));
 }
 
-// Creates the entry, or changes it if it exists: saving twice never adds two
+// Creates the entry, or changes it if it exists: saving twice never adds two. The space is only for a new entry:
+// one that exists keeps its own.
 export async function saveJournalEntry(
   id: string,
-  entry: { title: string; content: string; entryDate: string; mood?: number | null; tags?: string[] },
+  entry: { title: string; content: string; entryDate: string; mood?: number | null; tags?: string[]; spaceId?: string | null },
 ): Promise<JournalEntry> {
   const saved = await sendJson<ServerEntry>("PUT", journalPath(id), {
     title: entry.title, content: entry.content, entry_date: entry.entryDate,
-    mood: entry.mood || null, tags: entry.tags ?? [],
+    mood: entry.mood || null, tags: entry.tags ?? [], ...(entry.spaceId ? { space_id: entry.spaceId } : {}),
   });
   return toEntry(saved as ServerEntry);
 }
 
 // Which days have entries, with how many and the day's average mood (no text)
-export async function getJournalDays(from: string, to: string): Promise<JournalDay[]> {
+export async function getJournalDays(from: string, to: string, spaceId?: string | null): Promise<JournalDay[]> {
   const body = await getJson<{ days: { date: string; count: number; mood?: number | null }[] }>(
-    "/api/journal/days?" + new URLSearchParams({ from, to }).toString(),
+    "/api/journal/days?" + new URLSearchParams({ from, to, ...(spaceId ? { space_id: spaceId } : {}) }).toString(),
   );
   return body.days.map((d) => ({ date: d.date, count: d.count, mood: d.mood ?? null }));
 }
 
 // Asks for a summary of one entry, or of the entries in some dates and on a topic
 export async function summarizeJournal(
-  scope: { entryId?: string; from?: string; to?: string; topic?: string },
+  scope: { entryId?: string; from?: string; to?: string; topic?: string; spaceId?: string | null },
 ): Promise<JournalSummaryResult> {
   const body = await sendJson<{
     text: string;
@@ -595,6 +634,7 @@ export async function summarizeJournal(
     date_from: scope.from || null,
     date_to: scope.to || null,
     topic: scope.topic ?? "",
+    ...(scope.spaceId ? { space_id: scope.spaceId } : {}),
   });
 
   return {
@@ -673,10 +713,11 @@ export async function getRecordTotals(
 
 // ---------- Tracker lists (Groceries, Workouts, ...) ----------
 
-interface ServerList { id: string; name: string; kind: TrackerList["kind"]; is_default: boolean; count: number; checklist?: boolean }
+interface ServerList { id: string; name: string; kind: TrackerList["kind"]; is_default: boolean; count: number; checklist?: boolean; space_id?: string }
 
 const toList = (l: ServerList): TrackerList => ({
   id: l.id, name: l.name, kind: l.kind, isDefault: l.is_default, count: l.count, checklist: !!l.checklist,
+  spaceId: l.space_id || null,
 });
 
 export async function getTrackerLists(): Promise<TrackerList[]> {
@@ -684,9 +725,11 @@ export async function getTrackerLists(): Promise<TrackerList[]> {
 }
 
 export async function createTrackerList(
-  name: string, kind: TrackerList["kind"], checklist = false,
+  name: string, kind: TrackerList["kind"], checklist = false, spaceId?: string | null,
 ): Promise<TrackerList> {
-  return toList((await sendJson<ServerList>("POST", "/api/records/lists", { name, kind, ...(checklist ? { checklist: true } : {}) }))!);
+  return toList((await sendJson<ServerList>("POST", "/api/records/lists", {
+    name, kind, ...(checklist ? { checklist: true } : {}), ...(spaceId ? { space_id: spaceId } : {}),
+  }))!);
 }
 
 // Tick a checklist item off (bought) or back on

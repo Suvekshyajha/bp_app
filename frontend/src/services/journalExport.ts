@@ -32,9 +32,9 @@ async function fetchWithRetry(id: string): Promise<JournalEntry> {
   }
 }
 
-// Every entry in full, oldest first
-export async function fetchAllEntries(onProgress?: ExportProgress): Promise<JournalEntry[]> {
-  const list = await getJournal({ limit: ALL });
+// Every entry in full, or every entry of one space, oldest first
+export async function fetchAllEntries(onProgress?: ExportProgress, spaceId?: string | null): Promise<JournalEntry[]> {
+  const list = await getJournal({ limit: ALL, ...(spaceId ? { spaceId } : {}) });
   const ids = list.items.map((item) => item.id);
   const entries: JournalEntry[] = new Array(ids.length);
   let next = 0;

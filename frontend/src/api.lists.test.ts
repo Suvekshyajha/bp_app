@@ -25,7 +25,7 @@ function mockFetch(status: number, body: unknown = {}) {
 afterEach(() => vi.unstubAllGlobals());
 
 const SERVER = { id: "l1", name: "Groceries", kind: "spending", is_default: false, count: 2, checklist: false };
-const LIST = { id: "l1", name: "Groceries", kind: "spending", isDefault: false, count: 2, checklist: false };
+const LIST = { id: "l1", name: "Groceries", kind: "spending", isDefault: false, count: 2, checklist: false, spaceId: null };
 
 describe("Tracker lists api", () => {
   it("gets the lists and maps is_default", async () => {

@@ -17,9 +17,9 @@ const selectedKey = () => "day2.selected." + userId();
 // before the deletion finished can not bring one back.
 const hiddenKey = () => "day2.hidden." + userId();
 
-function newRecord(id: string): Conversation {
+function newRecord(id: string, spaceId: string | null): Conversation {
   const now = new Date().toISOString();
-  return { id, title: DEFAULT_TITLE, createdAt: now, updatedAt: now, isLocal: true };
+  return { id, title: DEFAULT_TITLE, createdAt: now, updatedAt: now, isLocal: true, spaceId };
 }
 
 function fromServer(item: ServerConversation): Conversation {
@@ -30,6 +30,7 @@ function fromServer(item: ServerConversation): Conversation {
     updatedAt: item.updated_at,
     continuedFrom: item.continued_from ?? null,
     continuedTo: item.continued_to ?? null,
+    spaceId: item.space_id || null,
   };
 }
 
@@ -69,11 +70,16 @@ function withoutBlanks(list: Conversation[], openId: string): Conversation[] {
   return kept.length === list.length ? list : kept;
 }
 
-// startFresh: stay on the new blank chat instead of reopening the last one
-export function useConversations(onAuthError?: () => void, startFresh = false) {
+// One page of the chats, of one space only when there is one
+const loadPage = (spaceId: string | null, cursor?: string) =>
+  spaceId ? getConversations(cursor, undefined, spaceId) : cursor ? getConversations(cursor) : getConversations();
+
+// startFresh: stay on the new blank chat instead of reopening the last one.
+// spaceId: list only that space's chats, and make new ones in it (null = all of them, new ones in no space).
+export function useConversations(onAuthError?: () => void, startFresh = false, spaceId: string | null = null) {
   const [fresh] = useState(startFresh);
   // Start on a blank local chat. The server list is merged in when it arrives.
-  const [initial] = useState(() => newRecord(crypto.randomUUID()));
+  const [initial, setInitial] = useState(() => newRecord(crypto.randomUUID(), spaceId));
   const [conversations, setConversations] = useState<Conversation[]>([initial]);
   const [selectedId, setSelectedId] = useState<string>(initial.id);
   // The open chat, for the list loader (which must not depend on it)
@@ -88,6 +94,26 @@ export function useConversations(onAuthError?: () => void, startFresh = false) {
   const [status, setStatus] = useState<ListStatus>("loading");
   const [loadingMore, setLoadingMore] = useState(false);
 
+  // Another space: the same start as when the page opens. If the chat that was open is in that space too,
+  // it is opened again when the list arrives.
+  const [listedSpace, setListedSpace] = useState(spaceId);
+  if (listedSpace !== spaceId) {
+    const blank = newRecord(crypto.randomUUID(), spaceId);
+    setListedSpace(spaceId);
+    setInitial(blank);
+    setConversations([blank]);
+    setSelectedId(blank.id);
+    setNextCursor(null);
+    setStatus("loading");
+  }
+
+  // An answer for the space that was left must not be listed in this one
+  const spaceRef = useRef(spaceId);
+
+  useEffect(() => {
+    spaceRef.current = spaceId;
+  }, [spaceId]);
+
   const [hidden] = useState<Set<string>>(
     () => new Set(safeGetJson<string[]>(hiddenKey()) ?? []),
   );
@@ -99,8 +125,10 @@ export function useConversations(onAuthError?: () => void, startFresh = false) {
   }, [onAuthError]);
 
   const loadFirstPage = useCallback(() => {
-    getConversations()
+    loadPage(spaceId)
       .then((page) => {
+        if (spaceRef.current !== spaceId) return;
+
         const server = page.items.map(fromServer).filter((c) => !hidden.has(c.id));
 
         // Keep blank local chats on top, then the server's list
@@ -123,9 +151,9 @@ export function useConversations(onAuthError?: () => void, startFresh = false) {
       })
       .catch((error: unknown) => {
         if (error instanceof UnauthorizedError) onAuthErrorRef.current?.();
-        setStatus("error");
+        if (spaceRef.current === spaceId) setStatus("error");
       });
-  }, [fresh, hidden, initial.id]);
+  }, [fresh, hidden, initial.id, spaceId]);
 
   useEffect(() => {
     loadFirstPage();
@@ -143,7 +171,9 @@ export function useConversations(onAuthError?: () => void, startFresh = false) {
     setLoadingMore(true);
 
     try {
-      const page = await getConversations(nextCursor);
+      const page = await loadPage(spaceId, nextCursor);
+      if (spaceRef.current !== spaceId) return;
+
       const more = page.items.map(fromServer).filter((c) => !hidden.has(c.id));
 
       setConversations((current) => {
@@ -157,7 +187,7 @@ export function useConversations(onAuthError?: () => void, startFresh = false) {
     } finally {
       setLoadingMore(false);
     }
-  }, [hidden, loadingMore, nextCursor]);
+  }, [hidden, loadingMore, nextCursor, spaceId]);
 
   useEffect(() => {
     if (status === "ready") safeSetJson(selectedKey(), selectedId);
@@ -170,13 +200,13 @@ export function useConversations(onAuthError?: () => void, startFresh = false) {
 
     if (open && isBlank(open)) return open.id;
 
-    const record = newRecord(crypto.randomUUID());
+    const record = newRecord(crypto.randomUUID(), spaceId);
 
     setConversations((current) => [record, ...current]);
     setSelectedId(record.id);
 
     return record.id;
-  }, [conversations, selectedId]);
+  }, [conversations, selectedId, spaceId]);
 
   // Opening another chat drops a blank one from the list: "New chat" then
   // another chat leaves nothing behind. Only the open chat may be blank.
@@ -210,7 +240,7 @@ export function useConversations(onAuthError?: () => void, startFresh = false) {
   // The server names a new chat shortly after its first answers: fetch that name
   const fetchTitle = useCallback((id: string) => {
     window.setTimeout(() => {
-      getConversations()
+      loadPage(spaceRef.current)
         .then((page) => {
           const title = page.items.find((item) => item.id === id)?.title?.trim();
           if (title) setConversations((current) => current.map((c) => (c.id === id ? { ...c, title } : c)));
@@ -254,6 +284,7 @@ export function useConversations(onAuthError?: () => void, startFresh = false) {
             updatedAt: now,
             continuedFrom: oldId,
             continuedTo: null,
+            spaceId: current.find((c) => c.id === oldId)?.spaceId ?? null, // the server keeps it in the same space
           },
           ...linked,
         ];
@@ -262,6 +293,26 @@ export function useConversations(onAuthError?: () => void, startFresh = false) {
     },
     [],
   );
+
+  // The chat was moved to another space (MoveToSpace.tsx did the work). It leaves a list that shows only the
+  // space it was in; if it was open, a new chat opens instead.
+  const setConversationSpace = useCallback((id: string, target: string | null) => {
+    const shown = spaceRef.current;
+
+    if (shown === null || shown === target) {
+      setConversations((current) => current.map((c) => (c.id === id ? { ...c, spaceId: target } : c)));
+      return;
+    }
+
+    if (selectedRef.current !== id) {
+      setConversations((current) => current.filter((c) => c.id !== id));
+      return;
+    }
+
+    const blank = newRecord(crypto.randomUUID(), shown);
+    setConversations((current) => [blank, ...current.filter((c) => c.id !== id)]);
+    setSelectedId(blank.id);
+  }, []);
 
   // Takes the chat off the list. Deleting it on the server is the caller's job
   // (deleteChat in api.ts), done first.
@@ -280,7 +331,7 @@ export function useConversations(onAuthError?: () => void, startFresh = false) {
         }));
 
       if (remaining.length === 0) {
-        const record = newRecord(crypto.randomUUID());
+        const record = newRecord(crypto.randomUUID(), spaceId);
 
         setConversations([record]);
         setSelectedId(record.id);
@@ -291,7 +342,7 @@ export function useConversations(onAuthError?: () => void, startFresh = false) {
 
       if (id === selectedId) setSelectedId(remaining[0].id);
     },
-    [conversations, hidden, selectedId],
+    [conversations, hidden, selectedId, spaceId],
   );
 
   return {
@@ -307,6 +358,7 @@ export function useConversations(onAuthError?: () => void, startFresh = false) {
     touchConversation,
     markSynced,
     addContinuedConversation,
+    setConversationSpace,
     deleteConversation,
   };
 }

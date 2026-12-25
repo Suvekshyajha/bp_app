@@ -136,9 +136,10 @@ export function useDocuments(onAuthError?: () => void) {
     setRemoved((current) => new Set([...current].filter((x) => x !== id)));
   }, []);
 
-  // Gives the new document's id, or null when the file was not sent
+  // Gives the new document's id, or null when the file was not sent. The file goes into `spaceId`; one that is
+  // already in the library stays where it was.
   const upload = useCallback(
-    async (file: File): Promise<string | null> => {
+    async (file: File, spaceId: string | null = null): Promise<string | null> => {
       const used = documents.reduce((sum, d) => sum + (d.sizeBytes ?? 0), 0);
       const problem = checkFile(file, used);
 
@@ -153,7 +154,7 @@ export function useDocuments(onAuthError?: () => void) {
       setUploadName(file.name);
 
       try {
-        const created = await uploadDocument(file, setUploadProgress);
+        const created = await (spaceId ? uploadDocument(file, setUploadProgress, spaceId) : uploadDocument(file, setUploadProgress));
         lastStatus.current.set(created.id, created.status);
         unhide(created.id);
 
@@ -161,6 +162,9 @@ export function useDocuments(onAuthError?: () => void) {
         setDocuments((current) =>
           newestFirst([{ sizeBytes: file.size, ...created }, ...current.filter((d) => d.id !== created.id)]),
         );
+        if (spaceId && (created.spaceId ?? null) !== spaceId) {
+          setError(`"${created.filename}" is already in your library, outside this space. Choose All spaces to find and move it.`);
+        }
         return created.id;
       } catch (failure) {
         if (!handleFailure(failure)) {
@@ -208,6 +212,11 @@ export function useDocuments(onAuthError?: () => void) {
     [handleFailure, unhide],
   );
 
+  // The document was moved to another space (MoveToSpace.tsx did the work)
+  const setSpace = useCallback((id: string, spaceId: string | null) => {
+    setDocuments((current) => current.map((d) => (d.id === id ? { ...d, spaceId } : d)));
+  }, []);
+
   const dismissError = useCallback(() => setError(null), []);
 
   const dismissNotice = useCallback(
@@ -225,6 +234,7 @@ export function useDocuments(onAuthError?: () => void) {
     notices,
     upload,
     remove,
+    setSpace,
     refresh,
     dismissError,
     dismissNotice,

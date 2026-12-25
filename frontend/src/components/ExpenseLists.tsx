@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { TrackerList } from "../types";
 import { PlusIcon } from "./Icons";
+import { MoveToSpace } from "./MoveToSpace";
 
 const MAX_NAME = 40;
 
@@ -21,14 +22,18 @@ export function ExpenseLists({
   onRename,
   onDelete,
   onClear,
+  onMoved,
+  onMoveError,
 }: {
   lists: TrackerList[];
-  selected: TrackerList;
+  selected: TrackerList | null; // null: this space has no list yet
   onSelect: (id: string) => void;
   onCreate: (name: string, kind: TrackerList["kind"], checklist: boolean) => Promise<string | null>;
   onRename: (name: string) => Promise<string | null>;
   onDelete: () => void;
   onClear: () => void; // delete the records, keep the list
+  onMoved: (id: string, spaceId: string | null) => void;
+  onMoveError: (message: string) => void;
 }) {
   const [name, setName] = useState("");
   const [kind, setKind] = useState<TrackerList["kind"]>("spending");
@@ -42,7 +47,7 @@ export function ExpenseLists({
   const [menuId, setMenuId] = useState<string | null>(null); // the list whose actions menu is open
 
   // The rename form belongs to the list it was opened on, never to the next one
-  const renaming = renamingId === selected.id;
+  const renaming = renamingId !== null && renamingId === selected?.id;
   if (renamingId !== null && !renaming) {
     setRenamingId(null);
     setRenameError("");
@@ -84,14 +89,14 @@ export function ExpenseLists({
     else setRenamingId(null);
   };
 
-  const menuOpen = menuId === selected.id;
+  const menuOpen = menuId !== null && menuId === selected?.id;
 
   return (
     <section className="journal-card expense-lists" aria-label="Your lists">
       <div className="tracker-lists-bar">
         <div className="expense-tabs" role="group" aria-label="Lists">
           {lists.map((item) => (
-            <button key={item.id} type="button" aria-pressed={item.id === selected.id} onClick={() => { setMenuId(null); onSelect(item.id); }}>
+            <button key={item.id} type="button" aria-pressed={item.id === selected?.id} onClick={() => { setMenuId(null); onSelect(item.id); }}>
               {item.name} <span className="tracker-count">({item.count})</span>
             </button>
           ))}
@@ -132,6 +137,9 @@ export function ExpenseLists({
         </form>
       )}
 
+      {selected === null ? (
+        <p className="journal-empty">No lists in this space yet. Make one with New list, or move one here from All spaces.</p>
+      ) : (
       <div className="expense-list-head">
         {renaming ? (
           <form className="expense-rename" onSubmit={(event) => void rename(event)}>
@@ -150,6 +158,8 @@ export function ExpenseLists({
               <h2>{selected.name}</h2>
               <span className="expense-kind">{KIND_NAMES[selected.kind]}</span>
             </div>
+            <MoveToSpace kind="list" id={selected.id} name={selected.name} spaceId={selected.spaceId}
+              onMoved={(spaceId) => onMoved(selected.id, spaceId)} onError={onMoveError} />
             <div className="tracker-menu"
               onKeyDown={(event) => { if (event.key === "Escape") setMenuId(null); }}
               onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenuId(null); }}>
@@ -166,6 +176,7 @@ export function ExpenseLists({
           </>
         )}
       </div>
+      )}
     </section>
   );
 }

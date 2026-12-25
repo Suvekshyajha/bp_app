@@ -1,6 +1,8 @@
 import { Link } from "react-router-dom";
 import type { Conversation } from "../types";
 import type { ListStatus } from "../hooks/useConversations";
+import { MoveToSpace } from "./MoveToSpace";
+import { SpaceSwitcher } from "./SpaceSwitcher";
 import { FileIcon, InfoIcon, LogoIcon, JournalIcon, LogoutIcon, PlusIcon, ThreadIcon, TrashIcon, StudyIcon, WalletIcon } from "./Icons";
 
 export function Sidebar({
@@ -15,6 +17,8 @@ export function Sidebar({
   onNew,
   onSelect,
   onDelete,
+  onMoved,
+  onMoveError,
   onLoadMore,
   onReload,
   onLogout,
@@ -31,6 +35,8 @@ export function Sidebar({
   onNew: () => void;
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
+  onMoved?: (id: string, spaceId: string | null) => void;
+  onMoveError?: (message: string) => void;
   onLoadMore: () => void;
   onReload: () => void;
   onLogout: () => void;
@@ -42,6 +48,7 @@ export function Sidebar({
       <button type="button" className="new-chat-button" onClick={onNew} disabled={locked}>
         <PlusIcon /> New chat
       </button>
+      <SpaceSwitcher disabled={locked || answering} />
       {answering ? (
         // Leaving the chat now would cut the answer off
         <div className="section-links">
@@ -72,6 +79,19 @@ export function Sidebar({
               <span className="conversation-icon" aria-hidden="true"><ThreadIcon /></span>
               <span className="conversation-title">{conversation.title}</span>
             </button>
+            {/* A chat the server has not seen yet has nothing to move */}
+            {!conversation.isLocal && onMoved && (
+              <MoveToSpace
+                compact
+                kind="chat"
+                id={conversation.id}
+                name={conversation.title}
+                spaceId={conversation.spaceId}
+                disabled={locked || answering}
+                onMoved={(spaceId) => onMoved(conversation.id, spaceId)}
+                onError={(message) => onMoveError?.(message)}
+              />
+            )}
             <button
               type="button"
               className="delete-chat-button"

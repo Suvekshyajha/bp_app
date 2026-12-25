@@ -13,6 +13,8 @@ import {
 import { ACCEPTED_EXTENSIONS, IMAGE_EXTENSIONS, MAX_TOTAL_MB } from "../services/documentLimits";
 import { FileIcon, SearchIcon, TrashIcon, UploadIcon } from "../components/Icons";
 import { makeCardsLink } from "../components/study/makeLink";
+import { MoveToSpace } from "../components/MoveToSpace";
+import { useSpace } from "../hooks/useSpace";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 
 // How long a downloaded file stays readable for the tab or the download
@@ -54,9 +56,11 @@ function ProcessingBar({ item }: { item: DocumentInfo }) {
 
 export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => void; displayName?: string }) {
   const {
-    documents, status, uploading, uploadProgress, uploadName,
-    error, upload, remove, refresh, dismissError,
+    documents: allDocuments, status, uploading, uploadProgress, uploadName,
+    error, upload, remove, setSpace, refresh, dismissError,
   } = useDocuments(onLogout);
+  const { active } = useSpace();
+  const documents = active ? allDocuments.filter((d) => d.spaceId === active) : allDocuments;
   const sentPercent = Math.round((uploadProgress ?? 0) * 100);
   const [tab, setTab] = useState<LibraryTab>("recent");
   const [query, setQuery] = useState("");
@@ -64,7 +68,8 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
   const pickerRef = useRef<HTMLInputElement>(null);
 
   const shown = filterDocuments(documents, tab, query);
-  const usedBytes = documents.reduce((sum, d) => sum + (d.sizeBytes ?? 0), 0);
+  // The storage limit is for the whole library, whatever the space
+  const usedBytes = allDocuments.reduce((sum, d) => sum + (d.sizeBytes ?? 0), 0);
   const usedText = usedBytes ? sizeText(usedBytes) : "0 MB";
   const usedPercent = Math.min(100, Math.round((usedBytes / 1024 / 1024 / MAX_TOTAL_MB) * 100));
   // A few KB are far below 1%: any stored file still fills a visible bit
@@ -110,7 +115,7 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
       ? "No pictures here yet."
       : query.trim()
         ? "No documents match your search."
-        : "No documents here yet.";
+        : active ? "No documents in this space yet." : "No documents here yet.";
 
   return (
     <WorkspaceShell current="library" title="Library" displayName={displayName} onLogout={onLogout}>
@@ -124,7 +129,7 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
             </div>
             {status === "ready" && (
               <p className="lib-summary">
-                <span>Your library</span>
+                <span>{active ? "This space" : "Your library"}</span>
                 <strong>{documents.length === 1 ? "1 document" : documents.length + " documents"}</strong>
               </p>
             )}
@@ -152,7 +157,7 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 event.target.value = "";
-                if (file) void upload(file);
+                if (file) void upload(file, active);
               }}
             />
             <button
@@ -253,7 +258,7 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
                       disabled={uploading}
                       onClick={() => pickerRef.current?.click()}
                     >
-                      <UploadIcon /> Upload your first document
+                      <UploadIcon /> {allDocuments.length === 0 ? "Upload your first document" : "Upload a document"}
                     </button>
                   )}
                   <span className="doc-hint">Pictures, PDF, DOCX, TXT and Markdown files</span>
@@ -320,6 +325,15 @@ export function LibraryPage({ onLogout, displayName = "" }: { onLogout: () => vo
                               {isPdf ? "Open" : "Download"}
                             </button>
                           )}
+                          <MoveToSpace
+                            kind="document"
+                            id={item.id}
+                            name={item.filename}
+                            spaceId={item.spaceId}
+                            disabled={item.status === "deleting"}
+                            onMoved={(spaceId) => setSpace(item.id, spaceId)}
+                            onError={setOpenError}
+                          />
                           <button
                             type="button"
                             className="doc-delete"

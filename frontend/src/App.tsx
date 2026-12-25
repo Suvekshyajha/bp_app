@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
 import type { Identity } from "./types";
 import {
   clearIdentity,
@@ -7,6 +7,7 @@ import {
   setIdentity as saveIdentity,
 } from "./services/identity";
 import { UnauthorizedError, getMe, logoutRequest } from "./api";
+import { SpaceProvider } from "./components/SpaceProvider";
 import { useKeepAlive } from "./hooks/useKeepAlive";
 import { clearJournalDraft } from "./services/journalDraft";
 import { LoginPage } from "./pages/LoginPage";
@@ -108,12 +109,21 @@ export default function App() {
         {/* No login needed: these are for someone who cannot log in */}
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        {/* One provider around these pages, so going from one to another keeps the active space */}
+        <Route
+          element={
+            identity && !identity.mustChangePassword
+              ? <SpaceProvider key={identity.userId} userId={identity.userId} onAuthError={logOut}><Outlet /></SpaceProvider>
+              : <Outlet />
+          }
+        >
         <Route path="/chat" element={gate((me) => <ChatPage identity={me} onLogout={logOut} />)} />
         <Route path="/library" element={gate((me) => <LibraryPage displayName={me.displayName} onLogout={logOut} />)} />
         <Route path="/journal" element={gate((me) => <JournalPage displayName={me.displayName} onLogout={logOut} />)} />
         <Route path="/expenses" element={gate((me) => <ExpensePage displayName={me.displayName} onLogout={logOut} />)} />
         <Route path="/study" element={gate((me) => <StudyPage displayName={me.displayName} onLogout={logOut} />)} />
         <Route path="/insights" element={gate((me) => <InsightsPage displayName={me.displayName} onLogout={logOut} />)} />
+        </Route>
         <Route
           path="/account"
           element={

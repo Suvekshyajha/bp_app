@@ -121,6 +121,12 @@ export interface Attachment {
   filename: string;
 }
 
+// A name the user groups documents, chats, lists and journal entries under
+export interface Space {
+  id: string;
+  name: string;
+}
+
 export interface Conversation {
   id: string;
   title: string;
@@ -131,6 +137,7 @@ export interface Conversation {
   continuedTo?: string | null;
   // Created in this browser, but the server has not seen a message for it yet
   isLocal?: boolean;
+  spaceId?: string | null; // its space; missing or null = none
 }
 
 // ---- Paginated REST responses (backend/orchestrator/history.py) ----
@@ -146,6 +153,7 @@ export interface ServerConversation {
   updated_at: string;
   continued_from?: string | null;
   continued_to?: string | null;
+  space_id?: string | null;
 }
 
 export interface ServerMessage {
@@ -171,6 +179,7 @@ export interface ChatRequest {
   regenerate?: boolean; // true = a new answer to the same question
   document_ids?: string[]; // uploaded documents to search (max 5)
   web_mode?: WebMode; // left out = no web search
+  space_id?: string; // the space a new chat is made in
   time_zone?: string; // the browser's zone name: dates journal entries offered from it
 }
 
@@ -232,6 +241,7 @@ export interface DocumentInfo {
   scanned?: boolean;
   // Scanned pages of a PDF that were not read (over the OCR limits, or failed)
   skippedPages?: number;
+  spaceId?: string | null;
   createdAt: string;
 }
 
@@ -246,6 +256,7 @@ export interface ServerDocument {
   has_original?: boolean;
   scanned?: boolean;
   chunking?: { ocr_skipped_pages?: number } | null;
+  space_id?: string | null;
   created_at: string | null;
 }
 
@@ -278,6 +289,7 @@ export interface JournalEntry {
   entryDate: string; // YYYY-MM-DD, the user's calendar day
   mood?: number | null; // 1 to 5, how the user felt; none given = null
   tags?: string[]; // the user's own labels
+  spaceId?: string | null;
 }
 
 export interface JournalSummary {
@@ -288,6 +300,7 @@ export interface JournalSummary {
   content?: string; // short lists carry the full text
   mood?: number | null;
   tags?: string[];
+  spaceId?: string | null;
 }
 
 // A day that has entries: how many, and the average of their moods
@@ -335,6 +348,7 @@ export interface TrackerList {
   isDefault: boolean;
   count: number;
   checklist: boolean; // a spending list whose items are ticked off; its prices may wait
+  spaceId?: string | null;
 }
 
 // The numbers one service serves about itself (common/metrics.py): counts and times only

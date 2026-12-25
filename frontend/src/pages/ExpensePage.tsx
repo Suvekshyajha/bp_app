@@ -26,6 +26,7 @@ import { KindOverview } from "../components/KindOverview";
 import { FileIcon, JournalIcon, SearchIcon, WalletIcon } from "../components/Icons";
 import { StatCard } from "../components/StatCard";
 import { WorkoutOverview } from "../components/WorkoutOverview";
+import { useSpace } from "../hooks/useSpace";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { addAmounts, monthlyTotals, monthsBack, type MonthTotal } from "../services/expenseMonths";
 import { cleanCategory, formatAmount } from "../services/expenseText";
@@ -70,7 +71,13 @@ function readLastList(): string | null {
   }
 }
 
+// The lists of the active space (null = all), and the one to open: the wanted one, else the main one
+const inSpace = (lists: TrackerList[], space: string | null) => (space ? lists.filter((item) => item.spaceId === space) : lists);
+const openFirst = (lists: TrackerList[], wanted?: string | null) =>
+  (lists.find((item) => item.id === wanted) ?? lists.find((item) => item.isDefault) ?? lists[0])?.id ?? null;
+
 export function ExpensePage({ displayName, onLogout }: { displayName: string; onLogout: () => void }) {
+  const { active, setActive } = useSpace();
   const [filter, setFilter] = useState<DateFilter>("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -91,6 +98,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [tickError, setTickError] = useState("");
+  const [moveError, setMoveError] = useState("");
   const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
   const [today] = useState(() => localDate(new Date()));
@@ -98,6 +106,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   const [params] = useSearchParams();
   // A link from the chat names its list; otherwise the one open last
   const [firstList] = useState(() => params.get("list") ?? readLastList());
+  const linked = useRef(params.get("list")); // until that list has been found
   const wanted = useRef(0); // the latest range the user chose to see
   const budgetTurn = useRef(0); // the latest look at the budget
   const logoutRef = useRef(onLogout);
@@ -119,25 +128,32 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
   const rangeTo = range.to;
   const rangeLabel = custom ? "your dates" : filter === "all" ? "all time" : filter === "week" ? "this week" : "this month";
 
-  const selected = lists?.find((item) => item.id === selectedId) ?? null;
+  const shownLists = lists && inSpace(lists, active);
+  const selected = shownLists?.find((item) => item.id === selectedId) ?? null;
   const kind = selected?.kind ?? null;
 
   // The lists, and which one is open: the one that was open, or else the default
   const loadLists = useCallback(() => {
     getTrackerLists()
       .then((found) => {
+        const target = found.find((item) => item.id === linked.current);
+        linked.current = null;
+
+        // A link names a list outside this space: show everything, so that it can open
+        if (target && active && target.spaceId !== active) {
+          setActive(null);
+          setLists(found);
+          setSelectedId(target.id);
+          return;
+        }
+
         setLists(found);
-        setSelectedId((current) => {
-          const wantedId = current ?? firstList;
-          return wantedId && found.some((item) => item.id === wantedId)
-            ? wantedId
-            : (found.find((item) => item.isDefault) ?? found[0])?.id ?? null;
-        });
+        setSelectedId((current) => openFirst(inSpace(found, active), current ?? firstList));
       })
       .catch((failure: unknown) => {
         if (!signedOut(failure)) setLoadError("Could not load your lists. Please try again.");
       });
-  }, [signedOut, firstList]);
+  }, [signedOut, firstList, active, setActive]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -311,7 +327,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     }
   };
 
-  const choose = (id: string) => {
+  const choose = (id: string | null) => {
     if (id === selectedId) return;
 
     setSelectedId(id);
@@ -332,9 +348,26 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
     setNotice("");
   };
 
+  // Another space: open one of its lists
+  const [shownSpace, setShownSpace] = useState(active);
+  if (shownSpace !== active) {
+    setShownSpace(active);
+    if (lists) choose(openFirst(inSpace(lists, active), selectedId));
+  }
+
+  const listMoved = (id: string, spaceId: string | null) => {
+    const next = (lists ?? []).map((item) => (item.id === id ? { ...item, spaceId } : item));
+
+    setMoveError("");
+    setLists(next);
+    choose(openFirst(inSpace(next, active), selectedId));
+  };
+
   const createList = async (name: string, newKind: TrackerList["kind"], checklist: boolean): Promise<string | null> => {
     try {
-      const made = checklist ? await createTrackerList(name, newKind, true) : await createTrackerList(name, newKind);
+      const made = active
+        ? await createTrackerList(name, newKind, checklist, active)
+        : checklist ? await createTrackerList(name, newKind, true) : await createTrackerList(name, newKind);
 
       setLists((current) => [...(current ?? []), made]);
       choose(made.id);
@@ -376,7 +409,7 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
       const rest = (lists ?? []).filter((item) => item.id !== selected.id);
 
       setLists(rest);
-      choose((rest.find((item) => item.isDefault) ?? rest[0])?.id ?? "");
+      choose(openFirst(inSpace(rest, active)));
       setNotice("List deleted.");
       loadLists(); // deleting the main list gives that role to another
     } catch (failure) {
@@ -484,17 +517,24 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
             </div>
           </header>
 
-          {lists !== null && selected !== null && (
+          {shownLists !== null && (selected !== null || active !== null) && (
             <ExpenseLists
-              lists={lists}
+              lists={shownLists}
               selected={selected}
               onSelect={choose}
               onCreate={createList}
               onRename={renameList}
               onDelete={() => void removeList()}
               onClear={() => void clearList()}
+              onMoved={listMoved}
+              onMoveError={setMoveError}
             />
           )}
+          {moveError && <p className="memory-error" role="alert">{moveError}</p>}
+
+          {/* A space with no list has no records to show or add */}
+          {!(shownLists !== null && selected === null && active !== null) && (
+          <>
 
           {budget !== null && kind === "spending" && budget.list_id === selectedId && <BudgetSummary card={budget} />}
 
@@ -720,6 +760,8 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
               <p className="journal-empty">Showing the newest {list.items.length} of {list.matched}. The totals cover all of them.</p>
             )}
           </section>
+          </>
+          )}
         </div>
       </main>
     </WorkspaceShell>

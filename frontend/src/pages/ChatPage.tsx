@@ -13,6 +13,7 @@ import { mergeCard, mergeCards } from "../components/budgetCards";
 import { isForgetCommand } from "../services/forgetCommand";
 import { RateLimitError, useChatSocket } from "../hooks/useChatSocket";
 import { useConversations } from "../hooks/useConversations";
+import { useSpace } from "../hooks/useSpace";
 import { useChatMessages } from "../hooks/useChatMessages";
 import { useDocuments, type Notice } from "../hooks/useDocuments";
 import { Sidebar } from "../components/Sidebar";
@@ -54,6 +55,8 @@ export function ChatPage({
     if (askedForNew) navigate(location.pathname, { replace: true, state: null });
   }, [askedForNew, location.pathname, navigate]);
 
+  const { spaces, active } = useSpace();
+
   const {
     conversations,
     selectedId,
@@ -67,12 +70,16 @@ export function ChatPage({
     touchConversation,
     markSynced,
     addContinuedConversation,
+    setConversationSpace,
     deleteConversation,
-  } = useConversations(onLogout, askedForNew);
+  } = useConversations(onLogout, askedForNew, active);
 
   const selectedConversation = conversations.find(
     (conversation) => conversation.id === selectedId,
   );
+
+  // The open chat's own space: its answers use only what is in it, whatever the list shows
+  const chatSpace = spaces.find((space) => space.id === selectedConversation?.spaceId) ?? null;
 
   // A brand-new chat the server has not seen has no history to load.
   const selectedIsLocal = selectedConversation?.isLocal ?? false;
@@ -173,6 +180,9 @@ export function ChatPage({
     dismissNotice: dismissDocumentNotice,
   } = useDocuments(onLogout);
 
+  // The documents to choose from. One that is ticked stays ticked in any space.
+  const listedDocuments = active ? documents.filter((d) => d.spaceId === active) : documents;
+
   // The documents the user ticked. Only ready documents count, so a document
   // that was deleted or is not ready is dropped here without extra bookkeeping.
   const [pickedDocIds, setPickedDocIds] = useState<readonly string[]>([]);
@@ -237,7 +247,7 @@ export function ChatPage({
 
   const attachFiles = (files: FileList | null | undefined) => {
     const file = files?.[0];
-    if (file) void uploadDocument(file);
+    if (file) void uploadDocument(file, chatSpace?.id ?? null);
   };
 
   // Which chats are waiting for an answer.
@@ -325,6 +335,10 @@ export function ChatPage({
 
       if (web === "always") setWebMode("off");
 
+      // Only a new chat is made in a space; one the server has keeps its own
+      const chat = conversations.find((item) => item.id === conversationId);
+      const newChatSpace = chat?.isLocal ? chat.spaceId : null;
+
       updateMessage(conversationId, messageId, (message) => ({
         ...message,
         status: "pending",
@@ -366,6 +380,7 @@ export function ChatPage({
               ? { document_ids: [...documentIds] }
               : {}),
             ...webModeToSend(web),
+            ...(newChatSpace ? { space_id: newChatSpace } : {}),
             // Journal entries offered from this message are dated in it
             time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           },
@@ -426,6 +441,7 @@ export function ChatPage({
     },
     [
       addMessage,
+      conversations,
       markSending,
       markSynced,
       removeMessage,
@@ -758,7 +774,7 @@ export function ChatPage({
     return found ? [found] : [];
   });
 
-  const busyDocs = documents.filter((item) => isBusy(item.status));
+  const busyDocs = listedDocuments.filter((item) => isBusy(item.status));
   const showDocError = Boolean(documentError) && !docsOpen;
 
   const attachmentBar =
@@ -955,6 +971,8 @@ export function ChatPage({
           }}
           onSelect={handleSelect}
           onDelete={handleDelete}
+          onMoved={setConversationSpace}
+          onMoveError={(message) => showMemoryNotice("error", message)}
           onLogout={handleLogout}
           onOpenMemory={() => {
             setMemoryOpen(true);
@@ -983,7 +1001,7 @@ export function ChatPage({
           </button>
 
           <div className="topbar-title">
-            <span className="topbar-kicker">YOUR WORKSPACE</span>
+            <span className="topbar-kicker">{chatSpace ? "SPACE: " + chatSpace.name : "YOUR WORKSPACE"}</span>
 
             <strong>
               {conversations.find(
@@ -1095,13 +1113,13 @@ export function ChatPage({
             {docsOpen && (
               <div className="doc-popover">
                 <DocumentPanel
-                  documents={documents}
+                  documents={listedDocuments}
                   status={documentStatus}
                   selectedIds={selectedDocIds}
                   uploading={uploading}
                   error={documentError}
                   onToggle={toggleDocument}
-                  onUpload={(file) => void uploadDocument(file)}
+                  onUpload={(file) => void uploadDocument(file, chatSpace?.id ?? null)}
                   onRemove={(id) => void removeDocument(id)}
                   onDismissError={dismissDocumentError}
                   onReload={() => void reloadDocuments()}
