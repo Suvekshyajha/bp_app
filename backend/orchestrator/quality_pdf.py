@@ -24,6 +24,8 @@ HEAD_CELL = ParagraphStyle("cell", parent=SMALL, fontName="Helvetica-Bold")
 TITLE = ParagraphStyle("title", parent=BODY, fontName="Helvetica-Bold", fontSize=20, leading=25, spaceAfter=4)
 H1 = ParagraphStyle("h1", parent=BODY, fontName="Helvetica-Bold", fontSize=13.5, leading=18, spaceBefore=14, spaceAfter=6)
 H2 = ParagraphStyle("h2", parent=BODY, fontName="Helvetica-Bold", fontSize=11, leading=15, spaceBefore=10, spaceAfter=4)
+TINY = ParagraphStyle("tiny", parent=SMALL, fontSize=7.5, leading=9.5)
+TINY_HEAD = ParagraphStyle("tinyhead", parent=TINY, fontName="Helvetica-Bold", fontSize=6.2, leading=8)
 LABEL = ParagraphStyle("label", parent=SMALL, fontName="Helvetica-Bold", spaceBefore=6, spaceAfter=2, textColor=QUIET)
 BULLET = ParagraphStyle("bullet", parent=BODY, leftIndent=12, bulletIndent=2)
 
@@ -82,10 +84,10 @@ class _Meter(Flowable):
         self.canv.rect(0, 0, self.width * min(max(self.value, 0), 1), self.height, stroke=0, fill=1)
 
 
-def _table(rows: list[list], widths: list[float], marked: list[tuple[int, int]] = ()) -> Table:
+def _table(rows: list[list], widths: list[float], marked: list[tuple[int, int]] = (), side: float = 5) -> Table:
     style = [
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LINEBELOW", (0, 0), (-1, -1), 0.5, LINE), ("BACKGROUND", (0, 0), (-1, 0), TINT),
-        ("LEFTPADDING", (0, 0), (-1, -1), 5), ("RIGHTPADDING", (0, 0), (-1, -1), 5), ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("LEFTPADDING", (0, 0), (-1, -1), side), ("RIGHTPADDING", (0, 0), (-1, -1), side), ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
     ]
     style += [("BACKGROUND", (column, row), (column, row), TINT) for column, row in marked]
 
@@ -99,7 +101,7 @@ def _better(key: str) -> str:
 def _averages(report: dict) -> Table:
     rows = [[Paragraph(one, HEAD_CELL) for one in ("Measure", "What it asks", "Average", "", "Better", "Scored")]]
 
-    for key in MEASURES:
+    for key in report["measures"]:
         name, about = NAMES[key]
         mean, scored = report["means"][key]["mean"], report["means"][key]["scored"]
         rows.append([
@@ -110,32 +112,52 @@ def _averages(report: dict) -> Table:
     return _table(rows, [35 * mm, 50 * mm, 17 * mm, 34 * mm, 17 * mm, WIDTH - 153 * mm])
 
 
+# The names over narrow columns
+SHORT = {
+    "faithfulness": "Faithful", "answer_relevancy": "Relevant", "answer_accuracy": "Accurate", "context_precision": "Precision", "context_recall": "Recall",
+    "noise_relevant": "Noise, useful", "noise_irrelevant": "Noise, unrelat.", "found": "Found", "cited": "Cited", "says_not_found": "Says none",
+}
+
+
 def _overview(report: dict) -> Table:
-    short = ("Faithful", "Relevancy", "Precision", "Recall", "Noise, useful", "Noise, unrel.")
-    rows, marked = [[Paragraph(one, HEAD_CELL) for one in ("", "Question", *short)]], []
+    keys = report["measures"]
+    rows, marked = [[Paragraph(one, TINY_HEAD) for one in ("", "Question", *(SHORT[key] for key in keys))]], []
 
     for at, one in enumerate(report["questions"], start=1):
         cells = []
 
-        for column, key in enumerate(MEASURES, start=2):
+        for column, key in enumerate(keys, start=2):
             value, weak = one["scores"][key], key in one["weak"]
-            cells.append(Paragraph("-" if value is None else f"<b>{value:.2f} *</b>" if weak else f"{value:.2f}", SMALL))
+            cells.append(Paragraph("-" if value is None else f"<b>{value:.2f} *</b>" if weak else f"{value:.2f}", TINY))
             marked += [(column, at)] if weak else []
 
-        rows.append([Paragraph(str(at), SMALL), Paragraph(_safe(one["question"]), SMALL), *cells])
+        rows.append([Paragraph(str(at), TINY), Paragraph(_safe(one["question"]), TINY), *cells])
 
-    return _table(rows, [8 * mm, WIDTH - 117.2 * mm, *[18.2 * mm] * 6], marked)
+    return _table(rows, [6 * mm, WIDTH - (6 + 12.4 * len(keys)) * mm, *[12.4 * mm] * len(keys)], marked, side=2.5)
+
+
+def _by_kind(report: dict) -> Table:
+    keys = report["measures"]
+    rows = [[Paragraph(one, TINY_HEAD) for one in ("Kind of question", "Asked", *(SHORT[key] for key in keys))]]
+
+    for one in report["kinds"]:
+        values = [one["means"][key] for key in keys]
+        rows.append([Paragraph(_safe(one["kind"]), TINY), Paragraph(str(one["questions"]), TINY), *[Paragraph("-" if value is None else f"{value:.2f}", TINY) for value in values]])
+
+    return _table(rows, [WIDTH - (10 + 12.4 * len(keys)) * mm, 10 * mm, *[12.4 * mm] * len(keys)], side=2.5)
 
 
 def _question(at: int, one: dict, numbers: dict, judged_by_ai: bool) -> list:
-    head = [Paragraph(f"{at}. {_safe(one['question'])}", H2), Paragraph("The right answer", LABEL), Paragraph(_safe(one["reference"]), BODY), Paragraph("InfoMate's answer", LABEL)]
+    kind = [Paragraph(_safe(one["kind"]), QUIET_TEXT)] if one["kind"] else []
+    head = [Paragraph(f"{at}. {_safe(one['question'])}", H2), *kind, Paragraph("The right answer", LABEL), Paragraph(_safe(one["reference"]), BODY), Paragraph("InfoMate's answer", LABEL)]
     answer = _markdown(one["answer"])
     parts = [KeepTogether([*head, answer[0]]), *answer[1:]]
 
     if judged_by_ai:
-        names = [Paragraph(NAMES[key][0], HEAD_CELL) for key in MEASURES]
-        values = [Paragraph(f"<b>{_score(one['scores'][key])}{' *' if key in one['weak'] else ''}</b>", SMALL) for key in MEASURES]
-        parts += [Spacer(1, 4), KeepTogether([_table([names, values], [WIDTH / 6] * 6)])]
+        keys = [key for key in MEASURES if one["scores"][key] is not None]
+        names = [Paragraph(NAMES[key][0], TINY_HEAD) for key in keys]
+        values = [Paragraph(f"<b>{_score(one['scores'][key])}{' *' if key in one['weak'] else ''}</b>", SMALL) for key in keys]
+        parts += [Spacer(1, 4), KeepTogether([_table([names, values], [WIDTH / max(len(keys), 4)] * len(keys), side=3)])] if keys else [Paragraph("Not scored.", SMALL)]
 
     said = " ".join(f"{text} <b>{one['review'][key].capitalize()}.</b>" for key, text in ASKED.items()) if one["review"] else "Not judged by hand yet."
     parts += [Paragraph("Judged by hand", LABEL), Paragraph(said, SMALL), Paragraph("Passages the search found, best first. [C1] in the answer is the first one. Their text is at the end", LABEL)]
@@ -184,7 +206,7 @@ def make(report: dict) -> bytes:
     ]
 
     if report["judge"]:
-        story += [Paragraph("Average scores", H1), _averages(report), Paragraph("Scores of each question", H1), _overview(report), Spacer(1, 3), Paragraph("* a weak score: below 0.5, or above 0.5 for noise. A dash means not scored.", QUIET_TEXT)]
+        story += [Paragraph("Average scores", H1), _averages(report), *([Paragraph("Scores by kind of question", H1), _by_kind(report)] if report["kinds"] else []), Paragraph("Scores of each question", H1), _overview(report), Spacer(1, 3), Paragraph("* a weak score: below 0.5, or above 0.5 for noise. A dash means not scored.", QUIET_TEXT)]
 
     story += [
         *_agreement(report), Paragraph("How it was tested", H1), *_bullets(report["method"]), Paragraph("What to keep in mind", H1), *_bullets(report["limits"]),

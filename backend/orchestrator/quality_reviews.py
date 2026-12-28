@@ -14,8 +14,8 @@ from models import QualityReview
 Verdict = Literal["yes", "partly", "no"]
 VERDICTS = {"yes": 1.0, "partly": 0.5, "no": 0.0}
 
-# What the person is asked, and the AI score that asks nearly the same. "correct" has none: no Ragas score is that
-ASKED = {"correct": None, "grounded": "faithfulness", "relevant": "answer_relevancy", "found": "context_recall"}
+# What the person is asked, and the AI score that asks nearly the same
+ASKED = {"correct": "answer_accuracy", "grounded": "faithfulness", "relevant": "answer_relevancy", "found": "context_recall"}
 
 # With fewer scored answers than this, an average gives the single scores away
 FEW = 3
@@ -70,7 +70,7 @@ def _summary(admin_id: str, run: dict, rows: list[QualityReview]) -> dict:
         "reviews": {key: {verdict: sum(getattr(row, key) == verdict for row in rows) for verdict in VERDICTS} for key in ASKED},
         "agreement": {
             key: agreement([(getattr(row, key), scores[row.question_id][measure]) for row in rows])
-            for key, measure in ASKED.items() if measure
+            for key, measure in ASKED.items()
         },
     }
 

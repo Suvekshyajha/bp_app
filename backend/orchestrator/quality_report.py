@@ -8,16 +8,20 @@ sent when an administrator opens it. Every sentence is worked out here from the 
 from sqlalchemy.orm import Session
 
 import quality_reviews
-from quality_runs import MEASURES
+from quality_runs import MEASURES, means
 
 # The same words as in frontend/src/services/quality.ts (a test compares them)
 NAMES = {
     "faithfulness": ("Faithfulness", "Does the answer stick to the documents?"),
     "answer_relevancy": ("Answer relevancy", "Does it answer the question?"),
+    "answer_accuracy": ("Answer accuracy", "Does it agree with the right answer?"),
     "context_precision": ("Context precision", "Are the useful passages ranked first?"),
     "context_recall": ("Context recall", "Did the search find everything needed?"),
     "noise_relevant": ("Noise, useful passages", "How often it gets things wrong from useful passages"),
     "noise_irrelevant": ("Noise, unrelated passages", "How often unrelated passages mislead it"),
+    "found": ("Found", "Are the passages with the right answer among those found?"),
+    "cited": ("Cited", "Does the answer name those passages?"),
+    "says_not_found": ("Says there is no answer", "Does it say so when the documents hold none?"),
 }
 WEAK = 0.5  # a score on the wrong side of the middle of the scale is worth a look
 
@@ -58,20 +62,41 @@ def _findings(run: dict, review: dict) -> list[str]:
         said = review["reviews"]["correct"]
         found.append(f"A person judged {review['reviewed']} of {len(questions)} answers by hand: {said['yes']} correct, {said['partly']} partly correct, {said['no']} not correct.")
     else:
-        found.append("No answer has been judged by hand yet, so the scores below are the AI judge's opinion only.")
+        found.append("No answer has been judged by hand yet, so no person has checked the AI judge's scores.")
 
     return found
+
+
+def _kinds(run: dict) -> list[dict]:
+    """The averages of each kind of question, in the order the kinds were asked."""
+
+    groups: dict[str, list[dict]] = {}
+
+    for one in run["questions"]:
+        if one["kind"]:
+            groups.setdefault(one["kind"], []).append(one)
+
+    return [{"kind": kind, "questions": len(ones), "means": {key: one["mean"] for key, one in means(ones).items()}} for kind, ones in groups.items()]
 
 
 def _method(run: dict, documents: list[str]) -> list[str]:
     asked = f"{len(run['questions'])} questions were asked in new chats of the running app. The search found passages in {len(documents)} invented documents. No user's chat or document was used."
 
+    counted = [
+        "The questions are of different kinds, so that not only easy ones count: some are asked in other words than the document's, need two documents or a sum, start from a wrong assumption, or meet documents that disagree.",
+        "Found and Cited are counted by the program, without AI, from the passages that were chosen beforehand as the place of the right answer.",
+    ] if "found" in run["measures"] else []
+
+    if any(one["scores"]["says_not_found"] is not None for one in run["questions"]):
+        counted.append("Some questions have no answer in the documents. They are only checked for saying so, and count in no other score.")
+
     if not run["judge"]:
-        return [asked, "The answers were collected without an AI judge, so there are no scores."]
+        return [asked, *counted, "The answers were collected without an AI judge, so there are no scores."]
 
     return [
         asked,
         f"Another AI model ({run['judge']}) compared each answer with the passages the search found and with the right answer, which was written beforehand. The scores are those of the Ragas method, from 0 to 1.",
+        *counted,
     ]
 
 
@@ -83,6 +108,9 @@ def _limits(run: dict) -> list[str]:
             "The AI judge makes mistakes. A weak score is a reason to read the answer, not proof that it is wrong.",
             "Context precision can be low for a question with two parts: the judge may call a passage not useful when it holds only one of them.",
         ]
+
+    if _kinds(run):
+        limits.append("A kind has only a few questions, so its averages show where to look and prove nothing.")
 
     if not run["finished"]:
         limits.append("This run is not finished, so some answers or scores are missing.")
@@ -96,7 +124,7 @@ def build(db: Session, admin_id: str, run: dict) -> dict:
     documents = sorted({passage["document"] for one in run["questions"] for passage in one["contexts"]})
 
     return {
-        **detail, "means": run["means"], "hidden": False, "documents": documents,
+        **detail, "means": run["means"], "hidden": False, "documents": documents, "kinds": _kinds(run),
         "findings": _findings(run, detail), "method": _method(run, documents), "limits": _limits(run),
         "questions": [{**one, "review": reviews[one["id"]], "weak": weak_scores(one["scores"])} for one in run["questions"]],
     }

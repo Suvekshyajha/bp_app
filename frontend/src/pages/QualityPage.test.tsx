@@ -10,18 +10,19 @@ vi.mock("../api", async (original) => ({
 }));
 
 const NONE = { yes: 0, partly: 0, no: 0 };
-const SCORES = { faithfulness: 0.91, answer_relevancy: 0.82, context_precision: 0.73, context_recall: 0.64, noise_relevant: 0.15, noise_irrelevant: null };
+const SCORES = { faithfulness: 0.91, answer_relevancy: 0.82, context_precision: 0.73, context_recall: 0.64, noise_relevant: 0.15, noise_irrelevant: null, answer_accuracy: null, found: null, cited: null, says_not_found: null };
 const RUN: QualityRun = {
   id: "20261228-100000", started: "2026-12-28T10:00:00Z", finished: true, note: "new reranking", judge: "judge-a", question_set: "abc", total: 2, done: 2,
+  measures: ["faithfulness", "answer_relevancy", "context_precision", "context_recall", "noise_relevant", "noise_irrelevant"],
   means: {
     faithfulness: { mean: 0.9, scored: 2 }, answer_relevancy: { mean: 0.8, scored: 2 }, context_precision: { mean: 0.7, scored: 2 },
-    context_recall: { mean: 0.6, scored: 2 }, noise_relevant: { mean: 0.3, scored: 1 }, noise_irrelevant: { mean: null, scored: 0 },
+    context_recall: { mean: 0.6, scored: 2 }, noise_relevant: { mean: 0.3, scored: 1 }, noise_irrelevant: { mean: null, scored: 0 }, answer_accuracy: { mean: null, scored: 0 }, found: { mean: null, scored: 0 }, cited: { mean: null, scored: 0 }, says_not_found: { mean: null, scored: 0 },
   },
   hidden: false, reviewed: 0, reviews: { correct: NONE, grounded: NONE, relevant: NONE, found: NONE },
-  agreement: { grounded: { compared: 0, agree: 0 }, relevant: { compared: 0, agree: 0 }, found: { compared: 0, agree: 0 } },
+  agreement: { correct: { compared: 0, agree: 0 }, grounded: { compared: 0, agree: 0 }, relevant: { compared: 0, agree: 0 }, found: { compared: 0, agree: 0 } },
 };
 const ask = (id: string): QualityQuestion => ({
-  id, question: `Question ${id}?`, answer: `Answer ${id}`, reference: `Right ${id}`, contexts: [{ document: "leave-2025.md", text: `Passage ${id}` }], review: null, scores: null,
+  id, kind: "", question: `Question ${id}?`, answer: `Answer ${id}`, reference: `Right ${id}`, contexts: [{ document: "leave-2025.md", text: `Passage ${id}` }], review: null, scores: null,
 });
 
 let runs: QualityRun[];

@@ -14,8 +14,13 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-VERSION = 1  # the same number as in backend/evals/runs_io.py
-MEASURES = ("faithfulness", "answer_relevancy", "context_precision", "context_recall", "noise_relevant", "noise_irrelevant")
+VERSION = 2  # the same number as in backend/evals/runs_io.py
+MEASURES = (
+    "faithfulness", "answer_relevancy", "answer_accuracy", "context_precision", "context_recall", "noise_relevant", "noise_irrelevant",
+    "found", "cited", "says_not_found",
+)
+# What a run of each version holds. Runs of version 1 stay readable: a person may have judged them
+KNOWN = {1: tuple(key for key in MEASURES if key not in ("answer_accuracy", "found", "cited", "says_not_found")), VERSION: MEASURES}
 RUN_ID = re.compile(r"\d{8}-\d{6}")  # also keeps a run id from ever being a path
 MAX_RUNS = 20
 MAX_BYTES = 2_000_000
@@ -31,18 +36,19 @@ def _is_score(value) -> bool:
     return value is None or (isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1)
 
 
-def _question(raw: dict) -> dict:
+def _question(raw: dict, version: int) -> dict:
     texts = {key: raw[key] for key in ("id", "question", "answer", "reference")}
+    kind = raw["kind"] if version > 1 else ""
     contexts = [{"document": one["document"], "text": one["text"]} for one in raw["contexts"]]
-    scores = {key: raw["scores"][key] for key in MEASURES}
+    scores = {key: raw["scores"][key] if key in KNOWN[version] else None for key in MEASURES}
 
-    if not all(isinstance(text, str) for text in [*texts.values(), *(text for one in contexts for text in one.values())]):
+    if not all(isinstance(text, str) for text in [kind, *texts.values(), *(text for one in contexts for text in one.values())]):
         raise ValueError("text")
 
     if not all(_is_score(score) for score in scores.values()):
         raise ValueError("score")
 
-    return {**texts, "contexts": contexts, "scores": scores}
+    return {**texts, "kind": kind, "contexts": contexts, "scores": scores}
 
 
 def _read(path: Path) -> dict | None:
@@ -54,7 +60,7 @@ def _read(path: Path) -> dict | None:
 
         raw = json.loads(path.read_text(encoding="utf-8"))
 
-        if raw["version"] != VERSION:
+        if type(raw["version"]) is not int or raw["version"] not in KNOWN:
             raise ValueError("version")
 
         datetime.fromisoformat(raw["started"])
@@ -64,7 +70,7 @@ def _read(path: Path) -> dict | None:
         if not all(isinstance(run[key], kind) for key, kind in kinds.items()):
             raise ValueError("field")
 
-        questions = [_question(one) for one in raw["questions"]]
+        questions = [_question(one, raw["version"]) for one in raw["questions"]]
 
         if len({one["id"] for one in questions}) != len(questions):
             raise ValueError("ids")
@@ -74,10 +80,10 @@ def _read(path: Path) -> dict | None:
         logger.warning("A quality run was left out: run=%s reason=%s", path.stem, type(error).__name__)
         return None
 
-    return {"id": path.stem, **run, "done": len(questions), "means": _means(questions), "questions": questions}
+    return {"id": path.stem, **run, "done": len(questions), "measures": list(KNOWN[raw["version"]]), "means": means(questions), "questions": questions}
 
 
-def _means(questions: list[dict]) -> dict:
+def means(questions: list[dict]) -> dict:
     """A score that is missing is left out, never counted as 0."""
 
     found = {}

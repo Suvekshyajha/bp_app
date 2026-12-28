@@ -9,7 +9,7 @@ import app_client
 import evaluate_rag
 import runs_io
 
-QUESTIONS = [{"id": name, "question": f"{name}?", "reference": "right"} for name in ("a", "b", "c")]
+QUESTIONS = [{"id": name, "kind": "Simple", "set": "staff", "question": f"{name}?", "reference": "right", "sources": [{"document": "d", "text": "t"}]} for name in ("a", "b", "c")]
 
 
 class App:
@@ -17,9 +17,10 @@ class App:
         self.asked, self.fail_at = [], fail_at
 
     async def ensure_documents(self, _files):
-        return ["doc"]
+        return {name: "id of " + name for names in runs_io.SETS.values() for name in names}
 
-    async def ask(self, question, _documents):
+    async def ask(self, question, documents):
+        assert documents == ["id of " + name for name in runs_io.SETS["staff"]]
         if question == self.fail_at:
             raise app_client.AppError("stopped")
         self.asked.append(question)
@@ -37,7 +38,11 @@ class Judge:
         if question == self.stop_at:
             raise evaluate_rag.Unavailable("daily limit")
         self.scored.append(question)
-        return {**{key: 0.5 for key in runs_io.MEASURES}, "faithfulness": None}
+        return {**{key: 0.5 for key in runs_io.MEASURES if key not in ("found", "cited", "says_not_found")}, "faithfulness": None}
+
+    async def says_not_found(self, question, _answer):
+        self.scored.append(question)
+        return {"says_not_found": 1.0}
 
 
 @pytest.fixture(autouse=True)
@@ -58,6 +63,16 @@ def test_all_questions_are_asked_scored_and_marked_finished():
     assert saved["finished"] and saved["total"] == 3 and saved["judge"] == "judge"
     assert [one["scores"]["faithfulness"] for one in saved["questions"]] == [None] * 3
     assert saved["questions"][0]["scores"]["context_recall"] == 0.5
+    assert (saved["questions"][0]["scores"]["found"], saved["questions"][0]["scores"]["cited"]) == (1, 0)  # kept beside the judge's
+    assert saved["questions"][0]["scores"]["says_not_found"] is None
+
+
+def test_a_question_without_an_answer_is_only_checked_for_saying_so(monkeypatch):
+    monkeypatch.setattr(runs_io, "questions", lambda: [{**QUESTIONS[0], "kind": runs_io.NO_ANSWER, "sources": []}])
+
+    assert run(App(), Judge()) == 0
+    scores = runs_io.latest()["questions"][0]["scores"]
+    assert {key for key, score in scores.items() if score is not None} == {"says_not_found"}
 
 
 def test_the_run_is_saved_after_every_question():
@@ -94,7 +109,8 @@ def test_without_a_judge_the_answers_are_kept_and_can_be_scored_later():
     assert run(App(), None) == 0
     saved = runs_io.latest()
     assert saved["finished"] and saved["judge"] is None
-    assert all(score is None for one in saved["questions"] for score in one["scores"].values())
+    assert all(score is None for one in saved["questions"] for key, score in one["scores"].items() if key not in ("found", "cited"))
+    assert saved["questions"][0]["scores"]["found"] == 1  # needs no judge
 
     app = App()
     assert run(app, Judge(), resume=True) == 0

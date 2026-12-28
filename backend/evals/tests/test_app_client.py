@@ -135,8 +135,8 @@ def test_missing_documents_are_uploaded_and_an_older_version_is_deleted(tmp_path
 
     client = app_client.AppClient("http://127.0.0.1:8000", "http://localhost:5173", transport=httpx.MockTransport(answer))
 
-    assert asyncio.run(client.ensure_documents([path])) == ["new"]
-    assert asyncio.run(client.ensure_documents([path])) == ["new"]  # nothing is uploaded twice
+    assert asyncio.run(client.ensure_documents([path])) == {"leave-2025": "new"}
+    assert asyncio.run(client.ensure_documents([path])) == {"leave-2025": "new"}  # nothing is uploaded twice
     assert [one["id"] for one in stored] == ["mine0", "mine1", "mine2", "new"]
 
 

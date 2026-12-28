@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { UnauthorizedError, downloadQualityReport, getQualityReport } from "../../api";
 import { useLoad } from "../../hooks/useLoad";
 import { downloadZip } from "../../services/journalExport";
-import { ASKS, MEASURES, scoreText, whenText, type QualityReport, type QualityRun } from "../../services/quality";
+import { ASKS, MEASURES, measuresOf, scoreText, whenText, type QualityReport, type QualityRun } from "../../services/quality";
 import { SafeMarkdown } from "../SafeMarkdown";
 import { MeasureTiles } from "./Scores";
 
@@ -39,13 +39,39 @@ const List = ({ id, title, items }: { id: string; title: string; items: string[]
   </section>
 );
 
+function Kinds({ report }: { report: QualityReport }) {
+  const measures = measuresOf(report);
+
+  return (
+    <section className="system-card" aria-labelledby="report-kinds">
+      <h2 id="report-kinds">Scores by kind of question</h2>
+      <div className="system-scroll quality-overview" tabIndex={0} role="group" aria-label="Scores by kind of question">
+        <table>
+          <thead><tr><th scope="col">Kind</th><th scope="col">Questions</th>{measures.map(({ key, name }) => <th key={key} scope="col">{name}</th>)}</tr></thead>
+          <tbody>
+            {report.kinds.map(({ kind, questions, means }) => (
+              <tr key={kind}>
+                <th scope="row">{kind}</th>
+                <td data-label="Questions">{questions}</td>
+                {measures.map(({ key, name }) => <td key={key} data-label={name}>{scoreText(means[key])}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 function Overview({ report }: { report: QualityReport }) {
+  const measures = measuresOf(report);
+
   return (
     <section className="system-card" aria-labelledby="report-overview">
       <h2 id="report-overview">Scores of each question</h2>
       <div className="system-scroll quality-overview" tabIndex={0} role="group" aria-label="Scores of each question">
         <table>
-          <thead><tr><th scope="col">Question</th>{MEASURES.map(({ key, name }) => <th key={key} scope="col">{name}</th>)}</tr></thead>
+          <thead><tr><th scope="col">Question</th>{measures.map(({ key, name }) => <th key={key} scope="col">{name}</th>)}</tr></thead>
           <tbody>
             {report.questions.map((one, index) => (
               <tr key={one.id}>
@@ -55,7 +81,7 @@ function Overview({ report }: { report: QualityReport }) {
                   heading?.scrollIntoView?.({ block: "start" });
                   heading?.focus({ preventScroll: true });
                 }}>{index + 1}. {one.question}</a></th>
-                {MEASURES.map(({ key, name }) => (
+                {measures.map(({ key, name }) => (
                   <td key={key} data-label={name} className={one.weak.includes(key) ? "is-weak" : undefined}>
                     {scoreText(one.scores[key])}{one.weak.includes(key) && <small>Weak</small>}
                   </td>
@@ -77,13 +103,14 @@ function Questions({ report }: { report: QualityReport }) {
       {report.questions.map((one, index) => (
         <article key={one.id} className="quality-answer">
           <h3 id={"report-" + one.id} tabIndex={-1}>{index + 1}. {one.question}</h3>
+          {one.kind && <p className="system-quiet">{one.kind}</p>}
           <div className="quality-pair">
             <div><h4>InfoMate's answer</h4><SafeMarkdown text={one.answer} /></div>
             <div><h4>The right answer</h4><p className="quality-text">{one.reference}</p></div>
           </div>
           {report.judge && (
             <ul className="quality-lines">
-              {MEASURES.map(({ key, name, lowerIsBetter }) => (
+              {MEASURES.filter(({ key }) => one.scores[key] !== null).map(({ key, name, lowerIsBetter }) => (
                 <li key={key}>
                   <strong>{name}</strong>
                   <span>{scoreText(one.scores[key])}</span>
@@ -135,6 +162,7 @@ export function ReportView({ run, before, onClose, onLogout }: { run: QualityRun
       {load.status === "ready" && (
         <>
           {run.judge && <section aria-labelledby="report-scores"><h2 id="report-scores">Average scores</h2><MeasureTiles run={load.data} before={before} /></section>}
+          {run.judge && load.data.kinds.length > 0 && <Kinds report={load.data} />}
           {run.judge && <Overview report={load.data} />}
           <Questions report={load.data} />
           <List id="report-method" title="How it was tested" items={load.data.method} />

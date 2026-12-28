@@ -1,6 +1,7 @@
 // What the Quality page knows about scores: their names, which way is good, and what may be compared.
 
-export type MeasureKey = "faithfulness" | "answer_relevancy" | "context_precision" | "context_recall" | "noise_relevant" | "noise_irrelevant";
+export type MeasureKey = "faithfulness" | "answer_relevancy" | "answer_accuracy" | "context_precision" | "context_recall"
+  | "noise_relevant" | "noise_irrelevant" | "found" | "cited" | "says_not_found";
 export type Verdict = "yes" | "partly" | "no";
 export type AskKey = "correct" | "grounded" | "relevant" | "found";
 export type Review = Record<AskKey, Verdict>;
@@ -15,15 +16,17 @@ export interface QualityRun {
   question_set: string;
   total: number;
   done: number;
+  measures: MeasureKey[]; // what this run can have: an older one has fewer
   means: Record<MeasureKey, { mean: number | null; scored: number }>;
   hidden: boolean; // so few answers that the averages would give their scores away before they are judged
   reviewed: number; // answers this administrator has judged
   reviews: Record<AskKey, Record<Verdict, number>>; // this administrator's own
-  agreement: Record<Exclude<AskKey, "correct">, { compared: number; agree: number }>;
+  agreement: Record<AskKey, { compared: number; agree: number }>;
 }
 
 export interface QualityQuestion {
   id: string;
+  kind: string; // "" in an older run
   question: string;
   answer: string;
   reference: string;
@@ -37,6 +40,7 @@ export type QualityRunDetail = QualityRun & { questions: QualityQuestion[] };
 // Every score, also of answers that are not judged yet: only read when the report is opened. The sentences are the server's
 export type QualityReport = QualityRun & {
   documents: string[];
+  kinds: { kind: string; questions: number; means: Record<MeasureKey, number | null> }[];
   findings: string[];
   method: string[];
   limits: string[];
@@ -53,15 +57,21 @@ export interface Measure {
 export const MEASURES: Measure[] = [
   { key: "faithfulness", name: "Faithfulness", about: "Does the answer stick to the documents?", lowerIsBetter: false },
   { key: "answer_relevancy", name: "Answer relevancy", about: "Does it answer the question?", lowerIsBetter: false },
+  { key: "answer_accuracy", name: "Answer accuracy", about: "Does it agree with the right answer?", lowerIsBetter: false },
   { key: "context_precision", name: "Context precision", about: "Are the useful passages ranked first?", lowerIsBetter: false },
   { key: "context_recall", name: "Context recall", about: "Did the search find everything needed?", lowerIsBetter: false },
   { key: "noise_relevant", name: "Noise, useful passages", about: "How often it gets things wrong from useful passages", lowerIsBetter: true },
   { key: "noise_irrelevant", name: "Noise, unrelated passages", about: "How often unrelated passages mislead it", lowerIsBetter: true },
+  { key: "found", name: "Found", about: "Are the passages with the right answer among those found?", lowerIsBetter: false },
+  { key: "cited", name: "Cited", about: "Does the answer name those passages?", lowerIsBetter: false },
+  { key: "says_not_found", name: "Says there is no answer", about: "Does it say so when the documents hold none?", lowerIsBetter: false },
 ];
 
-// `like` is the AI score that asks nearly the same; "correct" has none
-export const ASKS: { key: AskKey; text: string; like: MeasureKey | null }[] = [
-  { key: "correct", text: "Is it correct?", like: null },
+export const measuresOf = (...runs: QualityRun[]) => MEASURES.filter(({ key }) => runs.some((run) => run.measures.includes(key)));
+
+// `like` is the AI score that asks nearly the same
+export const ASKS: { key: AskKey; text: string; like: MeasureKey }[] = [
+  { key: "correct", text: "Is it correct?", like: "answer_accuracy" },
   { key: "grounded", text: "Does it stick to the documents?", like: "faithfulness" },
   { key: "relevant", text: "Does it answer the question?", like: "answer_relevancy" },
   { key: "found", text: "Did the search find what was needed?", like: "context_recall" },

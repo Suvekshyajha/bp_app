@@ -7,7 +7,7 @@ import { DownloadReport, ReportView } from "../components/quality/ReportView";
 import { AnswerScores, MeasureTiles, PersonAndAi } from "../components/quality/Scores";
 import { useLoad } from "../hooks/useLoad";
 import { ask } from "../services/confirm";
-import { ASKS, MEASURES, comparable, inOrder, scoreText, whenText, type QualityRunDetail } from "../services/quality";
+import { ASKS, comparable, inOrder, measuresOf, scoreText, whenText, type QualityRunDetail } from "../services/quality";
 
 function Questions({ run, onJudge }: { run: QualityRunDetail; onJudge: (id: string) => void }) {
   return (
@@ -140,7 +140,7 @@ export function QualityPage({ onLogout, displayName = "" }: { onLogout: () => vo
                 <h2 id="quality-runs">All runs</h2>
                 <div className="system-scroll" tabIndex={0} role="group" aria-label="All runs">
                   <table>
-                    <thead><tr><th scope="col">Run</th>{MEASURES.map(({ key, name }) => <th key={key} scope="col">{name}</th>)}</tr></thead>
+                    <thead><tr><th scope="col">Run</th>{measuresOf(...runs).map(({ key, name }) => <th key={key} scope="col">{name}</th>)}</tr></thead>
                     <tbody>
                       {runs.map((one) => (
                         <tr key={one.id}>
@@ -148,7 +148,7 @@ export function QualityPage({ onLogout, displayName = "" }: { onLogout: () => vo
                             <button type="button" className="quality-pick" aria-pressed={one.id === run.id} onClick={() => setPicked(one.id)}>{whenText(one.started)}</button>
                             {one.note && <small>{one.note}</small>}
                           </th>
-                          {MEASURES.map(({ key, name }) => <td key={key} data-label={name}>{one.hidden ? "Hidden" : scoreText(one.means[key].mean)}</td>)}
+                          {measuresOf(...runs).map(({ key, name }) => <td key={key} data-label={name}>{one.hidden ? "Hidden" : scoreText(one.means[key].mean)}</td>)}
                         </tr>
                       ))}
                     </tbody>

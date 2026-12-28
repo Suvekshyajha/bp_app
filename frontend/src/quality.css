@@ -23,6 +23,8 @@
 .quality-page .quality-answer summary { margin: 0; font-size: var(--text-base); font-weight: 600; }
 .quality-answer .markdown-content { font-size: var(--text-base); overflow-wrap: anywhere; }
 .quality-page td.is-weak { font-weight: 700; }
+.quality-page td.is-weak small { margin-left: 4px; }
+@media (min-width: 901px) { .quality-tiles li:last-child:nth-child(3n + 1) { grid-column: 1 / -1; } }
 .quality-page .quality-overview th { white-space: normal; }
 .quality-overview tbody a { color: var(--primary); font-weight: 600; text-decoration: none; }
 .quality-overview tbody a:hover { text-decoration: underline; text-underline-offset: 3px; }

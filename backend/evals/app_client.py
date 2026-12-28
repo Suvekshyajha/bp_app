@@ -73,8 +73,8 @@ class AppClient:
 
         return {one["filename"]: one for one in reply.json()}
 
-    async def ensure_documents(self, files: list[Path]) -> list[str]:
-        """The ids of these files in the library, uploaded first if they are missing or have changed. The name
+    async def ensure_documents(self, files: list[Path]) -> dict[str, str]:
+        """The id in the library of each of these files, by its name without the ending, uploaded first if they are missing or have changed. The name
         carries a part of the content's hash, so an older version is found and deleted."""
 
         wanted = {f"{path.stem}-{hashlib.sha256(path.read_bytes()).hexdigest()[:8]}.md": path for path in files}
@@ -95,7 +95,7 @@ class AppClient:
             states = {name: stored.get(name, {}).get("status") for name in wanted}
 
             if all(state == "ready" for state in states.values()):
-                return [stored[name]["id"] for name in wanted]
+                return {path.stem: stored[name]["id"] for name, path in wanted.items()}
 
             if "failed" in states.values() or time.monotonic() > end:
                 raise AppError(f"Not every test document became ready: {states}")

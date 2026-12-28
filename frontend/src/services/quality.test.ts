@@ -5,12 +5,12 @@ const NONE = { yes: 0, partly: 0, no: 0 };
 const run = (mean: Partial<Record<string, number | null>>, more: Partial<QualityRun> = {}): QualityRun => ({
   id: "20261228-100000", started: "2026-12-28T10:00:00Z", finished: true, note: "", judge: "judge-a", question_set: "abc", total: 10, done: 10,
   means: Object.fromEntries(MEASURES.map(({ key }) => [key, { mean: mean[key] ?? null, scored: mean[key] == null ? 0 : 10 }])) as QualityRun["means"],
-  hidden: false, reviewed: 0, reviews: { correct: NONE, grounded: NONE, relevant: NONE, found: NONE },
-  agreement: { grounded: { compared: 0, agree: 0 }, relevant: { compared: 0, agree: 0 }, found: { compared: 0, agree: 0 } }, ...more,
+  measures: MEASURES.map(({ key }) => key), hidden: false, reviewed: 0, reviews: { correct: NONE, grounded: NONE, relevant: NONE, found: NONE },
+  agreement: { correct: { compared: 0, agree: 0 }, grounded: { compared: 0, agree: 0 }, relevant: { compared: 0, agree: 0 }, found: { compared: 0, agree: 0 } }, ...more,
 });
 const measure = (key: string) => MEASURES.find((one) => one.key === key)!;
 const question = (id: string, scores: QualityQuestion["scores"], judged = scores !== null): QualityQuestion => ({
-  id, question: id, answer: "", reference: "", contexts: [], scores, review: judged ? { correct: "yes", grounded: "yes", relevant: "yes", found: "yes" } : null,
+  id, kind: "", question: id, answer: "", reference: "", contexts: [], scores, review: judged ? { correct: "yes", grounded: "yes", relevant: "yes", found: "yes" } : null,
 });
 
 describe("the change since the run before", () => {
@@ -47,7 +47,7 @@ it("a missing score is said in words, never as 0", () => {
 
 it("puts the weakest judged answer first, counting high noise as weak, and the ones not judged last", () => {
   const scores = (faithfulness: number, noise: number) => ({
-    faithfulness, answer_relevancy: 1, context_precision: 1, context_recall: null, noise_relevant: noise, noise_irrelevant: 0,
+    faithfulness, answer_relevancy: 1, context_precision: 1, context_recall: null, noise_relevant: noise, noise_irrelevant: 0, answer_accuracy: null, found: null, cited: null, says_not_found: null,
   });
 
   expect(inOrder([question("hidden", null), question("fine", scores(0.9, 0)), question("noisy", scores(1, 0.8)), question("weak", scores(0.5, 0))]).map(({ id }) => id))

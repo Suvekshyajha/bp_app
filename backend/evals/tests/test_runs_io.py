@@ -14,7 +14,27 @@ def test_every_question_is_complete():
 
     assert len({one["id"] for one in questions}) == len(questions) >= 10
     assert all(one["question"].strip() and one["reference"].strip() for one in questions)
-    assert 1 <= len(runs_io.corpus()) <= 5  # one question can search five documents
+    documents = {path.stem: " ".join(path.read_text(encoding="utf-8").split()) for path in runs_io.corpus()}
+    assert {name for names in runs_io.SETS.values() for name in names} == set(documents)
+    assert all(len(names) == 5 for names in runs_io.SETS.values())  # one question can search five documents
+
+    for one in questions:
+        assert bool(one["sources"]) == (one["kind"] != runs_io.NO_ANSWER), one["id"]
+        for source in one["sources"]:
+            assert source["document"] in runs_io.SETS[one["set"]], one["id"]
+            # A table's row has lost its outer lines once it is a passage, so they are not part of the words
+            assert source["text"] in documents[source["document"]], (one["id"], source)
+
+
+def test_found_and_cited_look_for_the_passage_and_not_only_the_document():
+    contexts = [{"document": "faq-12345678.md", "text": "2 years"}, {"document": "manual-12345678.md", "text": "The\nlamp"}, {"document": "manual-12345678.md", "text": "3\nyears"}]
+    sources = [{"document": "manual", "text": "3 years"}, {"document": "faq", "text": "2 years"}]
+
+    assert runs_io.counted(sources, "3 years [C3], not 2 【C1】.", contexts) == {"found": 1, "cited": 1}
+    assert runs_io.counted(sources, "3 years [C2, C3]", contexts) == {"found": 1, "cited": 0.5}
+    assert runs_io.counted(sources[:1], "3 years [C1]", contexts[:2]) == {"found": 0, "cited": 0}  # another passage of the manual
+    assert runs_io.counted([], "It does not say.", contexts) == {"found": None, "cited": None}
+    assert runs_io.cited_numbers("[C1][C12], [see C3] and C4 [c5] [XC6]") == {1, 12, 3}
 
 
 def test_nan_and_values_outside_the_scale_are_saved_as_the_page_reads_them():
@@ -66,7 +86,7 @@ def test_the_page_accepts_what_is_saved_here(tmp_path, monkeypatch):
     monkeypatch.setenv("QUALITY_RUNS_DIR", str(tmp_path))
 
     run = runs_io.new_run("", "judge", 1)
-    run["questions"].append(runs_io.row({"id": "a", "question": "q", "reference": "r"}, "answer", [{"document": "d.md", "text": "t"}]))
+    run["questions"].append(runs_io.row({"id": "a", "kind": "Simple", "sources": [], "question": "q", "reference": "r"}, "answer", [{"document": "d.md", "text": "t"}]))
     run["questions"][0]["scores"] = runs_io.clean({**SCORES, "noise_relevant": None})
     runs_io.save(run, tmp_path)
 

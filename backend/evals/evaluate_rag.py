@@ -92,7 +92,7 @@ def _again(options, model: str | None) -> tuple[dict, list[dict]]:
 
     run = runs_io.new_run(options.note or f"Same answers as {old['id']}", model, old["total"])
     run["question_set"] = old["question_set"]
-    run["questions"] = [{**one, "scores": runs_io.clean({}), "scored": False} for one in old["questions"]]
+    run["questions"] = [{**one, "scores": runs_io.clean(runs_io.counted(one["sources"], one["answer"], one["contexts"])), "scored": False} for one in old["questions"]]
 
     return run, []
 
@@ -112,7 +112,7 @@ async def evaluate(options, app, judge, login=None) -> int:
 
             for number, question in enumerate(missing, start=1):
                 print(f"asking {number}/{len(missing)}: {question['id']}")
-                answer = await app.ask(question["question"], documents)
+                answer = await app.ask(question["question"], [documents[name] for name in runs_io.SETS[question["set"]]])
                 if not answer.contexts:
                     print("    no passages: the search found nothing for this question")
                 run["questions"].append(runs_io.row(question, answer.text, answer.contexts))
@@ -124,7 +124,13 @@ async def evaluate(options, app, judge, login=None) -> int:
                 continue
 
             print(f"scoring {number}/{len(run['questions'])}: {one['id']}")
-            one["scores"] = runs_io.clean(await judge.score(one["question"], one["answer"], one["reference"], [passage(part) for part in one["contexts"]]))
+
+            if one["kind"] == runs_io.NO_ANSWER:
+                judged = await judge.says_not_found(one["question"], one["answer"])
+            else:
+                judged = await judge.score(one["question"], one["answer"], one["reference"], [passage(part) for part in one["contexts"]])
+
+            one["scores"] = runs_io.clean({**one["scores"], **judged})
             one["scored"] = True
             runs_io.save(run)
     except (AppError, Unavailable) as problem:
@@ -141,7 +147,7 @@ async def evaluate(options, app, judge, login=None) -> int:
 def _report(run: dict) -> None:
     print(f"\nRun {run['id']}: {len(run['questions'])} answers. Open the Quality page to see them and judge them by hand.")
 
-    for key in runs_io.MEASURES if run["judge"] else ():
+    for key in runs_io.MEASURES if run["judge"] else ("found", "cited"):
         scores = [one["scores"][key] for one in run["questions"] if one["scores"][key] is not None]
         way = "lower is better" if key.startswith("noise") else "higher is better"
         print(f"  {key:18} {sum(scores) / len(scores):.2f}  ({way}, {len(scores)} scored)" if scores else f"  {key:18} not scored")

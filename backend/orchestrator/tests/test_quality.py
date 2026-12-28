@@ -22,6 +22,10 @@ SCORES = {
 }
 
 
+NEW = {"answer_accuracy": 0.75, "found": 1.0, "cited": 0.5, "says_not_found": None}
+ALL = {**SCORES, **dict.fromkeys(NEW)}  # what a run of version 1 becomes
+
+
 def question(name, **scores):
     return {
         "id": name, "question": f"{name}?", "answer": f"SECRET answer {name}", "reference": "right",
@@ -83,7 +87,7 @@ def test_newest_first_and_at_most_twenty(boss, folder):
 
 
 @pytest.mark.parametrize("content", [
-    "{half", "[]", "null", run(version=2), run(questions=[question("a", faithfulness=7)]), run(questions=[question("a", faithfulness="high")]),
+    "{half", "[]", "null", run(version=3), run(version=True), run(version=2), run(version=[]), run(questions=[question("a", faithfulness=7)]), run(questions=[question("a", faithfulness="high")]),
     run(questions=[question("a", faithfulness=True)]), run(questions=[question("a"), question("a")]), run(questions="x"), run(started="soon"),
     run(note=5), run(total="many"), "[" * 100_000, run(note="x" * 3_000_000),
     json.dumps(run(note="N")).replace('"N"', r'"\ud800"'),
@@ -126,9 +130,9 @@ def test_scores_are_hidden_until_judged(boss, folder):
 
     saved = judge(boss)
 
-    assert saved.status_code == 200 and saved.json()["scores"] == SCORES and saved.json()["review"] == REVIEW
+    assert saved.status_code == 200 and saved.json()["scores"] == ALL and saved.json()["review"] == REVIEW
     after = boss.get(f"/api/admin/quality/{RUN}").json()["questions"]
-    assert after[0]["scores"] == SCORES and after[1]["scores"] is None
+    assert after[0]["scores"] == ALL and after[1]["scores"] is None
 
 
 def test_judging_again_replaces_the_first(boss, folder):
@@ -187,6 +191,7 @@ def test_agreement_counts_only_answers_with_both(boss, folder):
 
     # one: partly against 0.9; two has no faithfulness score
     assert found == {
+        "correct": {"compared": 0, "agree": 0},  # a run of version 1 has no answer accuracy
         "grounded": {"compared": 1, "agree": 0}, "relevant": {"compared": 2, "agree": 2}, "found": {"compared": 2, "agree": 2},
     }
 
@@ -317,3 +322,38 @@ def test_the_page_and_the_report_use_the_same_words():
 
     for key, (name, about) in quality_report.NAMES.items():
         assert f'key: "{key}", name: "{name}", about: "{about}"' in page
+
+
+def newer():
+    asked = {**question("one", **NEW), "kind": "Simple"}
+    none = {**question("two", **dict.fromkeys(SCORES), **{**dict.fromkeys(NEW), "says_not_found": 0.0}), "kind": "No answer <b>"}
+
+    return run(version=2, total=3, questions=[asked, {**asked, "id": "again", "scores": {**asked["scores"], "faithfulness": 0.5}}, none])
+
+
+def test_a_newer_run_has_kinds_and_every_score(boss, folder):
+    put(folder, content=newer())
+    found = report(boss).json()
+
+    assert found["kinds"][0]["kind"] == "Simple" and found["kinds"][0]["questions"] == 2
+    assert found["kinds"][0]["means"]["faithfulness"] == 0.7 and found["kinds"][0]["means"]["says_not_found"] is None
+    assert found["kinds"][1]["means"]["says_not_found"] == 0 and found["questions"][2]["weak"] == ["says_not_found"]
+    assert found["measures"] == list(quality_runs.MEASURES) and any("without AI" in one for one in found["method"])
+
+    text = pdf_text(report(boss, ".pdf"))
+    for expected in ("Scores by kind of question", "Answer accuracy", "No answer <b>", "Says there is no answer"):
+        assert expected in text
+
+
+def test_an_older_run_keeps_its_six_scores(boss, folder):
+    put(folder)
+    found = report(boss).json()
+
+    assert len(found["measures"]) == 6 and found["kinds"] == [] and "Answer accuracy" not in pdf_text(report(boss, ".pdf"))
+
+
+def test_the_person_is_compared_with_the_answer_accuracy(boss, folder):
+    put(folder, content=newer())
+    judge(boss)
+
+    assert boss.get("/api/admin/quality").json()["runs"][0]["agreement"]["correct"] == {"compared": 1, "agree": 1}

@@ -68,6 +68,43 @@ def test_a_search_that_found_nothing_scores_zero():
     assert precision.asked == []
 
 
+def test_accuracy_does_not_need_passages_and_a_limit_is_not_hidden():
+    assert score((), answer_accuracy=Metric(0.5)) == {"answer_accuracy": 0.5}
+
+    class Accuracy(judge.AccuracyWithoutHiding):
+        llm = SimpleNamespace()
+
+    prompt = SimpleNamespace(input_model=dict, output_model=dict, to_string=str)
+
+    async def limit(*_):
+        raise failing(status_code=429)
+
+    async def seven(*_):
+        return SimpleNamespace(rating=7)
+
+    Accuracy.llm.agenerate = limit
+    with pytest.raises(Exception, match="from the service"):
+        asyncio.run(Accuracy()._get_judge_rating(prompt, "q", "a", "r"))
+
+    Accuracy.llm.agenerate = seven
+    assert asyncio.run(Accuracy()._get_judge_rating(prompt, "q", "a", "r")) != 7
+
+
+def test_saying_that_there_is_no_answer():
+    def said(result):
+        async def ask(prompt):
+            assert "How heavy?" in prompt and "It {does} not say." in prompt
+            if isinstance(result, Exception):
+                raise result
+            return result
+        return asyncio.run(judge.Judge("m", {}, {}, ask).says_not_found("How heavy?", "It {does} not say."))
+
+    assert said(True) == {"says_not_found": 1.0} and said(False) == {"says_not_found": 0.0}
+    assert said(ValueError("not JSON")) == {"says_not_found": None}
+    with pytest.raises(judge.Unavailable):
+        said(failing(status_code=429))
+
+
 def test_the_message_says_which_limit_and_not_whose():
     text = ("Rate limit reached for model `m` in organization `org_secret` service tier `on_demand` on requests per day (RPD): "
             "Limit 100, Used 100, Requested 1. Please try again in 14m24.5s. Need more?")

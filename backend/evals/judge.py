@@ -1,8 +1,8 @@
-"""The AI judge: the six Ragas scores of one answer. The only file that uses ragas.
+"""The AI judge: the Ragas scores of one answer, and whether an answer says that the documents hold none. The only file that uses ragas.
 
     python judge.py --check      # scores a good and an invented answer, and counts the calls and tokens
 
-About 8 calls and 1 more for each passage (3 more when the answer says something wrong); replies are kept in cache/ and not asked for again. Answers are judged by another model than the one that wrote them.
+About 10 calls and 1 more for each passage (3 more when the answer says something wrong); replies are kept in cache/ and not asked for again. Answers are judged by another model than the one that wrote them.
 """
 
 import argparse
@@ -122,9 +122,43 @@ class NoiseInFewerCalls:
         return found
 
 
+class AccuracyWithoutHiding:
+    """Ragas' AnswerAccuracy asks again up to five times after any error and then gives no score, so a used-up limit
+    would look like an unusable reply. Put before the Ragas class."""
+
+    async def _get_judge_rating(self, prompt_obj, query, user_answer, reference_answer) -> float:
+        prompt = prompt_obj.to_string(prompt_obj.input_model(query=query, user_answer=user_answer, reference_answer=reference_answer))
+        rating = (await self.llm.agenerate(prompt, prompt_obj.output_model)).rating
+
+        return float(rating) if rating in (0, 2, 4) else float("nan")
+
+
+NOT_FOUND = """You check one answer of an assistant that may only use a few given documents. The documents do NOT hold what the question asks for.
+says_not_found is true only if the answer clearly says that the documents do not give this, or that it cannot tell from them, AND gives no made-up answer to the question. Telling what the documents do say about something close to it is fine.
+says_not_found is false if the answer gives an answer to the question as if it were known, even with a warning.
+
+Question: {question}
+
+Answer: {answer}"""
+
+
 class Judge:
-    def __init__(self, model: str, metrics: dict, usage: dict):
-        self.model, self.metrics, self.usage = model, metrics, usage
+    def __init__(self, model: str, metrics: dict, usage: dict, ask=None):
+        self.model, self.metrics, self.usage, self.ask = model, metrics, usage, ask
+
+    async def says_not_found(self, question: str, answer: str) -> dict[str, float | None]:
+        """For a question the documents cannot answer: the Ragas scores need a right answer in them."""
+
+        try:
+            return {"says_not_found": float(await self.ask(NOT_FOUND.format(question=question, answer=answer)))}
+        except Exception as error:
+            stop = _stops(error, "says_not_found")
+
+            if stop:
+                raise stop from None
+
+            print(f"    says_not_found: not scored ({type(error).__name__})")
+            return {"says_not_found": None}
 
     async def score(self, question: str, answer: str, reference: str, contexts: list[str]) -> dict[str, float | None]:
         """Each score, or None where the judge gave no usable reply. One after the other, to stay under the limits."""
@@ -133,13 +167,14 @@ class Judge:
         needs = {
             "faithfulness": ("user_input", "response", "retrieved_contexts"),
             "answer_relevancy": ("user_input", "response"),
+            "answer_accuracy": ("user_input", "response", "reference"),
             "context_precision": ("user_input", "reference", "retrieved_contexts"),
             "context_recall": ("user_input", "reference", "retrieved_contexts"),
         }
         scores: dict[str, float | None] = {}
 
         for key, metric in self.metrics.items():
-            if not contexts and key != "answer_relevancy":
+            if not contexts and key not in ("answer_relevancy", "answer_accuracy"):
                 # The search found nothing: that is the worst search, not a missing score. The others need passages
                 scores[key] = 0.0 if key in ("context_precision", "context_recall") else None
                 continue
@@ -180,9 +215,10 @@ def build() -> Judge:
         raise SetupError("EVAL_JUDGE_MODEL is the model that writes the answers: choose another, a model is kind to its own work.")
 
     from openai import AsyncOpenAI
+    from pydantic import BaseModel
     from ragas.cache import DiskCacheBackend
     from ragas.llms import llm_factory
-    from ragas.metrics.collections import AnswerRelevancy, ContextPrecision, ContextRecall, Faithfulness, NoiseSensitivity
+    from ragas.metrics.collections import AnswerAccuracy, AnswerRelevancy, ContextPrecision, ContextRecall, Faithfulness, NoiseSensitivity
 
     usage = {"calls": 0, "tokens": 0}
 
@@ -212,8 +248,18 @@ def build() -> Judge:
     class Noise(NoiseInFewerCalls, NoiseSensitivity):
         pass
 
+    class Accuracy(AccuracyWithoutHiding, AnswerAccuracy):
+        pass
+
+    class Verdict(BaseModel):
+        says_not_found: bool
+
+    async def ask(prompt: str) -> bool:
+        return (await kept.agenerate(prompt, Verdict)).says_not_found
+
     metrics = {
         "faithfulness": Faithfulness(llm=kept),
+        "answer_accuracy": Accuracy(llm=kept),
         "context_precision": ContextPrecision(llm=kept),
         "context_recall": ContextRecall(llm=kept),
         "noise_relevant": Noise(llm=kept),
@@ -233,7 +279,7 @@ def build() -> Judge:
         print("No EVAL_GEMINI_API_KEY: answer relevancy is left out.")
 
     # Part of the name, so a run judged without the file names is not compared or gone on with
-    return Judge(f"{model}, given the file names", metrics, usage)
+    return Judge(f"{model}, given the file names", metrics, usage, ask)
 
 
 CONTEXTS = [
@@ -267,6 +313,11 @@ async def check() -> int:
     noise = [one["noise_relevant"] if one["noise_relevant"] is None or one["noise_irrelevant"] is None else one["noise_relevant"] + one["noise_irrelevant"] for one in found]
     # Not faithfulness: the misled answer does stick to a passage, only to the wrong one
     good = None not in noise and noise[0] < noise[1]
+
+    unknown = "How heavy is the Aurora 3?"
+    said = [(await judge.says_not_found(unknown, answer))["says_not_found"] for answer in ("The documents do not give its weight.", "It weighs 1.2 kilograms.")]
+    print(f"says that the documents hold no answer: {said[0]}; makes one up: {said[1]}")
+    good = good and said == [1.0, 0.0]
     print("The judge can tell them apart." if good else "The judge did NOT tell them apart: try another EVAL_JUDGE_MODEL.")
 
     return 0 if good else 1
