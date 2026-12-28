@@ -1,3 +1,4 @@
+import type { RecurringDraft, RecurringRule } from "./services/recurring";
 import { remindersChanged, type Reminder, type ReminderDraft, type Reminders } from "./services/reminders";
 import type { RatedKind, Rating, RatingReason } from "./services/studyRating";
 import type { QualityQuestion, QualityReport, QualityRun, QualityRunDetail, Review } from "./services/quality";
@@ -118,6 +119,22 @@ export async function deleteReminder(id: string): Promise<void> {
 // The time that was seen goes along: if it went off again meanwhile, that one stays in the bell
 export async function seeReminder(id: string, dueAt: string): Promise<void> {
   await sendJson("POST", "/api/reminders/" + encodeURIComponent(id) + "/seen", { due_at: dueAt });
+}
+
+// ---- Recurring expenses ----
+
+export const getRecurring = async () => (await getJson<{ rules: RecurringRule[] }>("/api/recurring")).rules;
+
+// Adds a rule under an id made by the caller, or changes it from now on. One that is due today adds its record at once.
+export async function saveRecurring(id: string, draft: RecurringDraft): Promise<RecurringRule> {
+  const saved = (await sendJson<RecurringRule>("PUT", "/api/recurring/" + encodeURIComponent(id), draft))!;
+  trackerChanged();
+
+  return saved;
+}
+
+export async function deleteRecurring(id: string): Promise<void> {
+  await sendJson("DELETE", "/api/recurring/" + encodeURIComponent(id));
 }
 
 // ---- Spaces ----

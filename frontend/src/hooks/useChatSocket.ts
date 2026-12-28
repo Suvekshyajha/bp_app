@@ -174,6 +174,12 @@ export function useChatSocket(
                 return;
               }
 
+              // A recurring expense was added
+              if (value.type === "tracker_changed") {
+                trackerChanged();
+                return;
+              }
+
               // Which chat is this reply for?
               const conversationId =
                 typeof value.conversation_id === "string" ? value.conversation_id : undefined;

@@ -33,6 +33,7 @@ from origin_check import cookie_is_cross_site, needs_check, origin_allowed
 from rate_limit import API_LIMIT_EXEMPT_PATHS, api_ip_limiter, client_ip
 from database import Base, engine
 import relay_worker
+import recurring
 import reminders
 import timed_work
 from common import metrics
@@ -239,6 +240,9 @@ app.include_router(spaces.router, prefix="/api")
 
 # Reminders: /api/reminders ...
 app.include_router(reminders.router, prefix="/api")
+
+# Recurring expenses: /api/recurring ...
+app.include_router(recurring.router, prefix="/api")
 
 # The administrator's routes: only accounts made administrator with make_admin.py reach them
 app.include_router(admin.router, prefix="/api")

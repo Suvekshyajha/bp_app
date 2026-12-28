@@ -19,6 +19,7 @@ import journal_repo
 import list_kinds
 import records_pb2
 import records_pb2_grpc
+import recurring_repo
 import reminder_repo
 import space_repo
 import study_feedback
@@ -93,6 +94,14 @@ def _reminder(item: dict, user_id: str = "") -> records_pb2.Reminder:
             getattr(found, name).CopyFrom(_stamp(item[name]))
 
     return found
+
+
+def _recurring(item: dict) -> records_pb2.Recurring:
+    return records_pb2.Recurring(
+        id=item["id"], list_id=item["list_id"], amount=item["amount"], unit=item["unit"], category=item["category"],
+        repeat=item["repeat"], start=_iso(item["start"]), end=_iso(item["end"]), zone=item["zone"], paused=item["paused"],
+        next=_iso(item["next"]), stopped=item["stopped"],
+    )
 
 
 def _detail(detail: dict | None) -> records_pb2.WorkoutDetail:
@@ -973,6 +982,60 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
         found = await asyncio.to_thread(reminder_repo.claim_due)
 
         return records_pb2.RemindersResponse(reminders=[_reminder(item, item["user_id"]) for item in found])
+
+    async def SaveRecurring(self, request, context):
+        user = await self._user(request, context)
+        values = {
+            "id": validation.identifier(request.id),
+            "list": validation.identifier(request.list_id),
+            "amount": validation.amount(request.amount),
+            "unit": validation.unit(request.unit, validation.MAX_UNIT_CHARS),
+            "category": validation.text(request.category, validation.MAX_CATEGORY_CHARS) or None,
+            "repeat": request.repeat if request.repeat in date_rules.REPEATS and request.repeat != "none" else None,
+            "start": validation.rule_day(request.start),
+            "end": validation.rule_day(request.end) if request.end else "",
+            "zone": date_rules.zone(request.zone) and request.zone,
+        }
+        wrong = next((name for name, value in values.items() if value is None), None)
+
+        if wrong:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, f"The {wrong} of the recurring expense is not valid.")
+
+        try:
+            found = await asyncio.to_thread(
+                recurring_repo.save, user, values["id"], list_id=values["list"], amount=values["amount"],
+                unit=values["unit"], category=values["category"], repeat=values["repeat"], start=values["start"],
+                end=values["end"] or None, zone=values["zone"], paused=request.paused,
+            )
+        except recurring_repo.NoList:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "List not found.")
+        except recurring_repo.NeverDue:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "There is no day left before the end date.")
+        except recurring_repo.TooMany:
+            await context.abort(
+                grpc.StatusCode.RESOURCE_EXHAUSTED,
+                f"You can have at most {recurring_repo.MAX_RULES_PER_USER} recurring expenses.",
+            )
+
+        if found is None:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Not found.")
+
+        return _recurring(found)
+
+    async def ListRecurring(self, request, context):
+        user = await self._user(request, context)
+
+        return records_pb2.RecurringResponse(
+            rules=[_recurring(item) for item in await asyncio.to_thread(recurring_repo.list_all, user)]
+        )
+
+    async def DeleteRecurring(self, request, context):
+        user = await self._user(request, context)
+
+        return records_pb2.DeletedResponse(deleted=await asyncio.to_thread(recurring_repo.delete, user, request.id))
+
+    async def AddDueRecurring(self, request, context):
+        return records_pb2.ChangedUsersResponse(user_ids=await asyncio.to_thread(recurring_repo.add_due))
 
     async def ExportRows(self, request, context):
         user = await self._user(request, context)

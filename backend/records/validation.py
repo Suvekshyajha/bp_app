@@ -129,6 +129,17 @@ def future_day(value: str) -> date | None:
     return found if today - timedelta(days=1) <= found <= today + timedelta(days=5 * 366) else None
 
 
+def rule_day(value: str) -> date | None:
+    """A real day for a rule to start or end on: it may have begun long ago when the rule is changed."""
+
+    try:
+        found = date.fromisoformat(value)
+    except (ValueError, TypeError):
+        return None
+
+    return found if date(2000, 1, 1) <= found <= datetime.now(timezone.utc).date() + timedelta(days=50 * 366) else None
+
+
 def study_grade(value: str) -> str | None:
     """One of the three grades, exactly as written in lower case, else None."""
 

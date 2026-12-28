@@ -121,6 +121,15 @@ service RecordsService {
     // no user, so it must never be passed on by the relay
     rpc ClaimDueReminders (ClaimDueRequest) returns (RemindersResponse);
 
+    // ---- Recurring expenses ----
+
+    // Adds the rule, or changes it from now on
+    rpc SaveRecurring (Recurring) returns (Recurring);
+    rpc ListRecurring (UserRequest) returns (RecurringResponse);
+    rpc DeleteRecurring (RecordIdRequest) returns (DeletedResponse);   // what it added stays
+    // Adds the records that are due, for every user. For the orchestrator's own timer, like ClaimDueReminders
+    rpc AddDueRecurring (ClaimDueRequest) returns (ChangedUsersResponse);
+
     // ---- The download of a user's data: any table of this service, a page at a time ----
     // INVALID_ARGUMENT: not a table of this service
     rpc ExportRows (ExportRowsRequest) returns (ExportRowsResponse);
@@ -146,6 +155,30 @@ message StringsResponse {
 
 message DaysResponse {
     repeated string days = 1;   // ISO days
+}
+
+message Recurring {
+    string user_id = 1;                          // requests only
+    string id = 2;                               // chosen by the browser
+    string list_id = 3;                          // one of the user's spending lists
+    string amount = 4;                           // a decimal number as text
+    string unit = 5;
+    string category = 6;
+    string repeat = 7;                           // "daily", "weekly" or "monthly"
+    string start = 8;                            // YYYY-MM-DD
+    string end = 9;                              // the last day it may add ("" = none)
+    string zone = 10;                            // where its days begin
+    bool paused = 11;
+    string next = 12;                            // answers only: the next day ("" = it is over)
+    string stopped = 13;                         // answers only: "full" when it paused itself for want of room
+}
+
+message RecurringResponse {
+    repeated Recurring rules = 1;
+}
+
+message ChangedUsersResponse {
+    repeated string user_ids = 1;
 }
 
 message Reminder {

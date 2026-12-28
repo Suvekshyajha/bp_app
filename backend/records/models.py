@@ -124,6 +124,30 @@ class Reminder(Base):
     created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
 
 
+class Recurring(Base):
+    """A rule that adds a record to a spending list on its days (see recurring_repo.py). Amount, unit and category
+    are encrypted like a record's; the days are not, because the database has to find what is due."""
+
+    __tablename__ = "recurring"
+
+    id = Column(String, primary_key=True)  # chosen by the browser
+    user_id = Column(String, nullable=False, index=True)
+    list_id = Column(String, nullable=False, index=True)
+    amount = Column(EncryptedText, nullable=False)  # a decimal number as text
+    unit = Column(EncryptedText, nullable=False, default="")
+    category = Column(EncryptedText, nullable=False)
+    repeat = Column(String, nullable=False)  # daily | weekly | monthly
+    start_on = Column(Date, nullable=False)
+    end_on = Column(Date, nullable=True)  # the last day it may add; NULL = until it is stopped
+    zone = Column(String, nullable=False)  # where its days begin
+    paused = Column(Boolean, nullable=False, default=False)
+    stopped = Column(String, nullable=True)  # why it paused itself
+    last_on = Column(Date, nullable=True)  # the last day it added
+    next_on = Column(Date, nullable=True)  # NULL = it is over
+    next_at = Column(UTCDateTime, nullable=True, index=True)  # when that day begins
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+
+
 class StudyCard(Base):
     """A question the user can review, made from one passage of one of their documents (see study_repo.py).
 

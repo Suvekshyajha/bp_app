@@ -1,4 +1,4 @@
-/* The bell of every page, and the Reminders card of the Tracker */
+/* The bell of every page, and the Reminders and Recurring expenses cards of the Tracker */
 .reminder-bell { position: relative; flex: 0 0 auto; }
 .reminder-bell summary { position: relative; display: grid; width: 36px; height: 36px; place-items: center; border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text); list-style: none; cursor: pointer; }
 .reminder-bell summary::-webkit-details-marker { display: none; }
@@ -21,6 +21,7 @@
 .reminder-now .icon { flex: 0 0 auto; }
 .reminder-form { display: grid; grid-template-columns: minmax(0, 2.4fr) repeat(3, minmax(0, 1fr)) auto; gap: 14px 12px; align-items: end; }
 .reminder-form :is(input:not([type="checkbox"]), select) { width: 100%; }
+.recurring-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .reminder-actions { display: flex; gap: 8px; }
 .reminder-form :is(.reminder-mail, .reminder-zone, .memory-error) { grid-column: 1 / -1; margin: 0; }
 .reminder-mail { display: flex; align-items: center; gap: 8px; font-size: var(--text-base); }
@@ -29,5 +30,5 @@
 @media (max-width: 900px) { .reminder-form { grid-template-columns: repeat(3, minmax(0, 1fr)); } .reminder-what, .reminder-actions { grid-column: 1 / -1; } }
 /* Wider than the room beside the bell on a phone: it spans the screen under the top bar */
 @media (max-width: 480px) { .reminder-panel { position: fixed; top: 60px; right: 12px; left: 12px; width: auto; } }
-@media (max-width: 480px) { .reminder-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .reminder-form, .recurring-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (pointer: coarse) { .reminder-bell summary { width: 44px; height: 44px; } .reminder-panel li button, .reminder-list button { min-height: 44px; } }

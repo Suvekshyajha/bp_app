@@ -585,6 +585,7 @@ All limits are sliding windows kept in the orchestrator's memory. With `REDIS_UR
 | Fact changes, forget / remember, per user | 30 per 60 s | `AI_WRITE_LIMIT` |
 | Tracker requests, per user | 120 per 60 s | `RECORDS_RATE_LIMIT` |
 | Space requests, per user | 60 per 60 s | `SPACES_RATE_LIMIT` |
+| Requests about recurring expenses, per user | 60 per 60 s | `RECURRING_RATE_LIMIT` |
 | Reminder requests, per user | 120 per 60 s | `REMINDERS_RATE_LIMIT` |
 | Study page requests, per user | 120 per 60 s | `STUDY_RATE_LIMIT` |
 | Making flashcards, quizzes and study guides (together), per user | 10 per hour | `STUDY_GENERATE_RATE_LIMIT` |
@@ -1082,6 +1083,7 @@ The ingestion worker will not start without `GEMINI_API_KEY`, the ingestion serv
 | `HISTORY_TIMEOUT_SECONDS` (orchestrator) | How long loading a chat may take. Default 25. |
 | `JOURNAL_SUMMARY_RATE_LIMIT`, `JOURNAL_SUMMARY_TIMEOUT_SECONDS` (orchestrator) | Journal summaries ask the model: per user per minute (default 6), and how long one may take (default 60 s). |
 | `RECORDS_RATE_LIMIT` (orchestrator) | Tracker requests per user per 60 seconds. Default 120. |
+| `RECURRING_RATE_LIMIT` (orchestrator) | Requests to list, save and delete recurring expenses, per user per 60 seconds. Default 60. |
 | `REMINDERS_RATE_LIMIT` (orchestrator) | Requests to list, save, delete and tick off reminders, per user per 60 seconds. Default 120. |
 | `SPACES_RATE_LIMIT` (orchestrator) | Requests to list, create, rename and delete spaces, per user per 60 seconds. Default 60. |
 | `STUDY_RATE_LIMIT`, `STUDY_ASK_RATE_LIMIT`, `STUDY_GENERATE_RATE_LIMIT`, `STUDY_REQUEST_TIMEOUT_SECONDS` (orchestrator) | Study page requests per user per 60 seconds (default 120), questions asked there per user per 60 seconds (default 20), flashcard sets per user per hour (default 10), and how long making one may take (default 150 seconds). |
@@ -1629,6 +1631,10 @@ Set one on the Tracker page or in chat ("remind me to pay rent every month on th
 The orchestrator looks once a minute for reminders that are due. They stay in the bell at the top of every page until "Done" is pressed. If the app was not running at that time, the reminder comes when it starts again, marked "late"; one missed several times comes once. On a host that sleeps (Render's free plan) it therefore waits until the app wakes up.
 
 Email is offered only when a mail server is set (`SMTP_HOST`), `EMAIL_VERIFICATION=true`, and the account's address is confirmed, so nobody can use the app to write to a stranger. At most 100 reminders per user.
+
+## Recurring expenses
+
+In a spending list on the Tracker page, add what is paid every day, week or month (rent, a subscription). Saving it is the approval: from then on the record is added by itself on each of its days, and days missed while the app was off are added when it starts again. It is an ordinary record, so budgets and Insights count it, and one that is deleted does not come back. A change counts from now on, a pause leaves its days out, and an optional last day ends it. At most 50 per user; deleting the list deletes its rules.
 
 ## Spaces
 

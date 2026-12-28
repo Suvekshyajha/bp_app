@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 import space_repo
 from database import SessionLocal
-from models import TrackerList, TrackerRecord
+from models import Recurring, TrackerList, TrackerRecord
 
 from list_kinds import EXTRA
 
@@ -197,6 +197,10 @@ def delete_list(user_id: str, list_id: str) -> bool:
         db.query(TrackerRecord).filter(
             TrackerRecord.user_id == user_id, TrackerRecord.list_id == list_id
         ).delete(synchronize_session=False)
+        # What was to be added to it has no home any more
+        db.query(Recurring).filter(
+            Recurring.user_id == user_id, Recurring.list_id == list_id
+        ).delete(synchronize_session=False)
         was_default = row.is_default
         db.delete(row)
         db.flush()
@@ -213,6 +217,14 @@ def delete_list(user_id: str, list_id: str) -> bool:
         db.commit()
 
         return True
+
+
+def kind_of(db, user_id: str, list_id: str) -> str | None:
+    """The kind of one of the user's lists, or None when it is not theirs."""
+
+    row = _mine(db, user_id).filter(TrackerList.id == list_id).first()
+
+    return row.kind if row else None
 
 
 def clear_list(user_id: str, list_id: str) -> bool:

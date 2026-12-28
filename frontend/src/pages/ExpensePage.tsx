@@ -16,6 +16,7 @@ import { ExpenseMonths } from "../components/ExpenseMonths";
 import { ExpenseTotals } from "../components/ExpenseTotals";
 import { KindForm } from "../components/KindForm";
 import { KindOverview } from "../components/KindOverview";
+import { RecurringCard } from "../components/RecurringCard";
 import { RemindersCard } from "../components/RemindersCard";
 import { RecordTable } from "../components/RecordTable";
 import { TrackerFigures } from "../components/TrackerFigures";
@@ -449,6 +450,10 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
             )}
           </section>
           </>
+          )}
+
+          {kind === "spending" && selectedId && (
+            <RecurringCard key={selectedId} listId={selectedId} units={units} onAdded={load} onLogout={onLogout} />
           )}
 
           <RemindersCard onLogout={onLogout} />

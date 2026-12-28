@@ -160,7 +160,7 @@ def test_the_timer_goes_on_when_records_is_down(calls, caplog):
 
 
 def test_the_chat_service_can_never_claim_everyones_reminders():
-    assert "ClaimDueReminders" in relay_worker.NOT_RELAYED
+    assert {"ClaimDueReminders", "AddDueRecurring"} <= relay_worker.NOT_RELAYED
     # Any later call that names no user must be thought about here too
     service = pb.DESCRIPTOR.services_by_name["RecordsService"]
     nameless = {method.name for method in service.methods if "user_id" not in method.input_type.fields_by_name}

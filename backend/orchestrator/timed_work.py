@@ -1,4 +1,4 @@
-"""What the app does by itself, once a minute: reminders that are due.
+"""What the app does by itself, once a minute: reminders and recurring expenses that are due.
 
 Each job claims its work in the records service first, where one UPDATE decides who gets it, so running it twice (a
 restart, two processes) does nothing twice. A job that fails is logged and tried again at the next minute.
@@ -8,12 +8,13 @@ import asyncio
 import logging
 
 import records_client
+import recurring
 import reminders
 
 logger = logging.getLogger(__name__)
 
 EVERY_SECONDS = 60
-JOBS = {"reminders": reminders.send_due}
+JOBS = {"reminders": reminders.send_due, "recurring expenses": recurring.add_due}
 
 _task: asyncio.Task | None = None
 
