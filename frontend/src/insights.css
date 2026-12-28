@@ -213,4 +213,11 @@
 .insights-row.has-slice strong::before { display: inline-block; width: 11px; height: 11px; margin-right: 9px; border-radius: 3px; background: var(--tone); content: ""; }
 .insights-open { display: inline-flex; min-height: 44px; align-items: center; margin: -9px 0; color: var(--primary); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .insights-pie circle { transition: none; } }
+/* The last week against the one before it */
+.insights-week h2, .insights-week p { margin: 0; }
+.insights-week dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 16px; margin: 8px 0 0; }
+.insights-week dt { color: var(--text-muted); font-size: var(--text-md); font-weight: 600; }
+.insights-week dd { display: grid; gap: 3px; margin: 0; }
+.insights-week strong { font-size: var(--text-xl); font-weight: 700; overflow-wrap: anywhere; }
+.insights-week small { color: var(--text-muted); font-size: var(--text-md); line-height: 1.4; overflow-wrap: anywhere; }
 @media (max-width: 1360px) { .insights-summary strong { font-size: var(--text-2xl); } }

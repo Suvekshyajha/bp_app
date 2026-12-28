@@ -57,12 +57,21 @@ describe("the Insights page", () => {
   it("answers three questions, one sentence each: the same days compared, spellings joined, currencies apart", () => {
     open();
 
-    expect(headings()).toEqual([MONTH, longDay("2026-12-08"), "Money", "Journal and mood", "Habits"]);
+    expect(headings()).toEqual([MONTH, longDay("2026-12-08"), "Your last week", "Money", "Journal and mood", "Habits"]);
     expect(headline("Money")).toBe("You spent 450 Rs in December 2026."); // 28 November is not compared yet, 20 USD is not added
     expect(headline("Habits")).toBe("You trained on 1 day in December 2026.");
     expect(headline("Journal and mood")).toBe("You wrote on 4 days in December 2026.");
     expect(part("Journal and mood").textContent).toMatch(/Your mood was 4\.0 of 5 \(Good\)/);
     expect(part("Habits").textContent).toMatch(/Meditate1 of 24 days/);
+  });
+
+  it("reviews the last full week with the running month only", () => {
+    give({}, LISTS, [rec("1", "s", "Food", "300", "Rs", "2026-12-15"), rec("2", "s", "Food", "100", "Rs", "2026-12-08")]);
+    open();
+
+    expect(part("Your last week").textContent).toMatch(/14 Dec to 20 Dec.*Spent300 Rs200 Rs more than the week before/);
+    fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
+    expect(screen.queryByRole("region", { name: "Your last week" })).toBeNull();
   });
 
   it("opens an exercise to its days", () => {
@@ -181,7 +190,7 @@ describe("the Insights page", () => {
     give({}, LISTS, [], []);
     open();
 
-    expect(headings()).toEqual([MONTH, "Money", "Journal and mood", "Habits"]);
+    expect(headings()).toEqual([MONTH, "Your last week", "Money", "Journal and mood", "Habits"]);
     const actions = screen.getAllByRole("link").filter((link) => link.className === "insights-action").map((link) => [link.textContent, link.getAttribute("href")]);
     expect(actions).toEqual([["Add spending", "/expenses"], ["Write in your journal", "/journal"], ["Log mood", "/journal"], ["Log a workout", "/expenses?list=w"]]);
     expect(["Spent", "Trained", "Wrote"].map(tile)).toEqual(["SpentNothing yet", "TrainedNone yet", "WroteNone yet"]);

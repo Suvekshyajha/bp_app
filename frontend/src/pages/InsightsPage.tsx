@@ -7,6 +7,7 @@ import { DayPanel } from "../components/insights/DayPanel";
 import { MoneySection } from "../components/insights/MoneySection";
 import { MonthCalendar } from "../components/insights/MonthCalendar";
 import { MoodCard } from "../components/insights/MoodCard";
+import { WeekCard } from "../components/insights/WeekCard";
 import { SummaryTiles, type SummaryTile } from "../components/insights/SummaryTiles";
 import { getSpendingTypes } from "../api";
 import { useLoad } from "../hooks/useLoad";
@@ -18,6 +19,7 @@ import { MIN_WEEKS, moodBetween, weeklyMood } from "../services/insightsMood";
 import { periodOf, within } from "../services/insightsPeriod";
 import { idleLists, spendingOf, spendingSummary, spendingUnits, withoutPrice } from "../services/insightsSpending";
 import { MIN_MOOD_DAYS, capital, changeText, daysChange, daysHeadline, money, moodSentence, plural, type Counted } from "../services/insightsSummary";
+import { lastWeek, weekLines } from "../services/insightsWeek";
 import { monthOf, moodFor, shiftMonth, type Month } from "../services/journalStats";
 import { localDate } from "../services/journalText";
 import { monthName } from "../services/monthLabel";
@@ -114,6 +116,7 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
   const day = calendar.some((entry) => entry.day === chosenDay) ? chosenDay : (marked.at(-1)?.day ?? null);
 
   const name = monthName(month);
+  const week = lastWeek(today);
   const noPrice = spending ? withoutPrice(spending, period) : [];
   const allIdle = spending && lists && records ? idleLists(records.items, lists, spending, period) : [];
   const idle = allIdle.some((entry) => records?.items.some((record) => record.listId === entry.id)) || summary ? allIdle : []; // someone new sees no reasons yet
@@ -201,6 +204,9 @@ export function InsightsPage({ onLogout, displayName = "" }: { onLogout: () => v
                 : <p className="insights-day insights-quiet">Nothing is marked in {name} yet. A day gets a mark when you spend, train or write.</p>}
             </section>
           )}
+
+          {/* Only with the running month: the data read for an older one ends before last week */}
+          {atNow && !loading && (spending || days) && <WeekCard week={week} lines={weekLines(week, spending?.counted ?? null, trainingDays, days)} />}
 
           <div className="insights-columns">
             {spending && (
