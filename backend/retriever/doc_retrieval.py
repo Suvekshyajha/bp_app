@@ -63,6 +63,9 @@ MAX_PER_DOCUMENT = 4
 NEIGHBOR_HITS = 2
 NEIGHBOR_RADIUS = 1
 
+# How much of a document's beginning the ranking gets with each of its chunks
+OPENING_CHARS = 200
+
 # The most documents listed by list_documents.
 MAX_LISTED_DOCUMENTS = 50
 
@@ -189,6 +192,36 @@ def _dense_vector_of(point) -> list[float] | None:
         vector = vector.get("dense")
 
     return vector or None
+
+
+def _openings(user_id: str, points: list) -> dict[str, str]:
+    """How each of these chunks' documents begins: usually its title and what
+    it is about. For the ranking only, so a failure just means "unknown"."""
+
+    documents = sorted({(point.payload or {}).get("document_id") or "" for point in points} - {""})
+
+    if not documents or not rerank.RERANK_ENABLED:
+        return {}
+
+    query_filter = build_filter(user_id, documents, ready_only=True)
+    query_filter.must.append(models.FieldCondition(key="chunk_index", match=models.MatchValue(value=0)))
+
+    try:
+        first, _offset = client.scroll(
+            collection_name=CHUNKS_COLLECTION,
+            scroll_filter=query_filter,
+            limit=len(documents),
+            with_payload=True,
+            with_vectors=False,
+        )
+
+        return {
+            point.payload["document_id"]: " ".join(_plain(point.payload.get("content")).split())[:OPENING_CHARS]
+            for point in first
+        }
+    except Exception as error:
+        logger.warning("The documents' openings could not be read (%s)", type(error).__name__)
+        return {}
 
 
 def _plain(value) -> str:
@@ -504,8 +537,15 @@ def retrieve_document_chunks(
     # Second stage: a cross-encoder re-orders the candidates the bi-encoder
     # search found, before the best `limit` are chosen
     if query:
+        openings = _openings(user_id, [point for point, _similarity in ranked])
+
+        def source(entry) -> str:
+            payload = entry[0].payload or {}
+            # The first chunk begins with it already
+            return openings.get(payload.get("document_id"), "") if payload.get("chunk_index") else ""
+
         ranked = rerank.reorder(
-            query, ranked, lambda entry: _plain((entry[0].payload or {}).get("content"))
+            query, ranked, lambda entry: _plain((entry[0].payload or {}).get("content")), source
         )
 
     several_documents = search_all or len(document_ids) > 1

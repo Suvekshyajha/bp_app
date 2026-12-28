@@ -53,6 +53,20 @@ def test_a_failure_keeps_the_search_order(model):
     assert rerank.reorder("cats", ITEMS, lambda text: text) == ITEMS
 
 
+def test_a_text_is_also_scored_with_what_it_is_part_of(model):
+    """Both say the same; only the source tells which lamp it is about."""
+
+    items = [("old lamp two", "warranty is 2 years"), ("new lamp three", "warranty is 3 years")]
+    result = rerank.reorder("warranty of lamp three", items, lambda one: one[1], lambda one: one[0])
+
+    assert result[0][0] == "new lamp three" and len(model.calls) == 1
+    assert rerank.reorder("warranty of lamp three", items, lambda one: one[1], lambda one: "") == items
+    assert len(model.calls[-1][1]) == 2  # nothing known: not scored twice
+
+    model.fail = True
+    assert rerank.reorder("lamp three", items, lambda one: one[1], lambda one: one[0]) == items
+
+
 def test_off_means_no_model_call(model, monkeypatch):
     monkeypatch.setattr(rerank, "RERANK_ENABLED", False)
 

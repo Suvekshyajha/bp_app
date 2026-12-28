@@ -177,11 +177,28 @@ def _cohere_scores(query: str, texts: list[str]) -> list[float] | None:
     return found if len(seen) == len(texts) else None
 
 
-def reorder(query: str, items: Sequence[T], text_of: Callable[[T], str]) -> list[T]:
+def reorder(
+    query: str,
+    items: Sequence[T],
+    text_of: Callable[[T], str],
+    source_of: Callable[[T], str] | None = None,
+) -> list[T]:
     """`items` best first by the cross-encoder. Ties and failures keep the
-    order they came in (the first-stage ranking)."""
+    order they came in (the first-stage ranking).
 
-    found = scores(query, [text_of(item) for item in items])
+    `source_of` says what a text is part of. A text like "the warranty is 2
+    years" does not say of which product, so it is scored alone and with its
+    source in front, and the mean counts: with the source only, passages of a
+    document that opens like the question push better ones out."""
+
+    texts = [text_of(item) for item in items]
+    sources = [source_of(item) for item in items] if source_of else []
+
+    if len(texts) > 1 and any(sources):  # in the same call, so Cohere counts one search
+        both = scores(query, texts + [f"{source}\n{text}" if source else text for source, text in zip(sources, texts)])
+        found = both and [(alone + placed) / 2 for alone, placed in zip(both, both[len(texts):])]
+    else:
+        found = scores(query, texts)
 
     if found is None or len(found) != len(items):
         return list(items)

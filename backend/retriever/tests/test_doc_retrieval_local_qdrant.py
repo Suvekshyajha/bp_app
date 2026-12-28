@@ -310,3 +310,35 @@ def test_a_chosen_document_that_is_still_processing_is_not_searched(engine, thre
     assert doc_retrieval.retrieve_document_chunks(
         question(UNRELATED, 99), ALICE, [DOC_CONTEXT]
     ) == []
+
+def test_the_ranking_is_told_how_each_document_begins(engine, monkeypatch):
+    """Only the user's own documents, and not for the first chunk, which says it itself."""
+
+    seen = {}
+
+    def reorder(query, items, text_of, source_of):
+        seen.update({text_of(one): source_of(one) for one in items})
+        return items
+
+    monkeypatch.setattr(doc_retrieval.rerank, "RERANK_ENABLED", True)
+    monkeypatch.setattr(doc_retrieval.rerank, "reorder", reorder)
+    doc_retrieval.retrieve_document_chunks(question(CONTEXT, 20), ALICE, None, query="context")
+
+    assert seen["Context window management part 0"] == ""
+    assert seen["Context window management part 2"] == "Context window management part 0"
+    assert not any("Bob" in text for text in [*seen, *seen.values()])
+
+
+def test_a_document_whose_beginning_cannot_be_read_is_still_ranked(engine, monkeypatch):
+    monkeypatch.setattr(doc_retrieval.rerank, "RERANK_ENABLED", True)
+    sources = []
+
+    def reorder(query, items, text_of, source_of):
+        sources.extend(source_of(one) for one in items)
+        return items
+
+    monkeypatch.setattr(doc_retrieval.rerank, "reorder", reorder)
+    monkeypatch.setattr(engine, "scroll", lambda **_: (_ for _ in ()).throw(ConnectionError()))
+
+    assert doc_retrieval.retrieve_document_chunks(question(CONTEXT, 20), ALICE, None, query="context")
+    assert set(sources) == {""}
