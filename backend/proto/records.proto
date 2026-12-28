@@ -110,6 +110,10 @@ service RecordsService {
     rpc MoveTrackerList (MoveToSpaceRequest) returns (MoveToSpaceResponse);
     rpc MoveJournalEntry (MoveToSpaceRequest) returns (MoveToSpaceResponse);
 
+    // ---- The download of a user's data: any table of this service, a page at a time ----
+    // INVALID_ARGUMENT: not a table of this service
+    rpc ExportRows (ExportRowsRequest) returns (ExportRowsResponse);
+
     rpc Health (HealthRequest) returns (HealthResponse);
 }
 
@@ -129,6 +133,18 @@ message StringsResponse {
 
 message DaysResponse {
     repeated string days = 1;   // ISO days
+}
+
+message ExportRowsRequest {
+    string user_id = 1;
+    string table = 2;
+    string after = 3;            // the "next" of the page before, "" = from the start
+    int32 limit = 4;             // 0 = as many as fit
+}
+
+message ExportRowsResponse {
+    repeated string rows = 1;    // each one JSON object
+    string next = 2;             // "" = that was all
 }
 
 message HealthRequest {}

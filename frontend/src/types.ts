@@ -213,7 +213,7 @@ export interface SignedInDevice {
 
 export type SecurityEventKind =
   | "new_device" | "password_changed" | "password_reset" | "password_reset_by_admin"
-  | "device_signed_out" | "others_signed_out" | "email_confirmed";
+  | "device_signed_out" | "others_signed_out" | "email_confirmed" | "data_downloaded";
 
 export interface SecurityEvent {
   id: string;

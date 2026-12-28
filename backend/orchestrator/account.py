@@ -1,18 +1,24 @@
 """The user's own account: confirming the e-mail address, the signed-in devices and the security history."""
 
+import asyncio
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+import account_export
 import devices
 import email_checks
 import security_log
-from auth import SESSION_COOKIE_NAME, get_current_user
+from auth import SESSION_COOKIE_NAME, get_current_user, verify_password
 from database import get_db
-from models import User
-from rate_limit import account_limiter, client_ip, too_many, verify_mail_limiter, verify_try_limiter
+from models import AdminUser, QualityReview, User
+from rate_limit import (
+    account_limiter, client_ip, export_limiter, password_change_limiter, too_many, verify_mail_limiter, verify_try_limiter,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -123,3 +129,82 @@ def end_device(device_id: str, user: User = Depends(account_user), db: Session =
 @router.get("/account/security-events")
 def security_events(user: User = Depends(account_user), db: Session = Depends(get_db)):
     return {"events": security_log.listed(db, user.id)}
+
+
+# ---------- Download my data ----------
+
+class PasswordRequest(BaseModel):
+    password: str = Field(max_length=1000)
+
+
+def password_checked(data: PasswordRequest, user: User = Depends(get_current_user)) -> User:
+    """The signed-in user, who has just typed their password: an open browser alone is not enough. Tries are
+    counted together with those of a password change, before the check, so there is one budget to guess with."""
+
+    allowed, retry_after = password_change_limiter.allow(user.id)
+
+    if not allowed:
+        raise too_many(retry_after, "wrong password tries")
+
+    if not verify_password(data.password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Your password is not right.")
+
+    password_change_limiter.reset(user.id)
+    return user
+
+
+def _about(request: Request, db: Session, user: User) -> dict:
+    """What this service itself keeps about the user, without anything that is a secret."""
+
+    admin = db.query(AdminUser).filter(AdminUser.user_id == user.id).first()
+    reviews = db.query(QualityReview).filter(QualityReview.admin_id == user.id).all()
+
+    return {
+        "name": user.username,
+        "email": user.email,
+        "email_confirmed": not email_checks.pending(db, user.id),
+        "administrator_since": admin.granted_at.isoformat() if admin and admin.granted_at else None,
+        "devices": devices.listed(db, user.id, request.cookies.get(SESSION_COOKIE_NAME)),
+        "security_events": security_log.listed(db, user.id),
+        "answers_judged": [
+            {"run": row.run_id, "question": row.question_id, "correct": row.correct, "grounded": row.grounded,
+             "relevant": row.relevant, "found": row.found, "at": row.at.isoformat()}
+            for row in reviews
+        ],
+    }
+
+
+@router.post("/account/export")
+async def export_data(
+    request: Request, background: BackgroundTasks, user: User = Depends(password_checked), db: Session = Depends(get_db),
+):
+    """Everything the user has in InfoMate, as one ZIP (see account_export.py)."""
+
+    # Before the first byte: after it, a failure can only be told inside the file
+    try:
+        await account_export.check_services(user.id)
+    except Exception as error:
+        logger.warning("Data download: a service is not reachable (%s)", type(error).__name__)
+        raise HTTPException(status_code=503, detail="Your data cannot be read just now. Please try again in a few minutes.") from None
+
+    allowed, retry_after = await asyncio.to_thread(export_limiter.allow, user.id)
+
+    if not allowed:
+        raise HTTPException(
+            status_code=429, headers={"Retry-After": str(max(1, int(retry_after)))},
+            detail="You have already downloaded your data today. Please try again tomorrow.",
+        )
+
+    account = await asyncio.to_thread(_about, request, db, user)
+    await asyncio.to_thread(security_log.tell, db, user, "data_downloaded", devices.of(request), background)
+
+    return StreamingResponse(
+        account_export.stream(user.id, account),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="infomate-data-{datetime.now(timezone.utc):%Y-%m-%d}.zip"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+        background=background,
+    )

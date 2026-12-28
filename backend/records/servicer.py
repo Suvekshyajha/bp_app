@@ -25,6 +25,7 @@ import tracker_budget
 import tracker_lists
 import tracker_rates
 import tracker_repo
+import user_data
 import validation
 from models import JournalEntry, TrackerList
 
@@ -902,6 +903,16 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
         space = await self._space_id(request, context)
 
         return records_pb2.DeletedResponse(deleted=await asyncio.to_thread(space_repo.delete, user, space))
+
+    async def ExportRows(self, request, context):
+        user = await self._user(request, context)
+
+        if request.table not in user_data.tables():
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Unknown table.")
+
+        rows, after = await asyncio.to_thread(user_data.rows, user, request.table, request.after, request.limit)
+
+        return records_pb2.ExportRowsResponse(rows=rows, next=after)
 
     async def Health(self, request, context):
         return records_pb2.HealthResponse(ok=True)

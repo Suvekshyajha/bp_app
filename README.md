@@ -528,6 +528,10 @@ flowchart TD
 
 **How the pause works.** The graph uses a checkpointer (`backend/retriever/graph_store.py`) with `durability="exit"`, so it writes once, when a run pauses or ends, never per node or per token. Each question runs on its own new thread. A paused thread is stored as one encrypted row in `graph_threads`, so it survives restarts. Any other thread is deleted when it finishes. The user's decision reaches `HistoryService.ResolveFactProposal` through `POST /api/facts/proposals/{thread_id}`, which resumes the graph with `Command(resume=...)`. Forgetting or deleting the question, or deleting the chat, removes its proposal and its paused thread.
 
+## Download my data
+
+On the Account page, "Download my data" gives one ZIP file with everything the user has: chats, remembered facts, journal, tracker, study cards, spaces, document list and the original files that were kept. It asks for the password again and works twice a day. The file is made while it is sent and never written to the server's disk. If part of the data cannot be read, a file `MISSING.txt` in the ZIP says which. Passwords, login keys and the search index are not in it.
+
 ## Signed-in devices and security history
 
 The Account page lists where the account is signed in (browser and system in words, such as "Chrome on Windows", never an address), with buttons to log out one device or all others; an open chat there closes at its next heartbeat. Below it stand the security events of the last 90 days (at most 50): logins on new devices, password changes, devices logged out, a confirmed address. A login on a new device and every password change also send a mail, which holds no link on purpose. A device is recognised by a random HttpOnly cookie (`device_id`, one year, only its hash is stored); it gives no access, and clearing cookies makes a browser "new" again. The browser an account is made in sends no mail; the first login to an account from before this existed does.
@@ -585,6 +589,7 @@ All limits are sliding windows kept in the orchestrator's memory. With `REDIS_UR
 | Mails that confirm an address, per account | 3 per hour | `VERIFY_MAIL_LIMIT` |
 | Tries of a confirmation link, per IP | 10 per 15 min | `VERIFY_TRY_LIMIT` |
 | Device list and security history, per user | 60 per 60 s | `ACCOUNT_RATE_LIMIT` |
+| Downloads of one's own data, per user | 2 per 24 h | `EXPORT_DAILY_LIMIT` |
 | Request body (not uploads) | 64 KB | `MAX_BODY_BYTES` |
 | Open chat connections, per user | 10 | `MAX_SOCKETS_PER_USER` |
 | Heartbeats, per user | 120 per 60 s | `PING_RATE_LIMIT` |

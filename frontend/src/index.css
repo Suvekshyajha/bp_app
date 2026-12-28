@@ -1419,6 +1419,8 @@ button.workspace-link { border: 0; background: transparent; font-family: inherit
 .account-success .icon { width: 18px; height: 18px; flex: none; margin: 1px 9px 0 0; }
 .account-page .account-forced { margin: 0; }
 .account-security { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.account-data { grid-template-columns: minmax(0, 1fr); }
+.account-data .form-field { max-width: 420px; }
 .account-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .account-list li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; border-top: 1px solid var(--border-soft); }
 .account-list li:first-child { border-top: 0; }

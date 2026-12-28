@@ -130,6 +130,10 @@ export function downloadText(filename: string, text: string): void {
   save(filename, new Blob([text], { type: "text/markdown;charset=utf-8" }));
 }
 
+export function downloadZip(filename: string, file: Blob): void {
+  save(filename, file);
+}
+
 export function downloadPdf(filename: string, bytes: Uint8Array): void {
   save(filename, new Blob([bytes as BlobPart], { type: "application/pdf" }));
 }

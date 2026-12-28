@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { UnauthorizedError, changePassword } from "../api";
 import { AccountDevices } from "../components/AccountDevices";
+import { DownloadData } from "../components/DownloadData";
 import { Avatar } from "../components/Avatar";
 import { CheckIcon, EyeIcon, EyeOffIcon, LockIcon, LogoutIcon } from "../components/Icons";
 import { PageHead } from "../components/PageHead";
@@ -184,6 +185,7 @@ export function AccountPage({
           </div>
 
           {!forced && <AccountDevices version={changed} onLogout={onLogout} />}
+          {!forced && <DownloadData onLogout={onLogout} />}
         </div>
       </main>
     </WorkspaceShell>

@@ -17,7 +17,7 @@ KEEP_DAYS = 90
 
 KINDS = {
     "new_device", "password_changed", "password_reset", "password_reset_by_admin", "device_signed_out",
-    "others_signed_out", "email_confirmed",
+    "others_signed_out", "email_confirmed", "data_downloaded",
 }
 
 

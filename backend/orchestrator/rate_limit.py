@@ -416,6 +416,11 @@ password_change_limiter = SlidingWindowRateLimiter(
     shared="password_change",
 )
 
+# Downloads of one's own data: each reads everything the user has, from every service
+export_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("EXPORT_DAILY_LIMIT", "2")), window_seconds=24 * 3600, shared="export",
+)
+
 
 # The AI services' quotas are shared by everyone, so each user gets a share.
 # Changes that cost an embedding call (facts, forget / remember):

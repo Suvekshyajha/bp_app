@@ -11,6 +11,7 @@ const EVENT_TEXT: Record<SecurityEventKind, string> = {
   device_signed_out: "Logged a device out",
   others_signed_out: "Logged all other devices out",
   email_confirmed: "Email address confirmed",
+  data_downloaded: "Data downloaded",
 };
 
 const moment = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });

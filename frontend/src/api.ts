@@ -239,6 +239,25 @@ export async function getSecurityEvents(): Promise<SecurityEvent[]> {
   return (await getJson<{ events: SecurityEvent[] }>("/api/account/security-events")).events;
 }
 
+// Everything the user has, as one ZIP. The server asks for the password again.
+export async function downloadMyData(password: string): Promise<Blob> {
+  const response = await fetch(API_BASE_URL + "/api/account/export", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", Accept: "application/zip, application/json" },
+    body: JSON.stringify({ password }),
+  });
+
+  if (response.status === 401) throw new UnauthorizedError();
+
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+    throw new Error(typeof body?.detail === "string" ? body.detail : "Your data could not be downloaded (HTTP " + response.status + ").");
+  }
+
+  return response.blob(); // fails when the connection breaks, so half a file is never saved
+}
+
 // ---------- Administrator (accounts granted with make_admin.py; anyone else gets a 404) ----------
 
 interface ServerAdminUser {

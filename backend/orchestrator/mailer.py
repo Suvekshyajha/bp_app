@@ -66,6 +66,7 @@ NOTICES = {
     "new_device": ("New login to your InfoMate account", "Someone logged in to your account on a device we have not seen before."),
     "password_changed": ("Your InfoMate password was changed", "The password of your account was changed, and every other device was logged out."),
     "password_reset": ("Your InfoMate password was reset", "The password of your account was changed with a link sent to this address, and every device was logged out."),
+    "data_downloaded": ("Your InfoMate data was downloaded", "Someone who knows your password downloaded a copy of everything in your account."),
 }
 
 
