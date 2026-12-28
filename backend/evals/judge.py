@@ -2,14 +2,20 @@
 
     python judge.py --check      # scores a good and an invented answer, and counts the calls and tokens
 
-About 9 calls and 3 more for each passage. Answers are judged by another model than the one that wrote them.
+About 9 calls and 3 more for each passage; replies are kept in cache/ and not asked for again. Answers are judged by another model than the one that wrote them.
 """
 
 import argparse
 import asyncio
 import os
+import re
 import sys
 import time
+from pathlib import Path
+
+# Every reply of the judge, so a question that a limit interrupted goes on where it stopped, and the same passages
+# are not judged twice. Only invented text; it can be deleted at any time.
+REPLIES = Path(__file__).resolve().parent / "cache"
 
 GROQ_URL = "https://api.groq.com/openai/v1"  # Groq's OpenAI-compatible address: this ragas takes no Groq client
 
@@ -106,24 +112,9 @@ def build() -> Judge:
         raise SetupError("EVAL_JUDGE_MODEL is the model that writes the answers: choose another, a model is kind to its own work.")
 
     from openai import AsyncOpenAI
-    from ragas.cache import CacheInterface
+    from ragas.cache import DiskCacheBackend
     from ragas.llms import llm_factory
     from ragas.metrics.collections import AnswerRelevancy, ContextPrecision, ContextRecall, Faithfulness, NoiseSensitivity
-
-    class Kept(CacheInterface):
-        """Both noise scores ask exactly the same questions: the second one uses the first one's replies."""
-
-        def __init__(self):
-            self.found = {}
-
-        def get(self, key):
-            return self.found.get(key)
-
-        def set(self, key, value):
-            self.found[key] = value
-
-        def has_key(self, key):
-            return key in self.found
 
     usage = {"calls": 0, "tokens": 0}
 
@@ -137,14 +128,15 @@ def build() -> Judge:
     import httpx
     client = AsyncOpenAI(api_key=key, base_url=GROQ_URL, max_retries=6, timeout=90, http_client=httpx.AsyncClient(event_hooks={"response": [count]}, timeout=90))
     options = {"provider": "openai", "client": client, "temperature": 0, "max_tokens": 4096}
-    plain, noise = llm_factory(model, **options), llm_factory(model, cache=Kept(), **options)
+    # A folder for each model: ragas looks a reply up by the prompt alone
+    kept = llm_factory(model, cache=DiskCacheBackend(str(REPLIES / re.sub(r"[^\w.-]", "_", model))), **options)
 
     metrics = {
-        "faithfulness": Faithfulness(llm=plain),
-        "context_precision": ContextPrecision(llm=plain),
-        "context_recall": ContextRecall(llm=plain),
-        "noise_relevant": NoiseSensitivity(llm=noise),
-        "noise_irrelevant": NoiseSensitivity(llm=noise, mode="irrelevant"),
+        "faithfulness": Faithfulness(llm=kept),
+        "context_precision": ContextPrecision(llm=kept),
+        "context_recall": ContextRecall(llm=kept),
+        "noise_relevant": NoiseSensitivity(llm=kept),
+        "noise_irrelevant": NoiseSensitivity(llm=kept, mode="irrelevant"),
     }
     gemini = os.getenv("EVAL_GEMINI_API_KEY", "").strip()
 
@@ -153,7 +145,9 @@ def build() -> Judge:
         from ragas.embeddings import GoogleEmbeddings
 
         embeddings = GoogleEmbeddings(client=genai.Client(api_key=gemini), model=os.getenv("EVAL_EMBED_MODEL", "").strip() or "gemini-embedding-001")
-        metrics["answer_relevancy"] = AnswerRelevancy(llm=plain, embeddings=embeddings)
+        # Not from the kept replies: it asks the same thing three times to get three different questions. Last, so an
+        # interrupted question never repeats it
+        metrics["answer_relevancy"] = AnswerRelevancy(llm=llm_factory(model, **options), embeddings=embeddings)
     else:
         print("No EVAL_GEMINI_API_KEY: answer relevancy is left out.")
 

@@ -54,3 +54,4 @@ backups/
 
 # Quality runs (evaluate_rag.py)
 backend/evals/runs/
+backend/evals/cache/

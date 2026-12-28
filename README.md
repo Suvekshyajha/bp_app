@@ -1206,7 +1206,7 @@ Then, with the app running:
 .venv\Scripts\python evaluate_rag.py --resume     # go on after a stop, or score a --no-judge run
 ```
 
-- **Scores of the AI judge** (0 to 1): faithfulness, answer relevancy, context precision and context recall (higher is better), and noise sensitivity for useful and for unrelated passages (**lower** is better). About 9 calls for each question and 3 more for each passage found.
+- **Scores of the AI judge** (0 to 1): faithfulness, answer relevancy, context precision and context recall (higher is better), and noise sensitivity for useful and for unrelated passages (**lower** is better). About 9 calls for each question and 3 more for each passage found, so with 100 requests a day (Groq's limit for many models) ten questions take three to four days: run `--resume` once a day. The judge's replies are kept in `backend/evals/cache` (not in git), so nothing is asked twice.
 - **Judging by hand**: on the page, an administrator answers four questions about each answer with yes, partly or no. The AI's scores of that answer are sent only afterwards. The page then shows how often you and the AI agree; the two are never averaged. A run with only one or two answers shows its averages after you have judged them, since they would give the scores away.
 - Runs are files in `backend/evals/runs` (not in git), so the page works where the backend and the files are on one machine (`QUALITY_RUNS_DIR` for another folder). Runs are compared only with the same judge and the same questions and documents.
 - The passages are what the search found. The prompt may leave out the weakest when `DOC_BUDGET_CHARS` is full: a high context recall with an incomplete answer points there.
