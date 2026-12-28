@@ -70,3 +70,26 @@ describe("after an administrator's reset", () => {
     expect(getIdentity()?.emailUnverified).toBe(false);
   });
 });
+
+describe("after deleting the account", () => {
+  it("the login page says so, and nothing of the user stays in this browser", async () => {
+    const me = { user_id: "u1", username: "Asha", email: "asha@example.com", devices: [], events: [] };
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => me })));
+    setIdentity({ userId: "u1", displayName: "Asha", email: "asha@example.com" });
+    window.localStorage.setItem("day2.selected.u1", "c1");
+    window.localStorage.setItem("day2.selected.u2", "c2"); // someone else who uses this browser
+    window.history.pushState(null, "", "/account");
+    render(<App />);
+
+    fireEvent.change(await screen.findByLabelText("Password of this account"), { target: { value: "correct-horse-battery" } });
+    fireEvent.change(screen.getByLabelText("Type DELETE to confirm"), { target: { value: "DELETE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete my account" }));
+
+    expect(await screen.findByText(/^Your account is deleted\./)).toBeTruthy();
+    expect(screen.getByLabelText("Email address")).toBeTruthy();
+    expect(getIdentity()).toBeNull();
+    expect(window.localStorage.getItem("day2.selected.u1")).toBeNull();
+    expect(window.localStorage.getItem("day2.selected.u2")).toBe("c2");
+    window.localStorage.removeItem("day2.selected.u2");
+  });
+});

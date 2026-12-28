@@ -532,6 +532,10 @@ flowchart TD
 
 On the Account page, "Download my data" gives one ZIP file with everything the user has: chats, remembered facts, journal, tracker, study cards, spaces, document list and the original files that were kept. It asks for the password again and works twice a day. The file is made while it is sent and never written to the server's disk. If part of the data cannot be read, a file `MISSING.txt` in the ZIP says which. Passwords, login keys and the search index are not in it.
 
+## Delete my account
+
+On the Account page, "Delete my account" asks for the password and the typed word DELETE. From that moment the account cannot be used, its name and address are removed and its devices are logged out. In the background the ingestion service, the retriever and the records service then erase the user: search points first, then stored files, then every row. About 15 minutes later they do it once more, for anything that was still being written, and the account's own row goes last. If a service is down, the orchestrator tries again every minute, also after a restart. The only administrator cannot delete their account. Backups made earlier (`backup.ps1`, a database host's own) are not changed: delete them yourself when the data must be gone from there too.
+
 ## Signed-in devices and security history
 
 The Account page lists where the account is signed in (browser and system in words, such as "Chrome on Windows", never an address), with buttons to log out one device or all others; an open chat there closes at its next heartbeat. Below it stand the security events of the last 90 days (at most 50): logins on new devices, password changes, devices logged out, a confirmed address. A login on a new device and every password change also send a mail, which holds no link on purpose. A device is recognised by a random HttpOnly cookie (`device_id`, one year, only its hash is stored); it gives no access, and clearing cookies makes a browser "new" again. The browser an account is made in sends no mail; the first login to an account from before this existed does.

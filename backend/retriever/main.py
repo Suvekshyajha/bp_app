@@ -33,6 +33,7 @@ import tracker_parse
 import tracker_repo
 import tracker_tick
 import tracker_workout
+import user_erase
 import journal_search
 import repository
 import rerank
@@ -667,6 +668,20 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             ],
             next_page_token=next_cursor or "",
         )
+
+    async def EraseUser(self, request, context):
+        if not request.user_id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id is required")
+
+        try:
+            await asyncio.to_thread(user_erase.erase_stored, request.user_id)
+        except Exception:
+            logger.exception("Could not erase a user")
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "Could not erase the user.")
+
+        user_erase.forget_kept(request.user_id)
+
+        return chat_pb2.EraseUserResponse()
 
     async def EraseDocument(self, request, context):
         if not request.user_id or not request.document_id:

@@ -83,6 +83,16 @@ def build_notice(to: str, kind: str, device: str, when: str) -> EmailMessage:
     )
 
 
+def build_deleted(to: str, when: str) -> EmailMessage:
+    return _message(
+        to,
+        "Your InfoMate account was deleted",
+        "Your InfoMate account and everything in it was deleted, as someone who knows your password asked.\n\n"
+        f"Time: {when}\n\n"
+        "This cannot be undone. If it was not you, someone else knows this password: change it wherever you use it.\n",
+    )
+
+
 def _send(message: EmailMessage) -> None:
     host = os.environ["SMTP_HOST"].strip()
     security = os.getenv("SMTP_SECURITY", "starttls").strip().lower()
@@ -139,3 +149,7 @@ def send_verification(to: str, link: str, hours: int) -> bool:
 
 def send_notice(to: str, kind: str, device: str, when: str) -> bool:
     return _deliver("Security notice", lambda: build_notice(to, kind, device, when))
+
+
+def send_deleted(to: str, when: str) -> bool:
+    return _deliver("Account deleted", lambda: build_deleted(to, when))

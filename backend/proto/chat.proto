@@ -25,6 +25,8 @@ service HistoryService {
     // The user's questions from all chats: what the assistant can remember
     rpc ListMemories (ListMemoriesRequest) returns (ListMemoriesResponse);
 
+    // The account is being deleted: every chat, fact and search point of the user goes, for good. Safe to repeat
+    rpc EraseUser (EraseUserRequest) returns (EraseUserResponse);
     // Removes a deleted document's excerpts and file name from the user's chats
     rpc EraseDocument (EraseDocumentRequest) returns (EraseDocumentResponse);
     // Makes flashcards from up to 5 of the user's ready documents and saves them (see study_gen.py).
@@ -337,6 +339,12 @@ message ClearSpaceRequest {
 }
 
 message ClearSpaceResponse {}
+
+message EraseUserRequest {
+    string user_id = 1;
+}
+
+message EraseUserResponse {}
 
 message SetMessageForgottenRequest {
     string user_id = 1;

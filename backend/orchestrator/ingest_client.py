@@ -242,6 +242,12 @@ async def clear_space(user_id: str, space_id: str) -> None:
     await _call("ClearSpace", ingest_pb2.ClearSpaceRequest(space_id=space_id), user_id, REQUEST_TIMEOUT_SECONDS)
 
 
+async def erase_user(user_id: str) -> None:
+    """Every document, chunk and stored file of the user, for good. Safe to repeat."""
+
+    await _call("EraseUser", ingest_pb2.EraseUserRequest(), user_id, UPLOAD_TIMEOUT_SECONDS)
+
+
 async def get_file(user_id: str, document_id: str) -> bytes:
     """The original upload. At most MAX_UPLOAD_MB, so it is held in memory."""
 

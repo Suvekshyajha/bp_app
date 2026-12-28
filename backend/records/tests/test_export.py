@@ -77,3 +77,19 @@ async def test_an_unknown_table_or_no_user_is_refused(records, user_id, table):
     with pytest.raises(grpc.aio.AioRpcError) as error:
         await records.ExportRows(records_pb2.ExportRowsRequest(user_id=user_id, table=table))
     assert error.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+
+
+@pytest.mark.asyncio
+async def test_erasing_a_user_empties_every_table_of_them_and_of_nobody_else(records):
+    fill("alice", 3)
+    fill("bob", 2)
+
+    assert (await records.EraseUser(records_pb2.UserRequest(user_id="alice"))).deleted == 3 * len(Base.metadata.tables)
+    assert (await records.EraseUser(records_pb2.UserRequest(user_id="alice"))).deleted == 0
+
+    for table in Base.metadata.tables:
+        assert await everything(records, "alice", table) == [] and len(await everything(records, "bob", table)) == 2
+
+    with pytest.raises(grpc.aio.AioRpcError) as error:
+        await records.EraseUser(records_pb2.UserRequest())
+    assert error.value.code() == grpc.StatusCode.INVALID_ARGUMENT

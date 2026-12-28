@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from history import router as history_router
 import account
+import account_delete
 import admin
 import email_checks
 import models  # noqa: F401  (registers the tables)
@@ -49,10 +50,13 @@ async def lifespan(app: FastAPI):
 
     # The retriever's records calls reach the records service through this worker, and only through it
     relay_worker.start()
+    # Finishes the deletion of accounts, also one a restart interrupted
+    account_delete.start()
     # Counts and times only (port 9105, METRICS_PORT=0 turns it off): shows the calls it makes to the records service
     metrics_server = metrics.start(9105, "orchestrator")
 
     yield
+    await account_delete.stop()
     await relay_worker.stop()
 
     if metrics_server is not None:

@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { UnauthorizedError, changePassword } from "../api";
 import { AccountDevices } from "../components/AccountDevices";
+import { DeleteAccount } from "../components/DeleteAccount";
 import { DownloadData } from "../components/DownloadData";
 import { Avatar } from "../components/Avatar";
 import { CheckIcon, EyeIcon, EyeOffIcon, LockIcon, LogoutIcon } from "../components/Icons";
@@ -17,11 +18,13 @@ export function AccountPage({
   displayName = "",
   forced = false,
   onChanged,
+  onDeleted = onLogout,
 }: {
   onLogout: () => void;
   displayName?: string;
   forced?: boolean; // an administrator reset the password: this is the only page that works until it is changed
   onChanged?: () => void;
+  onDeleted?: () => void;
 }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -185,7 +188,12 @@ export function AccountPage({
           </div>
 
           {!forced && <AccountDevices version={changed} onLogout={onLogout} />}
-          {!forced && <DownloadData onLogout={onLogout} />}
+          {!forced && (
+            <div className="account-columns account-security">
+              <DownloadData onLogout={onLogout} />
+              <DeleteAccount onLogout={onLogout} onDeleted={onDeleted} />
+            </div>
+          )}
         </div>
       </main>
     </WorkspaceShell>

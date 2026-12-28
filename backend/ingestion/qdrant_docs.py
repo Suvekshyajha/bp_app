@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from qdrant_client import QdrantClient, models
 
 from common.crypto import encrypt
+from common.search_erase import DOCUMENT_FAMILIES, erase_user
 from common.settings import CHUNKS_COLLECTION, DENSE_DIM, DOC_NAMESPACE
 from common.qdrant import make_qdrant_client
 from common.search_keys import keyed_mark
@@ -177,6 +178,12 @@ def clear_space(user_id: str, space_id: str) -> None:
         ]),
         wait=True,
     )
+
+
+def delete_user(user_id: str) -> None:
+    """Remove every chunk of the user's documents. Safe to call twice."""
+
+    erase_user(client, DOCUMENT_FAMILIES, user_id)
 
 
 def delete_document(user_id: str, document_id: str) -> None:

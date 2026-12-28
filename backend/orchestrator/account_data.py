@@ -14,6 +14,7 @@ TABLES = {
         "admin_users": "account.json",
         "quality_reviews": "account.json",
         "email_checks": "account.json",  # whether the address is confirmed
+        "account_deletions": "- an account that is being deleted cannot log in to ask for it",
         "blocked_users": "- a blocked account cannot log in to ask for it",
         "password_resets": "- must choose a new password first, which removes the row",
         "password_reset_tokens": "- a secret, and it lives for minutes",

@@ -6,6 +6,7 @@ import {
   getIdentity,
   setIdentity as saveIdentity,
 } from "./services/identity";
+import { removeKeysOf } from "./services/storage";
 import { UnauthorizedError, getMe, logoutRequest } from "./api";
 import { SpaceProvider } from "./components/SpaceProvider";
 import { ConfirmDialog } from "./components/ConfirmDialog";
@@ -69,6 +70,7 @@ function AfterLogin({ forced }: { forced: boolean }) {
 
 export default function App() {
   const [identity, setIdentity] = useState<Identity | null>(getIdentity);
+  const [goodbye, setGoodbye] = useState(""); // shown on the login page after an account was deleted
 
   // If we think we are logged in, ask the server to confirm the session.
   const [checking, setChecking] = useState(() => getIdentity() !== null);
@@ -121,6 +123,12 @@ export default function App() {
     void logoutRequest().catch(() => undefined);
   };
 
+  const accountDeleted = () => {
+    if (identity) removeKeysOf(identity.userId);
+    setGoodbye("Your account is deleted. You can make a new one at any time.");
+    logOut();
+  };
+
   useKeepAlive(identity !== null && !checking, logOut);
 
   // The other pages are fetched once this one has settled, so going to them does not wait
@@ -156,7 +164,7 @@ export default function App() {
     <BrowserRouter>
       <Suspense fallback={<Loading />}>
       <Routes>
-        <Route path="/login" element={identity ? <AfterLogin forced={identity.mustChangePassword === true} /> : <LoginPage onAuthenticated={setIdentity} />} />
+        <Route path="/login" element={identity ? <AfterLogin forced={identity.mustChangePassword === true} /> : <LoginPage notice={goodbye} onAuthenticated={(me) => { setGoodbye(""); setIdentity(me); }} />} />
         {/* No login needed: these are for someone who cannot log in */}
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
@@ -185,6 +193,7 @@ export default function App() {
                 onLogout={logOut}
                 forced={identity.mustChangePassword === true}
                 onChanged={passwordChanged}
+                onDeleted={accountDeleted}
               />
             ) : (
               <ToLogin />

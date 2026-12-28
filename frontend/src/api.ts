@@ -258,6 +258,23 @@ export async function downloadMyData(password: string): Promise<Blob> {
   return response.blob(); // fails when the connection breaks, so half a file is never saved
 }
 
+// For good. The server asks for the password and the typed word again.
+export async function deleteAccount(password: string): Promise<void> {
+  const response = await fetch(API_BASE_URL + "/api/account/delete", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ password, confirm: "DELETE" }),
+  });
+
+  if (response.status === 401) throw new UnauthorizedError();
+
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+    throw new Error(typeof body?.detail === "string" ? body.detail : "The account could not be deleted (HTTP " + response.status + ").");
+  }
+}
+
 // ---------- Administrator (accounts granted with make_admin.py; anyone else gets a 404) ----------
 
 interface ServerAdminUser {

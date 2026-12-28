@@ -63,6 +63,10 @@ def _make_channel() -> grpc.aio.Channel:
     return grpc.aio.insecure_channel(ADDRESS)
 
 
+# Only this service may end an account or read all of it at once: the chat service never needs to
+NOT_RELAYED = {"EraseUser", "ExportRows"}
+
+
 def _metadata() -> tuple:
     return (("authorization", f"Bearer {TOKEN}"),) if TOKEN else ()
 
@@ -74,6 +78,9 @@ async def answer(call: relay_pb2.RelayCall) -> relay_pb2.RelayReply:
 
     if user_id is None:
         return relay_pb2.RelayReply(call_id=call.call_id, code=PERMISSION_DENIED, details="ticket")
+
+    if call.method in NOT_RELAYED:
+        return relay_pb2.RelayReply(call_id=call.call_id, code=PERMISSION_DENIED, details="method")
 
     try:
         code, reply, details = await records_client.call(call.method, call.request, user_id)

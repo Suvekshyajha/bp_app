@@ -223,14 +223,16 @@ async def _ask_and_keep(key: tuple, filename: str, group: list[dict], words: int
     return summary
 
 
-def forget(user_id: str, document_id: str) -> None:
-    """Drop what is kept in memory about a deleted document."""
+def forget(user_id: str, document_id: str | None = None) -> None:
+    """Drop what is kept in memory about a deleted document, or with None about all of the user's."""
 
-    for key in [k for k in _cache if k[:2] == (user_id, document_id)]:
+    gone = (user_id,) if document_id is None else (user_id, document_id)
+
+    for key in [k for k in _cache if k[:len(gone)] == gone]:
         del _cache[key]
 
     for key, task in list(_running.items()):
-        if key[:2] == (user_id, document_id):
+        if key[:len(gone)] == gone:
             task.cancel()
 
 

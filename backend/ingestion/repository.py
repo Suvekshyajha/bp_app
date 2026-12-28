@@ -200,6 +200,15 @@ def mark_deleting(user_id: str, document_id: str) -> bool:
         return result.rowcount > 0
 
 
+def mark_user_deleting(user_id: str) -> list[str]:
+    """First step of deleting an account: the worker stops working on these. Returns their ids."""
+
+    with SessionLocal() as db:
+        db.execute(update(Document).where(Document.user_id == user_id).values(status=DELETING, updated_at=_now()))
+        db.commit()
+        return list(db.scalars(select(Document.id).where(Document.user_id == user_id)))
+
+
 def delete_row(document_id: str) -> None:
     with SessionLocal() as db:
         row = db.get(Document, document_id)

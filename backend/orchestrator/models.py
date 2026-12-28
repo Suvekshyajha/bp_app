@@ -135,6 +135,17 @@ class SecurityEvent(Base):
     at = Column(UTCDateTime, nullable=False)
 
 
+class AccountDeletion(Base):
+    """An account that is being deleted (see account_delete.py): it can no longer be used, and the other services
+    still have to erase it. The row goes last, with the user."""
+
+    __tablename__ = "account_deletions"
+
+    user_id = Column(String, ForeignKey("users.id"), primary_key=True)
+    requested_at = Column(UTCDateTime, nullable=False)
+    erased_at = Column(UTCDateTime, nullable=True)  # when every service had erased it the first time
+
+
 class QualityReview(Base):
     """An administrator's own judgement of one answer of a quality run (quality_reviews.py). The run itself is a
     file, and every question in it is invented; each answer here is yes, partly or no, never free text."""

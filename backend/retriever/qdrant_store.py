@@ -5,6 +5,7 @@ from crypto import encrypt
 from dotenv import load_dotenv
 from qdrant_client import QdrantClient, models
 
+from common.search_erase import CHAT_FAMILIES, erase_user
 from common.settings import DENSE_DIM, MESSAGES_COLLECTION
 from common.qdrant import make_qdrant_client
 from common.search_keys import keyed_mark
@@ -176,6 +177,12 @@ def clear_space(user_id: str, space_id: str) -> None:
         collection_name=COLLECTION_NAME, keys=["space_id"],
         points=_match(user_id=user_id, space_id=space_id), wait=True,
     )
+
+
+def delete_user_points(user_id: str) -> None:
+    """Remove everything of the user this service put in the index: messages and facts. Safe to run twice."""
+
+    erase_user(client, CHAT_FAMILIES, user_id)
 
 
 def delete_conversation_points(user_id: str, conversation_id: str) -> None:

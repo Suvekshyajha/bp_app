@@ -183,10 +183,12 @@ def write(documents: list[tuple[str, list[dict]]]) -> tuple[str, list[dict]]:
 _kept: "OrderedDict[tuple, dict]" = OrderedDict()  # finished parts: (user, document, text) -> part
 
 
-def forget(user_id: str, document_id: str) -> None:
-    """Drop what is kept in memory about a deleted document."""
+def forget(user_id: str, document_id: str | None = None) -> None:
+    """Drop what is kept in memory about a deleted document, or with None about all of the user's."""
 
-    for key in [key for key in _kept if key[:2] == (user_id, document_id)]:
+    gone = (user_id,) if document_id is None else (user_id, document_id)
+
+    for key in [key for key in _kept if key[:len(gone)] == gone]:
         del _kept[key]
 
 

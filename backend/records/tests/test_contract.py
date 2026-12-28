@@ -22,8 +22,8 @@ EXPECTED_RPCS = {
     "DeleteStudyCardsForDocument", "UpdateStudyCard", "RateStudyItem", "StudyRatingReasons",
     # spaces
     "CreateSpace", "ListSpaces", "GetSpace", "RenameSpace", "DeleteSpace", "MoveTrackerList", "MoveJournalEntry",
-    # the download of a user's data
-    "ExportRows",
+    # the download of a user's data, and the end of an account
+    "ExportRows", "EraseUser",
     "Health",
 }
 

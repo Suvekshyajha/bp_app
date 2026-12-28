@@ -914,5 +914,10 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
 
         return records_pb2.ExportRowsResponse(rows=rows, next=after)
 
+    async def EraseUser(self, request, context):
+        user = await self._user(request, context)
+
+        return records_pb2.DeletedCountResponse(deleted=await asyncio.to_thread(user_data.erase, user))
+
     async def Health(self, request, context):
         return records_pb2.HealthResponse(ok=True)

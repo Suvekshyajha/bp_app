@@ -1,6 +1,6 @@
-"""Everything this service keeps about one user, for the download of their data.
+"""Everything this service keeps about one user: for the download of their data, and to erase it with the account.
 
-The tables come from the models themselves, so a table added later is in the download without a change here.
+The tables come from the models themselves, so a table added later is in both without a change here.
 Nothing here logs a row.
 """
 
@@ -54,3 +54,16 @@ def rows(user_id: str, table: str, after: str, limit: int) -> tuple[list[str], s
             page.append(text)
 
         return page, found[len(page) - 1].id if len(page) < len(found) else ""
+
+
+def erase(user_id: str) -> int:
+    """Delete every row of the user, for good, in one transaction. Returns how many there were."""
+
+    with SessionLocal() as db:
+        gone = sum(
+            db.query(model).filter(model.user_id == user_id).delete(synchronize_session=False)
+            for model in tables().values()
+        )
+        db.commit()
+
+        return gone

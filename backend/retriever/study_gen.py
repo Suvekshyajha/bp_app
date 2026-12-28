@@ -527,10 +527,10 @@ MAX_NAMED = 20                  # of them told to the model
 _asked_before: "OrderedDict[tuple, list[str]]" = OrderedDict()  # in memory only: a restart may repeat a question
 
 
-def forget(user_id: str, document_id: str) -> None:
-    """Drop the questions kept in memory about a deleted document."""
+def forget(user_id: str, document_id: str | None = None) -> None:
+    """Drop the questions kept in memory about a deleted document, or with None all of the user's."""
 
-    for key in [key for key in _asked_before if key[0] == user_id and document_id in key[2]]:
+    for key in [key for key in _asked_before if key[0] == user_id and (document_id is None or document_id in key[2])]:
         del _asked_before[key]
 
 

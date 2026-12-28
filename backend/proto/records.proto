@@ -113,6 +113,8 @@ service RecordsService {
     // ---- The download of a user's data: any table of this service, a page at a time ----
     // INVALID_ARGUMENT: not a table of this service
     rpc ExportRows (ExportRowsRequest) returns (ExportRowsResponse);
+    // The account is being deleted: every row of the user goes, for good. Safe to repeat. Never passed on by the relay
+    rpc EraseUser (UserRequest) returns (DeletedCountResponse);
 
     rpc Health (HealthRequest) returns (HealthResponse);
 }

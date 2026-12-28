@@ -54,6 +54,9 @@ CONTINUE_TIMEOUT_SECONDS = 90
 STUDY_TIMEOUT_SECONDS = int(os.getenv("STUDY_REQUEST_TIMEOUT_SECONDS", "150"))
 
 
+ERASE_TIMEOUT_SECONDS = 120  # a user with years of chats; nobody waits for it
+
+
 class ChatServiceError(Exception):
     """The chat service answered with an error (or could not be reached)."""
 
@@ -679,6 +682,12 @@ async def move_conversation(user_id: str, conversation_id: str, space_id: str) -
     await _history_call("MoveConversation", chat_pb2.MoveConversationRequest(
         user_id=user_id, conversation_id=conversation_id, space_id=space_id,
     ))
+
+
+async def erase_user(user_id: str) -> None:
+    """Every chat, fact and search point of the user, for good. Safe to repeat."""
+
+    await _history_call("EraseUser", chat_pb2.EraseUserRequest(user_id=user_id), timeout=ERASE_TIMEOUT_SECONDS)
 
 
 async def clear_space(user_id: str, space_id: str) -> None:

@@ -96,6 +96,15 @@ def _answers_in_progress(user_id: str) -> int:
     )
 
 
+def stop_answers(user_id: str) -> None:
+    """Cancel every answer this user has running: the account is being deleted."""
+
+    for turns in _connections.get(user_id, []):
+        for turn in turns.values():
+            if turn.running:
+                turn.task.cancel()
+
+
 def _forget_connection(user_id: str, turns: dict) -> None:
     remaining = [t for t in _connections.get(user_id, []) if t is not turns]
 

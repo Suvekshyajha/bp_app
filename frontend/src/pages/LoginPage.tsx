@@ -15,7 +15,9 @@ import { ThemeToggle } from "../components/ThemeToggle";
 
 export function LoginPage({
   onAuthenticated,
+  notice = "",
 }: {
+  notice?: string; // what just happened, such as an account that was deleted
   onAuthenticated: (identity: Identity) => void;
 }) {
   const [isSignup, setIsSignup] = useState(false);
@@ -270,6 +272,7 @@ export function LoginPage({
               </div>
             )}
 
+            {notice && !error && <p className="account-success" role="status">{notice}</p>}
             {error && (
               <p className="error-message" role="alert">
                 {error}

@@ -24,6 +24,17 @@ export function safeRemove(key: string): boolean {
   }
 }
 
+// What this browser keeps for one user: every key that ends in their id
+export function removeKeysOf(userId: string): void {
+  try {
+    for (const key of Object.keys(window.localStorage)) {
+      if (key.endsWith("." + userId)) window.localStorage.removeItem(key);
+    }
+  } catch {
+    // no storage in this browser: nothing is kept
+  }
+}
+
 export function safeGetJson<T>(key: string): T | null {
   const value = safeGet(key);
   if (value === null) return null;

@@ -14,7 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, object_session
 
 from database import get_db
-from models import AdminUser, BlockedUser, PasswordReset, SessionDetail, User, UserSession
+from models import AccountDeletion, AdminUser, BlockedUser, PasswordReset, SessionDetail, User, UserSession
 
 load_dotenv()
 
@@ -158,9 +158,12 @@ def get_session_user_id(db: Session, token: str | None) -> str | None:
 
 
 def is_blocked(db: Session, user_id: str) -> bool:
-    """True if an administrator has blocked this account."""
+    """True if an administrator has blocked this account, or its user is deleting it."""
 
-    return db.query(BlockedUser.user_id).filter(BlockedUser.user_id == user_id).first() is not None
+    return any(
+        db.query(model.user_id).filter(model.user_id == user_id).first() is not None
+        for model in (BlockedUser, AccountDeletion)
+    )
 
 
 def must_change_password(db: Session, user_id: str) -> bool:

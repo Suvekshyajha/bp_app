@@ -25,6 +25,8 @@ service DocumentService {
     // Take every document of the user out of a space that is being deleted; the documents stay. Safe to repeat
     rpc ClearSpace (ClearSpaceRequest) returns (ClearSpaceResponse);
     rpc DeleteDocument (DeleteDocumentRequest) returns (DeleteDocumentResponse);
+    // The account is being deleted: every document, chunk and file of the user goes, for good. Safe to repeat
+    rpc EraseUser (EraseUserRequest) returns (EraseUserResponse);
     // The original upload, in pieces. NOT_FOUND also when it was not kept.
     rpc GetFile (GetDocumentRequest) returns (stream FilePiece);
 }
@@ -96,6 +98,10 @@ message ClearSpaceRequest {
 }
 
 message ClearSpaceResponse {}
+
+message EraseUserRequest {}
+
+message EraseUserResponse {}
 
 message DeleteDocumentRequest {
     string document_id = 1;

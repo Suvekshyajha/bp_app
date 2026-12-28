@@ -91,6 +91,14 @@ def close(ticket: str | None) -> None:
             entry[2] = _now()
 
 
+def drop_user(user_id: str) -> None:
+    """The account is being deleted: what it still has running may not write records any more."""
+
+    with _lock:
+        for ticket in [t for t, entry in _tickets.items() if entry[0] == user_id]:
+            del _tickets[ticket]
+
+
 def reset() -> None:
     """For tests."""
 

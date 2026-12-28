@@ -3,17 +3,20 @@
 import asyncio
 import logging
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+import account_delete
 import account_export
+import mailer
 import devices
 import email_checks
 import security_log
-from auth import SESSION_COOKIE_NAME, get_current_user, verify_password
+from auth import SESSION_COOKIE_NAME, clear_session_cookie, get_current_user, verify_password
 from database import get_db
 from models import AdminUser, QualityReview, User
 from rate_limit import (
@@ -137,19 +140,23 @@ class PasswordRequest(BaseModel):
     password: str = Field(max_length=1000)
 
 
-def password_checked(data: PasswordRequest, user: User = Depends(get_current_user)) -> User:
-    """The signed-in user, who has just typed their password: an open browser alone is not enough. Tries are
-    counted together with those of a password change, before the check, so there is one budget to guess with."""
+def _check_password(password: str, user: User) -> None:
+    """The user has just typed their password: an open browser alone is not enough. Tries are counted together
+    with those of a password change, before the check, so there is one budget to guess with."""
 
     allowed, retry_after = password_change_limiter.allow(user.id)
 
     if not allowed:
         raise too_many(retry_after, "wrong password tries")
 
-    if not verify_password(data.password, user.password_hash):
+    if not verify_password(password, user.password_hash):
         raise HTTPException(status_code=400, detail="Your password is not right.")
 
     password_change_limiter.reset(user.id)
+
+
+def password_checked(data: PasswordRequest, user: User = Depends(get_current_user)) -> User:
+    _check_password(data.password, user)
     return user
 
 
@@ -208,3 +215,39 @@ async def export_data(
         },
         background=background,
     )
+
+
+# ---------- Delete my account ----------
+
+class DeleteAccountRequest(PasswordRequest):
+    confirm: Literal["DELETE"]  # typed by the user
+
+
+@router.post("/account/delete", status_code=202)
+async def delete_account(
+    data: DeleteAccountRequest, response: Response, background: BackgroundTasks,
+    user: User = Depends(get_current_user), db: Session = Depends(get_db),
+):
+    """Delete the account and everything in it, for good (see account_delete.py). It is closed when this answers;
+    the other services finish in the background."""
+
+    await asyncio.to_thread(_check_password, data.password, user)
+
+    user_id, address = user.id, user.email  # the row is about to lose both
+    confirmed = not await asyncio.to_thread(email_checks.pending, db, user_id)
+
+    try:
+        await asyncio.to_thread(account_delete.begin, db, user)
+    except account_delete.OnlyAdministrator:
+        raise HTTPException(
+            status_code=409,
+            detail="You are the only administrator. Make another account an administrator before you delete this one.",
+        ) from None
+
+    account_delete.stop_running(user_id)
+    clear_session_cookie(response)
+
+    if confirmed:
+        background.add_task(mailer.send_deleted, address, f"{datetime.now(timezone.utc):%d %B %Y, %H:%M} UTC")
+
+    return {"message": "Your account is deleted."}

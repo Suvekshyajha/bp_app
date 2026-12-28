@@ -12,12 +12,12 @@ import secrets
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import func
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from auth import end_all_sessions, hash_password, is_admin, require_admin
 from database import get_db
-from models import AdminUser, BlockedUser, PasswordReset, User, UserSession
+from models import AccountDeletion, AdminUser, BlockedUser, PasswordReset, User, UserSession
 from rate_limit import chat_daily_limiter, login_account_limiter, quality_limiter, too_many
 import quality_reviews
 import quality_runs
@@ -51,7 +51,7 @@ def _target(db: Session, admin: User, user_id: str, what: str) -> User:
 
     found = db.get(User, user_id)
 
-    if found is None:
+    if found is None or db.get(AccountDeletion, user_id) is not None:
         raise HTTPException(status_code=404, detail="No such account.")
 
     if found.id == admin.id:
@@ -69,8 +69,9 @@ def list_users(admin: User = Depends(require_admin), db: Session = Depends(get_d
 
     now = datetime.now(timezone.utc).replace(tzinfo=None)
 
-    users = db.query(User).order_by(User.email).limit(MAX_USERS_LISTED).all()
-    total = db.query(func.count(User.id)).scalar()
+    there = db.query(User).filter(User.id.not_in(select(AccountDeletion.user_id)))  # not those being deleted
+    users = there.order_by(User.email).limit(MAX_USERS_LISTED).all()
+    total = there.count()
     admins = {row[0] for row in db.query(AdminUser.user_id).all()}
     blocked = {row[0] for row in db.query(BlockedUser.user_id).all()}
     must_change = {row[0] for row in db.query(PasswordReset.user_id).all()}

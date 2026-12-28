@@ -15,6 +15,7 @@ AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION.
 
 import hashlib
 import os
+import shutil
 from pathlib import Path
 
 from common.crypto import decrypt_bytes, encrypt_bytes
@@ -148,3 +149,25 @@ def delete(user_id: str, document_id: str) -> None:
     _get_client().delete_object(
         Bucket=_setting("STORAGE_BUCKET"), Key=_key(user_id, document_id)
     )
+
+
+def delete_user(user_id: str) -> None:
+    """Remove every stored file of the user, also one that no row knows (left by a crash). Safe to call twice."""
+
+    folder = _key(user_id, "")  # "documents/<owner>/": the slash keeps it to this owner
+
+    if not _bucket():
+        shutil.rmtree(_folder_path(user_id, "x").parent, ignore_errors=False, onexc=_missing_is_fine)
+        return
+
+    client, bucket = _get_client(), _setting("STORAGE_BUCKET")
+
+    # The first page again and again, until nothing is left in it
+    while found := client.list_objects_v2(Bucket=bucket, Prefix=folder).get("Contents"):
+        for item in found:
+            client.delete_object(Bucket=bucket, Key=item["Key"])
+
+
+def _missing_is_fine(function, path, error) -> None:
+    if not isinstance(error, FileNotFoundError):
+        raise error

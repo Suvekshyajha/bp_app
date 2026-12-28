@@ -448,3 +448,27 @@ class DocumentService(ingest_pb2_grpc.DocumentServiceServicer):
         repository.delete_row(document_id)
         logger.info(f"Deleted document {document_id}.")
         return ingest_pb2.DeleteDocumentResponse()
+
+    @_call
+    def EraseUser(self, request, user_id: str):
+        """Everything of the user, in the order of DeleteDocument: a failure leaves the rows for the next try."""
+
+        documents = repository.mark_user_deleting(user_id)
+
+        try:
+            qdrant_docs.delete_user(user_id)
+        except Exception as error:
+            raise _index_unreachable("erase a user", error) from None
+
+        try:
+            file_store.delete_user(user_id)
+        except Exception as error:
+            logger.error("Could not erase the stored files of a user: %s", type(error).__name__)
+            raise Refused(Code.UNAVAILABLE, "File storage is not reachable. Try again in a moment.") from None
+
+        for document_id in documents:
+            _remove(limits.UPLOAD_DIR / document_id)
+            repository.delete_row(document_id)
+
+        logger.info("Erased a user: %d documents.", len(documents))
+        return ingest_pb2.EraseUserResponse()
