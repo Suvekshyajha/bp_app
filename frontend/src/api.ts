@@ -4,6 +4,8 @@ import { API_BASE_URL } from "./config";
 import { trackerChanged } from "./services/trackerChanges";
 import type {
   AdminUsers,
+  SecurityEvent,
+  SignedInDevice,
   BudgetCardData,
   BudgetTickResult,
   DocumentInfo,
@@ -211,6 +213,29 @@ export async function verifyEmail(token: string): Promise<string> {
 // Asks for a new link, sent to the signed-in user's own address
 export async function resendVerification(): Promise<string> {
   return (await sendJson<{ message: string }>("POST", "/api/verify-email/resend"))?.message ?? "";
+}
+
+// ---------- Signed-in devices and security history ----------
+
+export async function getDevices(): Promise<SignedInDevice[]> {
+  type Row = { id: string; device: string; signed_in: string; last_used: string; current: boolean };
+  const { devices } = await getJson<{ devices: Row[] }>("/api/account/devices");
+
+  return devices.map((row) => ({
+    id: row.id, device: row.device, signedIn: row.signed_in, lastUsed: row.last_used, current: row.current,
+  }));
+}
+
+export async function endDevice(id: string): Promise<void> {
+  await sendJson("DELETE", "/api/account/devices/" + encodeURIComponent(id));
+}
+
+export async function endOtherDevices(): Promise<void> {
+  await sendJson("POST", "/api/account/devices/end-others");
+}
+
+export async function getSecurityEvents(): Promise<SecurityEvent[]> {
+  return (await getJson<{ events: SecurityEvent[] }>("/api/account/security-events")).events;
 }
 
 // ---------- Administrator (accounts granted with make_admin.py; anyone else gets a 404) ----------

@@ -1,4 +1,4 @@
-"""Sends the app's e-mails (forgot password, confirm your address) through any SMTP server (Gmail with an app password, Brevo, Mailgun ...).
+"""Sends the app's e-mails (forgot password, confirm your address, security notices) through any SMTP server (Gmail with an app password, Brevo, Mailgun ...).
 
 Settings (backend/orchestrator/.env): SMTP_HOST, SMTP_PORT (587), SMTP_USER, SMTP_PASSWORD, SMTP_FROM (the
 sender; default SMTP_USER), SMTP_SECURITY (starttls, the default, or ssl, or none for a local test server).
@@ -61,6 +61,27 @@ def build_verification(to: str, link: str, hours: int) -> EmailMessage:
     )
 
 
+# What a security notice says. It never holds a link: a mail that asks people to click is what a forger would send
+NOTICES = {
+    "new_device": ("New login to your InfoMate account", "Someone logged in to your account on a device we have not seen before."),
+    "password_changed": ("Your InfoMate password was changed", "The password of your account was changed, and every other device was logged out."),
+    "password_reset": ("Your InfoMate password was reset", "The password of your account was changed with a link sent to this address, and every device was logged out."),
+}
+
+
+def build_notice(to: str, kind: str, device: str, when: str) -> EmailMessage:
+    subject, what = NOTICES[kind]
+
+    return _message(
+        to,
+        subject,
+        f"{what}\n\nDevice: {device}\nTime: {when}\n\n"
+        "If this was you, there is nothing to do.\n\n"
+        "If it was not, open InfoMate yourself (this mail has no link on purpose), choose \"Forgot your password?\" "
+        "on the login page and set a new password. That logs every device out.\n",
+    )
+
+
 def _send(message: EmailMessage) -> None:
     host = os.environ["SMTP_HOST"].strip()
     security = os.getenv("SMTP_SECURITY", "starttls").strip().lower()
@@ -113,3 +134,7 @@ def send_reset(to: str, link: str, minutes: int) -> bool:
 
 def send_verification(to: str, link: str, hours: int) -> bool:
     return _deliver("Email confirmation", lambda: build_verification(to, link, hours), link)
+
+
+def send_notice(to: str, kind: str, device: str, when: str) -> bool:
+    return _deliver("Security notice", lambda: build_notice(to, kind, device, when))

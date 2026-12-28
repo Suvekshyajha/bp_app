@@ -1,4 +1,4 @@
-"""The signed-in user's own account: confirming the e-mail address."""
+"""The user's own account: confirming the e-mail address, the signed-in devices and the security history."""
 
 import logging
 
@@ -6,12 +6,13 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+import devices
 import email_checks
-import mailer
-from auth import get_current_user
+import security_log
+from auth import SESSION_COOKIE_NAME, get_current_user
 from database import get_db
 from models import User
-from rate_limit import client_ip, too_many, verify_mail_limiter, verify_try_limiter
+from rate_limit import account_limiter, client_ip, too_many, verify_mail_limiter, verify_try_limiter
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,7 @@ def verify_email(data: VerifyEmailRequest, request: Request, db: Session = Depen
         raise HTTPException(status_code=400, detail=BAD_LINK)
 
     logger.info("Email address confirmed: user=%s", user_id)
+    security_log.record(db, user_id, "email_confirmed", devices.of(request))
 
     return {"message": "Your email address is confirmed."}
 
@@ -68,3 +70,49 @@ def resend_verification(
     email_checks.send_link(db, user, background)
 
     return {"message": "We have sent a new link. It works once, for 24 hours."}
+
+
+# ---------- Devices and security history ----------
+
+def account_user(user: User = Depends(get_current_user)) -> User:
+    allowed, retry_after = account_limiter.allow(user.id)
+
+    if not allowed:
+        raise too_many(retry_after, "account requests")
+
+    return user
+
+
+@router.get("/account/devices")
+def list_devices(request: Request, user: User = Depends(account_user), db: Session = Depends(get_db)):
+    return {"devices": devices.listed(db, user.id, request.cookies.get(SESSION_COOKIE_NAME))}
+
+
+@router.post("/account/devices/end-others")
+def end_other_devices(request: Request, user: User = Depends(account_user), db: Session = Depends(get_db)):
+    """Log out every other browser. An open chat there closes at its next heartbeat."""
+
+    ended = devices.end_others(db, user.id, request.cookies.get(SESSION_COOKIE_NAME))
+
+    if ended:
+        security_log.record(db, user.id, "others_signed_out", devices.of(request))
+
+    logger.info("Other devices logged out: user=%s ended=%d", user.id, ended)
+
+    return {"ended": ended}
+
+
+@router.delete("/account/devices/{device_id}", status_code=204)
+def end_device(device_id: str, user: User = Depends(account_user), db: Session = Depends(get_db)):
+    name = devices.end(db, user.id, device_id)
+
+    if name is None:
+        raise HTTPException(status_code=404, detail="That device is not signed in any more.")
+
+    security_log.record(db, user.id, "device_signed_out", name)
+    logger.info("Device logged out: user=%s", user.id)
+
+
+@router.get("/account/security-events")
+def security_events(user: User = Depends(account_user), db: Session = Depends(get_db)):
+    return {"events": security_log.listed(db, user.id)}

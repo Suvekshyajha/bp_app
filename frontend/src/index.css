@@ -1418,8 +1418,17 @@ button.workspace-link { border: 0; background: transparent; font-family: inherit
 .account-save { min-width: 190px; }
 .account-success .icon { width: 18px; height: 18px; flex: none; margin: 1px 9px 0 0; }
 .account-page .account-forced { margin: 0; }
+.account-security { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.account-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.account-list li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; border-top: 1px solid var(--border-soft); }
+.account-list li:first-child { border-top: 0; }
+.account-list li > div { display: grid; min-width: 0; gap: 2px; font-size: var(--text-md); overflow-wrap: anywhere; }
+.account-list span { color: var(--text-muted); }
+.account-events { max-height: 340px; overflow-y: auto; }
+.account-small { min-height: 40px; flex: none; padding: 0 14px; border: 0; border-radius: var(--radius-md); background: var(--lavender); color: var(--primary); font-size: var(--text-md); font-weight: 600; cursor: pointer; }
+.account-small:disabled, .account-logout:disabled { opacity: 0.6; cursor: default; }
 @media (max-width: 900px) {
-  .account-columns { grid-template-columns: minmax(0, 1fr); }
+  .account-columns, .account-security { grid-template-columns: minmax(0, 1fr); }
   .account-card + .account-card { border-top: 1px solid var(--border-soft); border-left: 0; }
   .account-profile { grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; text-align: left; }
   .account-profile .account-avatar { width: 54px; height: 54px; font-size: var(--text-2xl); }

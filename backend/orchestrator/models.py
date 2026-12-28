@@ -98,3 +98,38 @@ class EmailCheck(Base):
     user_id = Column(String, ForeignKey("users.id"), primary_key=True)
     token_hash = Column(String, unique=True, nullable=False)
     expires_at = Column(UTCDateTime, nullable=False)
+
+
+class SessionDetail(Base):
+    """What the account page shows about a login: the browser and system in words, never an address. The
+    session's own id (the hash of its cookie) is never sent to a browser; `public_id` stands for it."""
+
+    __tablename__ = "session_details"
+
+    session_id = Column(String, primary_key=True)
+    user_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
+    public_id = Column(String, unique=True, nullable=False)
+    device = Column(String, nullable=False)
+
+
+class KnownDevice(Base):
+    """A browser that has logged in to this account before. It holds a random value in an HttpOnly cookie of
+    its own; only the hash is here. It gives no access: it only decides whether a login is from a new device."""
+
+    __tablename__ = "known_devices"
+
+    user_id = Column(String, ForeignKey("users.id"), primary_key=True)
+    device_hash = Column(String, primary_key=True)
+    last_login = Column(UTCDateTime, nullable=False)
+
+
+class SecurityEvent(Base):
+    """One line of an account's security history. `kind` is from the fixed list in security_log.py."""
+
+    __tablename__ = "security_events"
+
+    id = Column(String, primary_key=True)
+    user_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
+    kind = Column(String, nullable=False)
+    device = Column(String, nullable=False)
+    at = Column(UTCDateTime, nullable=False)

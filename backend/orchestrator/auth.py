@@ -2,15 +2,17 @@ import hashlib
 import logging
 import os
 import secrets
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, Request, Response
 from pwdlib import PasswordHash
+from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
 from database import get_db
-from models import AdminUser, BlockedUser, PasswordReset, User, UserSession
+from models import AdminUser, BlockedUser, PasswordReset, SessionDetail, User, UserSession
 
 load_dotenv()
 
@@ -83,14 +85,19 @@ def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def create_session(db: Session, user_id: str) -> str:
-    """Create a new session and return the value to put in the cookie."""
+def create_session(db: Session, user_id: str, device: str = "Unknown device") -> str:
+    """Create a new session and return the value to put in the cookie. `device`: its name on the account page."""
 
     # Remove this user's old, expired sessions
     db.query(UserSession).filter(
         UserSession.user_id == user_id,
         UserSession.expires_at < _now(),
     ).delete()
+    # ...and what was shown about sessions that are gone, however they ended
+    db.query(SessionDetail).filter(
+        SessionDetail.user_id == user_id,
+        SessionDetail.session_id.not_in(select(UserSession.id).where(UserSession.user_id == user_id)),
+    ).delete(synchronize_session=False)
 
     token = secrets.token_urlsafe(32)
 
@@ -99,6 +106,7 @@ def create_session(db: Session, user_id: str) -> str:
         user_id=user_id,
         expires_at=_now() + timedelta(minutes=SESSION_MINUTES),
     ))
+    db.add(SessionDetail(session_id=_hash_token(token), user_id=user_id, public_id=str(uuid.uuid4()), device=device))
     db.commit()
 
     return token

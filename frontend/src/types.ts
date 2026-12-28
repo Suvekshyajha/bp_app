@@ -202,6 +202,26 @@ export interface Identity {
   emailUnverified?: boolean; // the address is not confirmed yet: nothing that asks the AI works
 }
 
+// A browser that is signed in to the account. `id` stands for the session; it is not the session's own id
+export interface SignedInDevice {
+  id: string;
+  device: string;
+  signedIn: string;
+  lastUsed: string;
+  current: boolean;
+}
+
+export type SecurityEventKind =
+  | "new_device" | "password_changed" | "password_reset" | "password_reset_by_admin"
+  | "device_signed_out" | "others_signed_out" | "email_confirmed";
+
+export interface SecurityEvent {
+  id: string;
+  kind: SecurityEventKind;
+  device: string;
+  at: string;
+}
+
 // One account on the administrator's Usage page: numbers only
 export interface AdminUser {
   id: string;

@@ -10,9 +10,11 @@ from sqlalchemy.orm import Session
 
 from common.sanitize import strip_hidden_characters
 from database import get_db
+import devices
 import email_checks
 import mailer
 import reset_tokens
+import security_log
 from rate_limit import (
     client_ip,
     forgot_email_limiter,
@@ -148,6 +150,7 @@ def reset_password(
     data: ResetPasswordRequest,
     request: Request,
     response: Response,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     """Choose a new password with the link from the mail. Every session of the account ends, and the
@@ -176,6 +179,7 @@ def reset_password(
     db.commit()
 
     ended = end_all_sessions(db, user.id)
+    security_log.tell(db, user, "password_reset", devices.of(request), background)
 
     # Someone who forgot the password has probably tried it a few times: let the new one in at once
     login_account_limiter.reset(user.email.lower())
@@ -281,7 +285,8 @@ def signup(
         email_checks.send_link(db, user, background)
 
     # Log the new user in: start a session and set the cookie
-    set_session_cookie(response, create_session(db, user.id))
+    set_session_cookie(response, create_session(db, user.id, devices.of(request)))
+    devices.recognise(db, user.id, request, response)
 
     return {
         **user_info(user, db),
@@ -294,6 +299,7 @@ def login(
     data: LoginRequest,
     request: Request,
     response: Response,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     # Stops one address from guessing passwords quickly. Every attempt
@@ -341,7 +347,11 @@ def login(
 
     # A new session on every login
     logger.info("Login: user=%s", user.id)
-    set_session_cookie(response, create_session(db, user.id))
+    device = devices.of(request)
+    set_session_cookie(response, create_session(db, user.id, device))
+
+    if devices.recognise(db, user.id, request, response):
+        security_log.tell(db, user, "new_device", device, background)
 
     return {
         **user_info(user, db),
@@ -365,7 +375,9 @@ def logout(
 @router.post("/change-password")
 def change_password(
     data: ChangePasswordRequest,
+    request: Request,
     response: Response,
+    background: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -402,7 +414,9 @@ def change_password(
     # Every session ends, this browser's too: it is given a new one, so a cookie that leaked
     # before the change can no longer be used.
     others = max(end_all_sessions(db, user.id) - 1, 0)
-    set_session_cookie(response, create_session(db, user.id))
+    device = devices.of(request)
+    set_session_cookie(response, create_session(db, user.id, device))
+    security_log.tell(db, user, "password_changed", device, background)
     response.headers["Cache-Control"] = "no-store"
 
     logger.info("Password changed: user=%s signed_out=%d", user.id, others)

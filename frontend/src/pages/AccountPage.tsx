@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { UnauthorizedError, changePassword } from "../api";
+import { AccountDevices } from "../components/AccountDevices";
 import { Avatar } from "../components/Avatar";
 import { CheckIcon, EyeIcon, EyeOffIcon, LockIcon, LogoutIcon } from "../components/Icons";
 import { PageHead } from "../components/PageHead";
@@ -28,6 +29,7 @@ export function AccountPage({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [changed, setChanged] = useState(0); // how often the password was changed here: it signs the other devices out
   const sending = useRef(false); // a second click before the first answer must not send twice
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -55,6 +57,7 @@ export function AccountPage({
       setConfirm("");
       setShown(false);
       setNotice(changedMessage(signedOutDevices));
+      setChanged((count) => count + 1);
       onChanged?.();
     } catch (failure) {
       if (failure instanceof UnauthorizedError) {
@@ -82,7 +85,7 @@ export function AccountPage({
     <WorkspaceShell current="account" title="Account" displayName={displayName} onLogout={onLogout}>
       <main className="library-page journal-page account-page">
         <div className="journal-inner">
-          <PageHead title="Account settings" text="Your details, and the password you log in with." />
+          <PageHead title="Account settings" text="Your details, your password and where you are signed in." />
 
           {forced && (
             <p className="account-forced" role="status">
@@ -179,6 +182,8 @@ export function AccountPage({
               </div>
             </form>
           </div>
+
+          {!forced && <AccountDevices version={changed} onLogout={onLogout} />}
         </div>
       </main>
     </WorkspaceShell>

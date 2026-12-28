@@ -528,6 +528,10 @@ flowchart TD
 
 **How the pause works.** The graph uses a checkpointer (`backend/retriever/graph_store.py`) with `durability="exit"`, so it writes once, when a run pauses or ends, never per node or per token. Each question runs on its own new thread. A paused thread is stored as one encrypted row in `graph_threads`, so it survives restarts. Any other thread is deleted when it finishes. The user's decision reaches `HistoryService.ResolveFactProposal` through `POST /api/facts/proposals/{thread_id}`, which resumes the graph with `Command(resume=...)`. Forgetting or deleting the question, or deleting the chat, removes its proposal and its paused thread.
 
+## Signed-in devices and security history
+
+The Account page lists where the account is signed in (browser and system in words, such as "Chrome on Windows", never an address), with buttons to log out one device or all others; an open chat there closes at its next heartbeat. Below it stand the security events of the last 90 days (at most 50): logins on new devices, password changes, devices logged out, a confirmed address. A login on a new device and every password change also send a mail, which holds no link on purpose. A device is recognised by a random HttpOnly cookie (`device_id`, one year, only its hash is stored); it gives no access, and clearing cookies makes a browser "new" again. An account's first device sends no mail.
+
 ## Passwords from data leaks
 
 When a password is chosen (sign-up, change, reset by mail), very common ones are refused, and so are those found in a leak of another website. The lookup asks the free Have I Been Pwned service with the first 5 characters of the password's SHA-1 hash only and compares its answer here, so the service cannot tell which password was meant; nothing about it is logged. If the service does not answer within about 2 seconds the password is accepted. `PWNED_CHECK=false` turns the lookup off.
@@ -563,6 +567,7 @@ All limits are sliding windows kept in the orchestrator's memory. With `REDIS_UR
 | Tries of a reset link, per IP | 10 per 15 min | `RESET_TRY_LIMIT`, `RESET_TRY_WINDOW_SECONDS` |
 | Mails that confirm an address, per account | 3 per hour | `VERIFY_MAIL_LIMIT` |
 | Tries of a confirmation link, per IP | 10 per 15 min | `VERIFY_TRY_LIMIT` |
+| Device list and security history, per user | 60 per 60 s | `ACCOUNT_RATE_LIMIT` |
 | Request body (not uploads) | 64 KB | `MAX_BODY_BYTES` |
 | Open chat connections, per user | 10 | `MAX_SOCKETS_PER_USER` |
 | Heartbeats, per user | 120 per 60 s | `PING_RATE_LIMIT` |

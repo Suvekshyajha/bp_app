@@ -19,6 +19,7 @@ from auth import end_all_sessions, hash_password, is_admin, require_admin
 from database import get_db
 from models import AdminUser, BlockedUser, PasswordReset, User, UserSession
 from rate_limit import chat_daily_limiter, login_account_limiter
+import security_log
 import system_metrics
 
 logger = logging.getLogger(__name__)
@@ -146,6 +147,7 @@ def reset_password(user_id: str, admin: User = Depends(require_admin), db: Sessi
 
     db.commit()
     end_all_sessions(db, target.id)
+    security_log.record(db, target.id, "password_reset_by_admin", "")
 
     # The usual reason for a reset is a locked-out user: let them try the temporary password at once
     login_account_limiter.reset(target.email.lower())
