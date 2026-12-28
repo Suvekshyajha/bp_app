@@ -62,8 +62,8 @@ function Wait-ForPort($port, $name, $timeoutSeconds) {
 
     while ((Get-Date) -lt $deadline) {
         try {
-            $client = New-Object System.Net.Sockets.TcpClient
-            $client.Connect("localhost", $port)
+            # With the address given here it tries IPv6 too: Vite may listen on ::1 only
+            $client = New-Object System.Net.Sockets.TcpClient("localhost", $port)
             $client.Close()
             Write-Host "    $name is ready on port $port" -ForegroundColor Green
             return
@@ -74,6 +74,15 @@ function Wait-ForPort($port, $name, $timeoutSeconds) {
     }
 
     Fail "$name did not start on port $port within $timeoutSeconds seconds. Check its window for errors."
+}
+
+# A service left from an earlier start keeps its port, so the new one could not start and the old code would go on running
+function Assert-PortsFree($ports) {
+    $busy = @($ports | Where-Object { Get-NetTCPConnection -LocalPort $_ -State Listen -ErrorAction SilentlyContinue })
+
+    if ($busy.Count -gt 0) {
+        Fail "Already running on port $($busy -join ', '). Close the windows of the last start first, then run this again."
+    }
 }
 
 # Waits until the API health check answers
@@ -143,6 +152,8 @@ if (-not (Test-Path (Join-Path $Llm ".env"))) {
 if (-not (Test-Path (Join-Path $Ingestion ".env"))) {
     Fail "Missing backend\ingestion\.env (copy .env.example. It needs INGEST_SERVICE_TOKEN, the same value as in the orchestrator, and the same CHAT_ENCRYPTION_KEYS as the retriever)."
 }
+
+Assert-PortsFree @(50051, 50052, 50053, 8100, 8000, 5173)
 
 $RecordsPython      = Get-VenvPython $Records
 $LlmPython          = Get-VenvPython $Llm
