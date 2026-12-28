@@ -1,5 +1,5 @@
 import type { RatedKind, Rating, RatingReason } from "./services/studyRating";
-import type { QualityQuestion, QualityRun, QualityRunDetail, Review } from "./services/quality";
+import type { QualityQuestion, QualityReport, QualityRun, QualityRunDetail, Review } from "./services/quality";
 import type { ServiceAnswer } from "./services/systemMetrics";
 import { API_BASE_URL } from "./config";
 import { trackerChanged } from "./services/trackerChanges";
@@ -319,6 +319,21 @@ export async function getQualityRuns(): Promise<QualityRun[]> {
 
 export function getQualityRun(id: string): Promise<QualityRunDetail> {
   return getJson<QualityRunDetail>("/api/admin/quality/" + encodeURIComponent(id));
+}
+
+const reportPath = (id: string) => "/api/admin/quality/" + encodeURIComponent(id) + "/report";
+
+export function getQualityReport(id: string): Promise<QualityReport> {
+  return getJson<QualityReport>(reportPath(id));
+}
+
+export async function downloadQualityReport(id: string): Promise<Blob> {
+  const response = await fetch(API_BASE_URL + reportPath(id) + ".pdf", { credentials: "include" });
+
+  if (response.status === 401) throw new UnauthorizedError();
+  if (!response.ok) throw new Error("The report could not be made (HTTP " + response.status + ").");
+
+  return response.blob();
 }
 
 // The answer comes back with the AI judge's scores, which are hidden until then

@@ -237,3 +237,83 @@ def test_the_command_finds_the_passages_in_what_the_chat_really_sends():
             for more in ({"document_id": "d1", "filename": "leave.md"}, {})]
 
     assert client.passages(sent) == [{"document": "leave.md", "text": "25 days"}]
+
+
+# ---------- The report ----------
+
+def report(api, ending=""):  # noqa: F811
+    return api.get(f"/api/admin/quality/{RUN}/report{ending}")
+
+
+def pdf_text(reply):
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    return " ".join(" ".join(page.extract_text() for page in PdfReader(BytesIO(reply.content)).pages).split())
+
+
+def test_only_an_administrator_gets_the_report(api, db, folder):  # noqa: F811
+    put(folder)
+    make(db, USER)
+
+    for expected in (401, 404):
+        assert report(api).status_code == report(api, ".pdf").status_code == expected
+        login(api, USER)
+
+
+def test_the_report_has_every_score_and_the_page_stays_blind(boss, folder):
+    put(folder)
+    judge(boss)
+    found = report(boss).json()
+
+    assert [one["scores"]["context_recall"] for one in found["questions"]] == [0.1] * 4
+    assert found["questions"][0]["review"] == REVIEW and found["questions"][1]["review"] is None
+    assert found["questions"][0]["weak"] == ["context_recall"]
+    assert found["documents"] == ["leave.md"]
+    assert "Furthest from it: Context recall (0.10)." in found["findings"]
+    assert any("judged 1 of 4 answers by hand: 1 correct" in one for one in found["findings"])
+    assert boss.get(f"/api/admin/quality/{RUN}").json()["questions"][1]["scores"] is None
+
+
+def test_the_pdf_shows_questions_answers_scores_and_passages(boss, folder):
+    put(folder)
+    reply = report(boss, ".pdf")
+    text = pdf_text(reply)
+
+    assert reply.headers["content-type"] == "application/pdf" and "attachment" in reply.headers["content-disposition"]
+    assert reply.headers["cache-control"] == "private, no-store" and reply.content.startswith(b"%PDF")
+    for expected in ("Answer quality report", "judge-a", "Context recall", "one?", "right", "SECRET answer one", "SECRET passage", "Not judged by hand yet"):
+        assert expected in text
+
+
+def test_text_in_a_run_is_never_read_as_a_tag(boss, folder):
+    """ReportLab's own tags can open files and addresses."""
+
+    bad = '<img src="file:///C:/secret.png"/> <a href="http://x">y</a> <b>open & 25\u202fdays\u2011off \u4e2d'
+    put(folder, content=run(note=bad, judge=bad, questions=[{**question("one"), "question": bad, "answer": f"**x{bad}**\n* {bad}\n# {bad}", "reference": bad, "contexts": [{"document": bad, "text": bad}]}]))
+    reply = report(boss, ".pdf")
+
+    assert reply.status_code == 200
+    assert '<img src="file:///C:/secret.png"/>' in pdf_text(reply) and "25 days-off ?" in pdf_text(reply)
+
+
+@pytest.mark.parametrize("changes", [
+    {"judge": None, "questions": [question("one", **dict.fromkeys(SCORES))]},
+    {"questions": [], "finished": False},
+    {"questions": [{**question("one"), "answer": "", "contexts": []}]},
+    {"questions": [{**question("one"), "answer": "word " * 9000, "contexts": [{"document": "d" * 300, "text": "x" * 20000}]}]},
+])
+def test_every_kind_of_run_becomes_a_pdf(boss, folder, changes):
+    put(folder, content=run(**changes))
+
+    assert report(boss).status_code == 200 and report(boss, ".pdf").content.startswith(b"%PDF")
+
+
+def test_the_page_and_the_report_use_the_same_words():
+    import quality_report
+
+    page = (Path(__file__).resolve().parents[3] / "frontend/src/services/quality.ts").read_text(encoding="utf-8")
+
+    for key, (name, about) in quality_report.NAMES.items():
+        assert f'key: "{key}", name: "{name}", about: "{about}"' in page

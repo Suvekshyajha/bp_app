@@ -14,6 +14,20 @@
 
 .quality-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
 .quality-row > p { flex: 1 1 260px; }
+.quality-row.is-start { justify-content: flex-start; }
+.quality-points { display: grid; gap: 8px; margin: 0; padding-left: 20px; font-size: var(--text-lg); line-height: 1.55; }
+.quality-answer { display: grid; gap: 6px; padding: 18px 0; border-top: 1px solid var(--border-soft); }
+.quality-answer > * { min-width: 0; }
+.quality-page .quality-answer h3 { margin: 0; line-height: 1.45; scroll-margin-top: 20px; }
+.quality-page .quality-answer h3:focus { outline: none; }
+.quality-page .quality-answer summary { margin: 0; font-size: var(--text-base); font-weight: 600; }
+.quality-answer .markdown-content { font-size: var(--text-base); overflow-wrap: anywhere; }
+.quality-page td.is-weak { font-weight: 700; }
+.quality-page .quality-overview th { white-space: normal; }
+.quality-overview tbody a { color: var(--primary); font-weight: 600; text-decoration: none; }
+.quality-overview tbody a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.quality-page :is(h2, h3)[tabindex]:focus-visible { outline: none; }
+@media (min-width: 761px) { .quality-page .quality-overview th:first-child { width: 40%; min-width: 220px; } }
 .quality-command { display: block; overflow-x: auto; padding: 12px 14px; border-radius: var(--radius-md); background: var(--bg); font-size: var(--text-base); }
 .quality-asks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 32px; margin: 0; padding: 0; font-size: var(--text-base); list-style: none; }
 .quality-asks li { display: grid; align-content: start; gap: 6px; }

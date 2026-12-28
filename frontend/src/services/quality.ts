@@ -34,6 +34,15 @@ export interface QualityQuestion {
 
 export type QualityRunDetail = QualityRun & { questions: QualityQuestion[] };
 
+// Every score, also of answers that are not judged yet: only read when the report is opened. The sentences are the server's
+export type QualityReport = QualityRun & {
+  documents: string[];
+  findings: string[];
+  method: string[];
+  limits: string[];
+  questions: (QualityQuestion & { scores: Scores; weak: MeasureKey[] })[];
+};
+
 export interface Measure {
   key: MeasureKey;
   name: string;

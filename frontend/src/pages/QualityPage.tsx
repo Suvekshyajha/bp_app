@@ -3,8 +3,10 @@ import { getQualityRun, getQualityRuns } from "../api";
 import { PageHead } from "../components/PageHead";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import { Evidence, JudgePanel } from "../components/quality/JudgePanel";
+import { DownloadReport, ReportView } from "../components/quality/ReportView";
 import { AnswerScores, MeasureTiles, PersonAndAi } from "../components/quality/Scores";
 import { useLoad } from "../hooks/useLoad";
+import { ask } from "../services/confirm";
 import { ASKS, MEASURES, comparable, inOrder, scoreText, whenText, type QualityRunDetail } from "../services/quality";
 
 function Questions({ run, onJudge }: { run: QualityRunDetail; onJudge: (id: string) => void }) {
@@ -38,6 +40,7 @@ export function QualityPage({ onLogout, displayName = "" }: { onLogout: () => vo
   const [version, setVersion] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const [judging, setJudging] = useState<{ startAt: string | null } | null>(null);
+  const [reportOf, setReportOf] = useState<string | null>(null);
   const list = useLoad("runs", getQualityRuns, onLogout, version);
   const runs = list.status === "ready" ? list.data : [];
   const at = Math.max(runs.findIndex(({ id }) => id === picked), 0);
@@ -48,6 +51,18 @@ export function QualityPage({ onLogout, displayName = "" }: { onLogout: () => vo
     setJudging({ startAt });
   };
   const before = runs[at + 1];
+  // The report shows what the AI said about every answer, which would influence a person who still has to judge
+  const mayShowAll = async () => !run.judge || run.reviewed >= run.done || ask({
+    title: "Show every AI score?",
+    text: `You have judged ${run.reviewed} of ${run.done} answers by hand. The report shows the AI's scores for all of them, which can influence your own judgement.`,
+    action: "Show the scores",
+  });
+  const openReport = async () => {
+    if (!(await mayShowAll())) return;
+    setPicked(run.id); // stays on this run, also when a newer one is written meanwhile
+    setReportOf(run.id);
+  };
+  const reporting = run !== undefined && reportOf === run.id;
   const detail = useLoad(run?.id ?? null, () => getQualityRun(run.id), onLogout, version);
   const questions = detail.status === "ready" ? detail.data : null;
 
@@ -79,8 +94,19 @@ export function QualityPage({ onLogout, displayName = "" }: { onLogout: () => vo
             />
           )}
 
-          {run && !judging && (
+          {run && !judging && reporting && <ReportView run={run} before={before} onLogout={onLogout} onClose={() => setReportOf(null)} />}
+
+          {run && !judging && !reporting && (
             <>
+              <section className="system-card" aria-labelledby="quality-report">
+                <h2 id="quality-report">Report</h2>
+                <div className="quality-row">
+                  <p className="system-quiet">Everything about this run in one place: the questions, the right answers, InfoMate's answers, every score and how it was tested.</p>
+                  <button type="button" className="study-button" onClick={() => void openReport()}>Open the report</button>
+                  <DownloadReport run={run} onLogout={onLogout} before={mayShowAll} />
+                </div>
+              </section>
+
               <section aria-labelledby="quality-scores">
                 <h2 id="quality-scores">{run.judge ? "AI judge" : "Answers"}</h2>
                 <p className="system-quiet">

@@ -19,6 +19,8 @@ from auth import end_all_sessions, hash_password, is_admin, require_admin
 from database import get_db
 from models import AccountDeletion, AdminUser, BlockedUser, PasswordReset, User, UserSession
 from rate_limit import chat_daily_limiter, login_account_limiter, quality_limiter, too_many
+import quality_pdf
+import quality_report
 import quality_reviews
 import quality_runs
 import security_log
@@ -136,6 +138,26 @@ def list_quality_runs(admin: User = Depends(quality_admin), db: Session = Depend
 @router.get("/quality/{run_id}")
 def read_quality_run(run_id: str, admin: User = Depends(quality_admin), db: Session = Depends(get_db)):
     return quality_reviews.detail(db, admin.id, _run(run_id))
+
+
+@router.get("/quality/{run_id}/report")
+def read_quality_report(run_id: str, admin: User = Depends(quality_admin), db: Session = Depends(get_db)):
+    """The whole run with every score, also of answers this administrator has not judged: asked for on purpose."""
+
+    return quality_report.build(db, admin.id, _run(run_id))
+
+
+@router.get("/quality/{run_id}/report.pdf")
+def download_quality_report(run_id: str, admin: User = Depends(quality_admin), db: Session = Depends(get_db)):
+    return Response(
+        quality_pdf.make(quality_report.build(db, admin.id, _run(run_id))),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="infomate-quality-{run_id}.pdf"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @router.put("/quality/{run_id}/questions/{question_id}/review")
