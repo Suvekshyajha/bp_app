@@ -78,6 +78,8 @@ async def evaluate(options, app, judge) -> int:
             for number, question in enumerate(missing, start=1):
                 print(f"asking {number}/{len(missing)}: {question['id']}")
                 answer = await app.ask(question["question"], documents)
+                if not answer.contexts:
+                    print("    no passages: the search found nothing for this question")
                 run["questions"].append(runs_io.row(question, answer.text, answer.contexts))
                 runs_io.save(run)
                 await asyncio.sleep(options.delay)

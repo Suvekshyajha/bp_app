@@ -8,7 +8,7 @@ import pytest
 
 import app_client
 
-PASSAGE = {"document_id": "d1", "filename": "leave-2025-12345678.md", "content": "25 days"}
+PASSAGE = {"id": "p", "score": 0.8, "payload": {"document_id": "d1", "filename": "leave-2025-12345678.md", "content": "25 days"}}
 
 
 class Socket:
@@ -64,7 +64,7 @@ def ask(app):
 
 
 def test_only_document_chunks_become_contexts(app):
-    app.replies = [{"type": "token", "content": "25"}, {"type": "done", "answer": "25 days [C1]", "results": [PASSAGE, {"content": "an old message"}]}]
+    app.replies = [{"type": "token", "content": "25"}, {"type": "done", "answer": "25 days [C1]", "results": [PASSAGE, {"id": "m", "score": 0.7, "payload": {"role": "user", "content": "an old message"}}]}]
     found = ask(app)
 
     assert found.text == "25 days [C1]"

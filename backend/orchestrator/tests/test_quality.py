@@ -1,6 +1,9 @@
 """The saved quality runs and judging them by hand: who may, what is read from the files, and what stays hidden."""
 
+import importlib.util
 import json
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -216,3 +219,21 @@ def test_the_averages_of_a_very_small_run_are_hidden_until_it_is_judged(boss, fo
 
     put(folder)
     assert not boss.get("/api/admin/quality").json()["runs"][0]["hidden"]
+
+
+def test_the_command_finds_the_passages_in_what_the_chat_really_sends():
+    """backend/evals reads the "done" message of the chat: built here by the code that sends it."""
+
+    import chat_pb2
+    from tests.test_chat_client_documents import real
+
+    source = Path(__file__).resolve().parents[2] / "evals" / "app_client.py"
+    spec = importlib.util.spec_from_file_location("evals_app_client", source)
+    client = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = client  # its dataclass looks itself up
+    spec.loader.exec_module(client)
+
+    sent = [real._result_for_frontend(chat_pb2.RetrievedMessage(id="1", content="25 days", **more))
+            for more in ({"document_id": "d1", "filename": "leave.md"}, {})]
+
+    assert client.passages(sent) == [{"document": "leave.md", "text": "25 days"}]

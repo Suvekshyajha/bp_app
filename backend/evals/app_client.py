@@ -32,6 +32,14 @@ def is_this_machine(url: str) -> bool:
     return urlsplit(url).hostname in ("127.0.0.1", "localhost", "::1")
 
 
+def passages(results: list[dict]) -> list[dict]:
+    """The document passages among what the search found; old chat messages and web pages have no document id."""
+
+    found = [one["payload"] for one in results]
+
+    return [{"document": one["filename"], "text": one["content"]} for one in found if one.get("document_id")]
+
+
 class AppClient:
     def __init__(self, base_url: str, origin: str, transport: httpx.AsyncBaseTransport | None = None):
         self.base = base_url.rstrip("/")
@@ -142,10 +150,7 @@ class AppClient:
                     event = json.loads(await socket.recv())
 
                     if event.get("type") == "done":
-                        return Answer(event["answer"], [
-                            {"document": one.get("filename") or "", "text": one.get("content") or ""}
-                            for one in event["results"] if one.get("document_id")
-                        ])
+                        return Answer(event["answer"], passages(event["results"]))
 
                     if "error" in event:
                         wait = event.get("retry_after")
