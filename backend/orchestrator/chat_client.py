@@ -724,11 +724,11 @@ async def generate_study_cards(user_id: str, document_ids: list[str], count: int
     return {"saved": response.saved, "skipped": response.skipped, "document_names": list(response.document_names)}
 
 
-async def study_quiz(user_id: str, document_ids: list[str], count: int) -> dict:
-    """A multiple-choice quiz from the user's documents. Nothing is saved."""
+async def study_quiz(user_id: str, document_ids: list[str], count: int, kind: str = "choice") -> dict:
+    """A quiz from the user's documents. Nothing is saved."""
 
     response = await _history_call(
-        "StudyQuiz", chat_pb2.StudyQuizRequest(user_id=user_id, document_ids=document_ids, count=count),
+        "StudyQuiz", chat_pb2.StudyQuizRequest(user_id=user_id, document_ids=document_ids, count=count, kind=kind),
         timeout=STUDY_TIMEOUT_SECONDS,
     )
 
@@ -736,9 +736,21 @@ async def study_quiz(user_id: str, document_ids: list[str], count: int) -> dict:
         {
             "topic": item.topic, "question": item.question, "options": list(item.options), "correct": item.correct,
             "reason": item.reason, "passage": item.passage, "document_name": item.document_name, "page": item.page or None,
+            "answer": item.answer, "points": list(item.points),
         }
         for item in response.questions
     ]}
+
+
+async def study_mark(user_id: str, question: str, points: list[str], answer: str) -> dict:
+    """Which key points of a short-answer question stand in the student's answer. Nothing is saved."""
+
+    response = await _history_call(
+        "StudyMark", chat_pb2.StudyMarkRequest(user_id=user_id, question=question, points=points, answer=answer),
+        timeout=STUDY_TIMEOUT_SECONDS,
+    )
+
+    return {"there": list(response.there)}
 
 
 async def study_guide(user_id: str, document_ids: list[str]) -> dict:

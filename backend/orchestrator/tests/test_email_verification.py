@@ -165,7 +165,7 @@ def test_a_password_reset_by_mail_proves_the_address_too(api, db, sent):
 
 # Everything that costs the app a call to an AI provider
 GATED = {
-    ("POST", "/api/documents"), ("POST", "/api/study/ask"), ("POST", "/api/study/generate"), ("POST", "/api/study/quiz"),
+    ("POST", "/api/documents"), ("POST", "/api/study/ask"), ("POST", "/api/study/generate"), ("POST", "/api/study/quiz"), ("POST", "/api/study/quiz/mark"),
     ("POST", "/api/study/guide"), ("POST", "/api/journal/summary"), ("GET", "/api/records/types"),
     ("PUT", "/api/journal/11111111-1111-4111-8111-111111111111"), ("POST", "/api/facts"), ("PUT", "/api/facts/11111111-1111-4111-8111-111111111111"),
     ("POST", "/api/memories/search"), ("POST", "/api/conversations/{conversation_id}/continue"),

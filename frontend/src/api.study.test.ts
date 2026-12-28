@@ -11,6 +11,7 @@ import {
   getStudyCounts,
   makeGuide,
   makeQuiz,
+  markAnswer,
   reviewCard,
   updateCard,
 } from "./api";
@@ -135,20 +136,28 @@ describe("Study api", () => {
   it("tells the hourly limit in minutes", async () => {
     mockFetch(429, { detail: "Too many sets of flashcards, quizzes and guides. Please wait 3120 seconds and try again." });
 
-    await expect(makeQuiz(["d1"], 5)).rejects.toThrow(/hourly limit.*about 52 minutes\./);
+    await expect(makeQuiz(["d1"], 5, "choice")).rejects.toThrow(/hourly limit.*about 52 minutes\./);
   });
 
   it("makes a quiz and a study guide and maps them", async () => {
-    const question = { topic: "", question: "Q?", options: ["a", "b", "c", "d"], correct: 2, reason: "", passage: "P.", page: null };
+    const question = { topic: "", question: "Q?", options: ["a", "b", "c", "d"], correct: 2, reason: "", passage: "P.", page: null, answer: "", points: [] };
     const quizMock = mockFetch(200, { questions: [{ ...question, document_name: "Notes.pdf" }] });
-    expect(await makeQuiz(["d1"], 5)).toEqual([{ ...question, documentName: "Notes.pdf" }]);
+    expect(await makeQuiz(["d1"], 5, "choice")).toEqual([{ ...question, documentName: "Notes.pdf" }]);
     expect([quizMock.mock.calls[0][0], JSON.parse(quizMock.mock.calls[0][1].body)]).toEqual([
-      API_BASE_URL + "/api/study/quiz", { document_ids: ["d1"], count: 5 },
+      API_BASE_URL + "/api/study/quiz", { document_ids: ["d1"], count: 5, kind: "choice" },
     ]);
 
     const guideMock = mockFetch(200, { guide: "### A", sources: [], document_names: ["Notes.pdf"], partial: true });
     expect(await makeGuide(["d1"])).toEqual({ guide: "### A", sources: [], documentNames: ["Notes.pdf"], partial: true });
     expect(guideMock.mock.calls[0][0]).toBe(API_BASE_URL + "/api/study/guide");
+  });
+
+  it("sends a short answer to be marked", async () => {
+    const fetchMock = mockFetch(200, { there: [1] });
+    expect(await markAnswer("Why?", ["Light", "Water"], "Water")).toEqual([1]);
+    expect([fetchMock.mock.calls[0][0], JSON.parse(fetchMock.mock.calls[0][1].body)]).toEqual([
+      API_BASE_URL + "/api/study/quiz/mark", { question: "Why?", points: ["Light", "Water"], answer: "Water" },
+    ]);
   });
 
   it("saves a new card and says when it was already there", async () => {

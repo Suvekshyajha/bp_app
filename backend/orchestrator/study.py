@@ -84,6 +84,13 @@ class GuideBody(BaseModel):
 
 class QuizBody(GuideBody):
     count: int = Field(10, ge=1, le=20)
+    kind: Literal["choice", "blank", "short"] = "choice"
+
+
+class MarkBody(BaseModel):
+    question: _text(300)
+    points: list[_text(200)] = Field(min_length=1, max_length=4)
+    answer: _text(2000)
 
 
 class FeedbackBody(BaseModel):
@@ -282,10 +289,8 @@ def _ids(found: list[uuid.UUID]) -> list[str]:
     return list(dict.fromkeys(str(item) for item in found))
 
 
-@router.post("/ask", dependencies=[Depends(verified_only)])
-async def ask(body: AskBody, user: User = Depends(study_user)):
-    """Answer a question from the chosen documents. Text from the web or the model's own knowledge is made only
-    when `extra` asks for it, and comes back apart. Counts as one of the user's daily messages."""
+async def _one_call(user: User) -> None:
+    """Room for one call to the model: a question asked, or an answer marked."""
 
     allowed, retry_after = study_ask_limiter.allow(user.id)
 
@@ -298,6 +303,14 @@ async def ask(body: AskBody, user: User = Depends(study_user)):
         raise too_many(retry_after, "messages today")
 
     await asyncio.to_thread(use_shared_ai)
+
+
+@router.post("/ask", dependencies=[Depends(verified_only)])
+async def ask(body: AskBody, user: User = Depends(study_user)):
+    """Answer a question from the chosen documents. Text from the web or the model's own knowledge is made only
+    when `extra` asks for it, and comes back apart. Counts as one of the user's daily messages."""
+
+    await _one_call(user)
 
     try:
         return await chat_client.study_ask(
@@ -350,9 +363,21 @@ async def generate(body: GenerateBody, user: User = Depends(study_user)):
 
 @router.post("/quiz", dependencies=[Depends(verified_only)])
 async def quiz(body: QuizBody, user: User = Depends(study_user)):
-    """A multiple-choice quiz from documents. Nothing is saved."""
+    """A quiz from documents: multiple choice, fill in the blank or short answer. Nothing is saved."""
 
-    return await _made(user, lambda: chat_client.study_quiz(user.id, _ids(body.document_ids), body.count), "a quiz", "The quiz")
+    return await _made(user, lambda: chat_client.study_quiz(user.id, _ids(body.document_ids), body.count, body.kind), "a quiz", "The quiz")
+
+
+@router.post("/quiz/mark", dependencies=[Depends(verified_only)])
+async def mark(body: MarkBody, user: User = Depends(study_user)):
+    """Which key points stand in a short answer. Counts as one of the user's daily messages. Nothing is saved."""
+
+    await _one_call(user)
+
+    try:
+        return await chat_client.study_mark(user.id, body.question, body.points, body.answer)
+    except ChatServiceError:
+        raise HTTPException(status_code=503, detail="Your answer could not be marked just now. Tick the points you had yourself.") from None
 
 
 @router.post("/guide", dependencies=[Depends(verified_only)])

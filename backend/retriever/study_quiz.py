@@ -1,4 +1,4 @@
-"""A multiple-choice quiz from the user's documents.
+"""A quiz from the user's documents: multiple choice here, the kinds that are typed in study_typed.py.
 
 The model proposes questions in fields; code decides what is kept, with the same checks as the flashcards
 (study_gen.py): a question quotes a passage that was really sent, and its right answer and the reason use only
@@ -15,6 +15,7 @@ import re
 import study_check
 import study_feedback
 import study_gen
+import study_typed
 from study_gen import _json_of, _numbers, _plain, _supported, source_text
 
 MAX_COUNT = 20
@@ -120,15 +121,23 @@ def parse_questions(raw: str, group: list[dict]) -> list[dict]:
     return study_gen._in_turns(list(kept.values()))
 
 
-async def make(user_id: str, document_ids: list[str], count: int) -> list[dict]:
+KINDS = {  # kind -> (prompt, step, parser); the step also keeps apart what was asked before
+    "choice": (PROMPT, "study_quiz", parse_questions),
+    "blank": (study_typed.BLANK_PROMPT, "study_blank", study_typed.parse_blanks),
+    "short": (study_typed.SHORT_PROMPT, "study_short", study_typed.parse_short),
+}
+
+
+async def make(user_id: str, document_ids: list[str], count: int, kind: str = "choice") -> list[dict]:
     """Up to `count` questions from up to 5 documents, shared evenly, each with its "document_name". Raises
     study_gen.NoText, study_gen.NoCards, or what the model raised."""
 
     documents = await study_gen.read_documents(user_id, document_ids)
     count = min(max(int(count), 1), MAX_COUNT)
-    system = PROMPT + await study_feedback.advice_for(user_id, "card")  # a question is a question
+    prompt, step, parse = KINDS[kind]
+    system = prompt + await study_feedback.advice_for(user_id, "card")  # a question is a question
     chosen = await study_gen.collect(
-        user_id, documents, count, system, "question", "study_quiz", parse_questions, SPARE, TEMPERATURE,
+        user_id, documents, count, system, "question", step, parse, SPARE, TEMPERATURE,
     )
 
     return [{**item, "document_name": study_gen.name_of(documents[place])} for place, item in chosen]

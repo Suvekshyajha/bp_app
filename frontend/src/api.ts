@@ -28,6 +28,7 @@ import type {
   JournalList,
   JournalSummaryResult,
   GenerateResult,
+  QuizKind,
   QuizQuestion,
   RetrievedMessage,
   StudyAnswer,
@@ -1038,12 +1039,20 @@ export async function rateStudy(input: { kind: RatedKind; id: string; rating: Ra
   await sendJson<null>("POST", "/api/study/feedback", input);
 }
 
-// A multiple-choice quiz from up to 5 documents. Nothing is saved.
-export async function makeQuiz(documentIds: string[], count: number): Promise<QuizQuestion[]> {
+// A quiz from up to 5 documents. Nothing is saved.
+export async function makeQuiz(documentIds: string[], count: number, kind: QuizKind): Promise<QuizQuestion[]> {
   const body = await sendStudy<{ questions: (Omit<QuizQuestion, "documentName"> & { document_name: string })[] }>(
-    "POST", "/quiz", { document_ids: documentIds, count }, "The quiz could not be made.",
+    "POST", "/quiz", { document_ids: documentIds, count, kind }, "The quiz could not be made.",
   );
   return body.questions.map(({ document_name, ...question }) => ({ ...question, documentName: document_name }));
+}
+
+// Which key points (their places) stand in a short answer. Nothing is saved.
+export async function markAnswer(question: string, points: string[], answer: string): Promise<number[]> {
+  const body = await sendStudy<{ there: number[] }>(
+    "POST", "/quiz/mark", { question, points, answer }, "Your answer could not be marked.",
+  );
+  return body.there;
 }
 
 // A study guide from up to 5 documents. Nothing is saved.

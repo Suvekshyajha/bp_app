@@ -90,15 +90,24 @@ def calls(app, monkeypatch):
 
         return {"saved": 2, "skipped": 1, "document_names": ["Notes.pdf"]}
 
-    async def quiz(user_id, document_ids, count):
-        await generate(user_id, document_ids, count, "quiz")
+    async def quiz(user_id, document_ids, count, kind):
+        await generate(user_id, document_ids, count, "quiz" if kind == "choice" else kind)
         return {"questions": []}
+
+    async def mark(user_id, question, points, answer):
+        seen.append(("mark", user_id, question, points, answer))
+
+        if state.get("ask_error"):
+            raise state["ask_error"]
+
+        return {"there": [0]}
 
     async def guide(user_id, document_ids):
         await generate(user_id, document_ids, None, "guide")
         return {"guide": "### A", "sources": [], "document_names": ["Notes.pdf"], "partial": False}
 
     monkeypatch.setattr(chat_client, "study_quiz", quiz, raising=False)
+    monkeypatch.setattr(chat_client, "study_mark", mark, raising=False)
     monkeypatch.setattr(chat_client, "study_guide", guide, raising=False)
     monkeypatch.setattr(chat_client, "study_ask", study_ask, raising=False)
     monkeypatch.setattr(records_client, "ask", ask, raising=False)
@@ -120,6 +129,7 @@ def test_every_study_route_needs_a_login(client, calls):
     assert client.post("/api/study/generate", json=FIVE).status_code == 401
     assert client.post("/api/study/quiz", json=FIVE).status_code == 401
     assert client.post("/api/study/guide", json=FIVE).status_code == 401
+    assert client.post("/api/study/quiz/mark", json={"question": "Q", "points": ["P"], "answer": "A"}).status_code == 401
     assert client.post("/api/study/feedback", json=RATED).status_code == 401
     assert calls == []
 
@@ -193,6 +203,31 @@ def test_topics_and_the_due_cards_of_one_topic(logged_in, calls, user):
         sent = calls[0][2]
         assert (sent.topic if sent.HasField("topic") else None) == expected and calls[0][1] == user.id
     assert logged_in.get(f"/api/study/cards/due?today={TODAY}&topic={'x' * 81}").status_code == 422
+
+
+MARKED = {"question": "Why?", "points": ["Light", "Water"], "answer": " It needs light. "}
+
+
+def test_a_quiz_has_a_kind_and_a_short_answer_is_marked_for_the_session_user(logged_in, client, calls, user):
+    for kind in ("blank", "short"):
+        assert logged_in.post("/api/study/quiz", json={"document_ids": [DOC_ID], "count": 5, "kind": kind}).status_code == 200
+        assert calls[-1] == ("generate", user.id, [DOC_ID], 5, kind)
+    assert logged_in.post("/api/study/quiz", json={"document_ids": [DOC_ID], "kind": "essay"}).status_code == 422
+
+    assert logged_in.post("/api/study/quiz/mark", json={**MARKED, "user_id": "other"}).json() == {"there": [0]}
+    assert calls[-1] == ("mark", user.id, "Why?", ["Light", "Water"], "It needs light.")
+    for wrong in ({"answer": " "}, {"answer": "x" * 2001}, {"points": []}, {"points": ["a"] * 5}):
+        assert logged_in.post("/api/study/quiz/mark", json={**MARKED, **wrong}).status_code == 422
+
+
+def test_marking_counts_as_a_question_and_fails_plainly(logged_in, calls, monkeypatch):
+    calls.state["ask_error"] = ChatServiceError("down")
+    reply = logged_in.post("/api/study/quiz/mark", json=MARKED)
+    assert reply.status_code == 503 and "yourself" in reply.json()["detail"]
+
+    monkeypatch.setattr(study, "chat_daily_limiter", SlidingWindowRateLimiter(1, 86400))
+    calls.state["ask_error"] = None
+    assert [logged_in.post("/api/study/quiz/mark", json=MARKED).status_code for _ in range(2)] == [200, 429]
 
 
 def test_records_being_down_is_a_plain_503(logged_in, calls):

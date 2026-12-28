@@ -11,6 +11,7 @@ vi.mock("../api", async (original) => ({
   getDocuments: vi.fn(),
   createCard: vi.fn(),
   makeQuiz: vi.fn(),
+  markAnswer: vi.fn(),
   makeGuide: vi.fn(),
 }));
 vi.mock("../services/localDay", () => ({ localToday: () => "2026-12-24" }));
@@ -27,7 +28,7 @@ const tab = (name: RegExp) => fireEvent.click(screen.getByRole("tab", { name }))
 function question(n: number, extra: Partial<QuizQuestion> = {}): QuizQuestion {
   return {
     topic: "Plants", question: `Question ${n}?`, options: ["Salt", `Sugar ${n}`, "Iron", "Sand"], correct: 1,
-    reason: `Because ${n}.`, passage: `Passage ${n}.`, documentName: "bio.pdf", page: 3, ...extra,
+    answer: "", points: [], reason: `Because ${n}.`, passage: `Passage ${n}.`, documentName: "bio.pdf", page: 3, ...extra,
   };
 }
 
@@ -80,7 +81,7 @@ describe("the quiz", () => {
     press("Make a quiz");
     await screen.findByText("Question 1 of 1");
 
-    expect(vi.mocked(api.makeQuiz).mock.calls).toEqual([[["bio"], 5]]);
+    expect(vi.mocked(api.makeQuiz).mock.calls).toEqual([[["bio"], 5, "choice"]]);
   });
 
   it("says nothing about the answer until one is picked, then why, with the source on request", async () => {
@@ -146,6 +147,99 @@ describe("the quiz", () => {
     tab(/Quiz/);
 
     expect(screen.getByRole("status").textContent).toMatch(/Not quite/);
+  });
+
+  const blank = question(1, { question: "Green _____ absorbs light.", options: [], answer: "chlorophyll", reason: "" });
+  const short = question(1, { options: [], points: ["Light gives energy", "Water is split"], reason: "" });
+  const type = (name: RegExp, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  const checked = () => screen.getAllByRole("checkbox").filter((box) => box.closest(".quiz-points")).map((box) => (box as HTMLInputElement).checked);
+
+  it("asks for the chosen kind", async () => {
+    vi.mocked(api.makeQuiz).mockResolvedValue([blank]);
+    await open(/Quiz/);
+    fireEvent.click(screen.getByRole("radio", { name: "Fill in the blank" }));
+    press("Make a quiz");
+    await screen.findByLabelText(/missing word/i);
+
+    expect(vi.mocked(api.makeQuiz).mock.calls).toEqual([[["bio"], 10, "blank"]]);
+    expect(document.body.textContent).not.toMatch(/chlorophyll|Passage 1/);
+  });
+
+  it("takes a spelling slip in a blank, and shows the right spelling", async () => {
+    vi.mocked(api.makeQuiz).mockResolvedValue([blank]);
+    await open(/Quiz/);
+    press("Make a quiz");
+    await screen.findByLabelText(/missing word/i);
+    type(/missing word/i, "Clorophyll");
+    press("Check my answer");
+
+    expect(screen.getByRole("status").textContent).toBe("Right!");
+    expect(screen.getByText("chlorophyll")).toBeTruthy();
+    press("See your result");
+    expect(screen.getByRole("heading", { name: "You got 1 of 1 right" })).toBeTruthy();
+  });
+
+  it("lets the student count another word as right, and keeps a missed blank as a card", async () => {
+    vi.mocked(api.createCard).mockResolvedValue(true);
+    vi.mocked(api.makeQuiz).mockResolvedValue([blank, blank]);
+    await open(/Quiz/);
+    press("Make a quiz");
+    await screen.findByLabelText(/missing word/i);
+    type(/missing word/i, "leaf green");
+    press("Check my answer");
+    expect(screen.getByRole("status").textContent).toBe("Not quite.");
+    fireEvent.click(screen.getByRole("checkbox", { name: /count it as right/ }));
+    expect(screen.getByRole("status").textContent).toBe("Right!");
+    press("Next question");
+    press("I don't know");
+    expect(screen.queryByRole("checkbox", { name: /count it as right/ })).toBeNull();
+    press("See your result");
+
+    expect(screen.getByRole("heading", { name: "You got 1 of 2 right" })).toBeTruthy();
+    press("Save as flashcard");
+    press("Save card");
+    await screen.findByText("Saved as a flashcard.");
+    expect(vi.mocked(api.createCard).mock.calls[0][0]).toEqual({
+      question: "Fill in the blank: Green _____ absorbs light.", answer: "**chlorophyll**\n\nPassage 1.", topic: "", origin: "own",
+    });
+  });
+
+  it("shows which key points a short answer had, and the student can overrule it", async () => {
+    vi.mocked(api.makeQuiz).mockResolvedValue([short]);
+    vi.mocked(api.markAnswer).mockResolvedValue([0]);
+    await open(/Quiz/);
+    press("Make a quiz");
+    await screen.findByLabelText(/Your answer/);
+    expect(document.body.textContent).not.toMatch(/Light gives energy/);
+    type(/Your answer/, " It uses light. ");
+    press("Check my answer");
+
+    expect(await screen.findByText("1 of 2 key points")).toBeTruthy();
+    expect(vi.mocked(api.markAnswer).mock.calls).toEqual([["Question 1?", short.points, "It uses light."]]);
+    expect(checked()).toEqual([true, false]);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Water is split" }));
+    expect(screen.getByText("2 of 2 key points")).toBeTruthy();
+    press("See your result");
+    expect(screen.getByRole("heading", { name: "You got 1 of 1 right" })).toBeTruthy();
+  });
+
+  it("lets the student tick the points when the marking failed or was not asked for", async () => {
+    vi.mocked(api.makeQuiz).mockResolvedValue([short, short]);
+    vi.mocked(api.markAnswer).mockRejectedValue(new Error("Tick the points you had yourself."));
+    await open(/Quiz/);
+    press("Make a quiz");
+    await screen.findByLabelText(/Your answer/);
+    type(/Your answer/, "Light");
+    press("Check my answer");
+    expect((await screen.findByRole("alert")).textContent).toBe("Tick the points you had yourself.");
+    expect(checked()).toEqual([false, false]);
+    press("Next question");
+    press("I don't know");
+
+    expect(screen.getByText("0 of 2 key points")).toBeTruthy();
+    expect(vi.mocked(api.markAnswer)).toHaveBeenCalledTimes(1);
+    press("See your result");
+    expect(screen.getByRole("heading", { name: "You got 0 of 2 right" })).toBeTruthy();
   });
 
   it("cannot be made with nothing ticked, and shows why it failed", async () => {

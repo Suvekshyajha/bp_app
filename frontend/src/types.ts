@@ -449,10 +449,14 @@ export interface GenerateResult {
   documentNames: string[]; // the documents that gave cards
 }
 
+export type QuizKind = "choice" | "blank" | "short";
+
 export interface QuizQuestion {
   topic: string;
-  question: string;
-  options: string[];
+  question: string; // of a blank: the sentence with "_____" for the missing word
+  options: string[]; // none unless it is multiple choice
+  answer: string; // of a blank: the missing word, else ""
+  points: string[]; // of a short answer: the key points, else none
   correct: number; // the place of the right option
   reason: string; // "" when the notes did not support the one that was given
   passage: string; // the text of the notes that proves the answer

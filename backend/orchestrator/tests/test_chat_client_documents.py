@@ -162,7 +162,7 @@ async def test_a_quiz_and_a_guide_come_back_in_the_pages_shape(monkeypatch):
 
     assert quiz == {"questions": [{
         "topic": "", "question": "Q?", "options": ["a", "b", "c", "d"], "correct": 0, "reason": "", "passage": "",
-        "document_name": "report.pdf", "page": None,
+        "document_name": "report.pdf", "page": None, "answer": "", "points": [],
     }]}
     assert guide["sources"][0]["payload"]["filename"] == "report.pdf"
     assert (guide["guide"], guide["document_names"], guide["partial"]) == ("A [C1].", ["report.pdf"], True)

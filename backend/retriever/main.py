@@ -21,6 +21,7 @@ import temporary_chat
 import study_gen
 import study_guide
 import study_quiz
+import study_typed
 
 import facts
 import facts_repo
@@ -770,13 +771,35 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             await context.abort(grpc.StatusCode.UNAVAILABLE, f"The {what} could not be made just now.")
 
     async def StudyQuiz(self, request, context):
+        kind = request.kind or "choice"
+
+        if kind not in study_quiz.KINDS:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Unknown kind of quiz.")
+
         questions = await self._study_run(
-            request, context, lambda ids: study_quiz.make(request.user_id, ids, request.count), "quiz",
+            request, context, lambda ids: study_quiz.make(request.user_id, ids, request.count, kind), "quiz",
         )
 
         return chat_pb2.StudyQuizResponse(
             questions=[chat_pb2.QuizQuestion(**{**item, "page": item["page"] or 0}) for item in questions],
         )
+
+    async def StudyMark(self, request, context):
+        points, answer = list(request.points), request.answer.strip()
+
+        if (
+            not request.user_id or not request.question.strip() or not 1 <= len(points) <= study_typed.MAX_POINTS
+            or not all(point.strip() for point in points) or not 1 <= len(answer) <= study_typed.MAX_TYPED_CHARS
+        ):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "That answer is not valid.")
+
+        try:
+            there = await study_typed.mark(request.question, points, answer)
+        except Exception as error:
+            logger.warning("A short answer could not be marked (%s)", type(error).__name__)
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "The answer could not be marked just now.")
+
+        return chat_pb2.StudyMarkResponse(there=there)
 
     async def StudyGuide(self, request, context):
         made = await self._study_run(request, context, lambda ids: study_guide.make(request.user_id, ids), "guide")

@@ -522,6 +522,7 @@ async def ask_all(asked: list[tuple[list[dict], str]], system: str, step: str, t
 
 # ---------- what was asked before ----------
 
+GAP = "_____"                   # stands for the missing word of a fill-in-the-blank question
 MAX_REMEMBERED = 60             # questions per user, kind and choice of documents
 MAX_NAMED = 20                  # of them told to the model
 _asked_before: "OrderedDict[tuple, list[str]]" = OrderedDict()  # in memory only: a restart may repeat a question
@@ -546,7 +547,11 @@ def _again(item: dict, others: list[dict]) -> bool:
     """Whether an item asks what one of the others asks, in the same or other words."""
 
     def answer(one: dict) -> str | None:
-        return study_check.letters(one["options"][one["correct"]]) if "options" in one else None
+        if "options" in one:
+            return study_check.letters(one["options"][one["correct"]])
+
+        # Only the missing word of a blank: the answer of a flashcard is a whole text
+        return study_check.letters(one["answer"]) if GAP in one["question"] and "answer" in one else None
 
     return any(
         study_check.same_question(item["question"], other["question"], answer(item) is not None and answer(item) == answer(other))
