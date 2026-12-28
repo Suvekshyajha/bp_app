@@ -5,6 +5,7 @@ day can never be added twice, however often it is called or by how many. A recor
 the rule has moved on by then. Changing a rule, or going on after a pause, never adds a day that lies behind.
 """
 
+import logging
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
@@ -17,9 +18,12 @@ import tracker_repo
 from database import SessionLocal
 from models import Recurring, TrackerRecord
 
+logger = logging.getLogger(__name__)
+
 MAX_RULES_PER_USER = 50
 MAX_RULES_AT_ONCE = 200
 MAX_DAYS_AT_ONCE = 31  # of one rule; the rest at the next call
+RETRY_AFTER = timedelta(hours=1)
 FULL = "full"  # why a rule paused itself: the user has as many records as fit
 
 
@@ -175,31 +179,53 @@ def _add(rule: dict, now: datetime) -> tuple[int, dict]:
     return added, {**changes, "next_on": day, "next_at": _due_at(day, rule["zone"])}
 
 
+def _add_one(rule_id: str, now: datetime) -> str | None:
+    """Work off one rule. Returns whose records changed, if any."""
+
+    with SessionLocal() as db:
+        row = db.get(Recurring, rule_id)
+
+        if row is None or row.paused or row.next_on is None:
+            return None
+
+        rule = _dict(row)
+
+    added, changes = _add(rule, now)
+
+    with SessionLocal() as db:
+        # Only if nobody moved or changed it meanwhile: a change by the user wins
+        db.query(Recurring).filter(
+            Recurring.id == rule_id, Recurring.next_on == rule["next"], Recurring.paused.is_(False),
+        ).update(changes, synchronize_session=False)
+        db.commit()
+
+    return rule["user_id"] if added or changes.get("stopped") else None
+
+
 def add_due(now: datetime | None = None) -> list[str]:
-    """Add what is due for every user. Returns whose records changed."""
+    """Add what is due for every user. Returns whose records changed. A rule that fails (a key that is gone) is
+    tried again later and holds up nobody else's; its day is not skipped."""
 
     now = now or _now()
 
     with SessionLocal() as db:
-        rows = (
-            db.query(Recurring).filter(Recurring.next_at <= now, Recurring.paused.is_(False))
-            .order_by(Recurring.next_at).limit(MAX_RULES_AT_ONCE).all()
-        )
-        waiting = [_dict(row) for row in rows]
+        waiting = [row.id for row in (
+            db.query(Recurring.id).filter(Recurring.next_at <= now, Recurring.paused.is_(False))
+            .order_by(Recurring.next_at, Recurring.id).limit(MAX_RULES_AT_ONCE)
+        )]
 
     changed = set()
 
-    for rule in waiting:
-        added, changes = _add(rule, now)
+    for rule_id in waiting:
+        try:
+            changed.add(_add_one(rule_id, now))
+        except Exception:
+            logger.exception("Recurring expense %s could not be added", rule_id)
 
-        with SessionLocal() as db:
-            # Only if nobody moved or changed it meanwhile: a change by the user wins
-            db.query(Recurring).filter(
-                Recurring.id == rule["id"], Recurring.next_on == rule["next"], Recurring.paused.is_(False),
-            ).update(changes, synchronize_session=False)
-            db.commit()
+            with SessionLocal() as db:
+                db.query(Recurring).filter(Recurring.id == rule_id, Recurring.next_at <= now).update(
+                    {"next_at": now + RETRY_AFTER}, synchronize_session=False,
+                )
+                db.commit()
 
-        if added or changes.get("stopped"):
-            changed.add(rule["user_id"])
-
-    return sorted(changed)
+    return sorted(changed - {None})

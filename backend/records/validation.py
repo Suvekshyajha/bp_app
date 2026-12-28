@@ -116,8 +116,9 @@ def study_today(value: str, now: date | None = None) -> date | None:
     return found if abs((found - base).days) <= 1 else None
 
 
-def future_day(value: str) -> date | None:
-    """A real day from yesterday (it may still be today west of UTC) up to five years ahead, else None."""
+def future_day(value: str, begun: bool = False) -> date | None:
+    """A real day from yesterday (it may still be today west of UTC) up to five years ahead, else None. With
+    `begun` it may lie behind: the first day of something that repeats."""
 
     try:
         found = date.fromisoformat(value)
@@ -126,7 +127,9 @@ def future_day(value: str) -> date | None:
 
     today = datetime.now(timezone.utc).date()
 
-    return found if today - timedelta(days=1) <= found <= today + timedelta(days=5 * 366) else None
+    first = date(2000, 1, 1) if begun else today - timedelta(days=1)
+
+    return found if first <= found <= today + timedelta(days=5 * 366) else None
 
 
 def rule_day(value: str) -> date | None:

@@ -5,6 +5,7 @@ it saw, so of two callers (or a call repeated after a restart) one gets it. What
 the user has seen it, whether or not anything could be sent to them. The text is encrypted; nothing here logs it.
 """
 
+import logging
 from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy.exc import IntegrityError
@@ -13,8 +14,10 @@ import date_rules
 from database import SessionLocal
 from models import Reminder
 
+logger = logging.getLogger(__name__)
+
 MAX_REMINDERS_PER_USER = 100
-MAX_CLAIMED = 200
+MAX_CLAIMED = 20
 LATE_AFTER = timedelta(minutes=10)
 
 
@@ -113,30 +116,58 @@ def mark_seen(user_id: str, reminder_id: str, due_at: datetime) -> bool:
         return bool(changed)
 
 
+def _text(db, reminder_id: str) -> str:
+    """Empty when it cannot be decrypted (a key that is gone): the reminder has gone off all the same."""
+
+    try:
+        return db.query(Reminder.text).filter(Reminder.id == reminder_id).scalar() or ""
+    except Exception:
+        logger.exception("The text of reminder %s cannot be read", reminder_id)
+        return ""
+
+
+def _following(row, now: datetime) -> datetime | None:
+    if row.repeat == "none":
+        return None
+
+    try:
+        return date_rules.next_moment(row.repeat, row.start_on, date_rules.clock(row.at_time), date_rules.zone(row.zone), now)
+    except Exception:  # it goes off once more and ends, instead of standing in the way of all others for ever
+        logger.exception("The next time of reminder %s cannot be worked out", row.id)
+        return None
+
+
 def claim_due(now: datetime | None = None) -> list[dict]:
-    """Every user's reminders whose time has come, each given to one caller only. One that was missed several
-    times goes off once, marked late, and goes on with its next time in the future."""
+    """Every user's reminders whose time has come, each given to one caller only; at most MAX_CLAIMED, so call it
+    until it gives none. One that was missed several times goes off once, marked late, and goes on with its next
+    time in the future. The rows are read without their text, so one that cannot be decrypted holds up nobody."""
 
     now = now or _now()
     claimed = []
 
     with SessionLocal() as db:
-        rows = db.query(Reminder).filter(Reminder.next_at <= now).order_by(Reminder.next_at).limit(MAX_CLAIMED).all()
-        waiting = [_dict(row) for row in rows]
+        rows = db.query(
+            Reminder.id, Reminder.user_id, Reminder.start_on, Reminder.at_time, Reminder.zone, Reminder.repeat,
+            Reminder.email, Reminder.next_at,
+        ).filter(Reminder.next_at <= now).order_by(Reminder.next_at, Reminder.id).limit(MAX_CLAIMED).all()
 
-        for item in waiting:
+        for row in rows:
             changes = {
-                "next_at": None if item["repeat"] == "none" else date_rules.next_moment(
-                    item["repeat"], item["day"], date_rules.clock(item["time"]), date_rules.zone(item["zone"]), now,
-                ),
-                "due_at": item["next_at"], "late": now - item["next_at"] > LATE_AFTER, "seen": False,
+                "next_at": _following(row, now), "due_at": row.next_at, "late": now - row.next_at > LATE_AFTER, "seen": False,
             }
-            won = db.query(Reminder).filter(Reminder.id == item["id"], Reminder.next_at == item["next_at"]).update(
+            won = db.query(Reminder).filter(Reminder.id == row.id, Reminder.next_at == row.next_at).update(
                 changes, synchronize_session=False,
             )
-            db.commit()
 
             if won:
-                claimed.append({**item, **changes})
+                claimed.append({
+                    "id": row.id, "user_id": row.user_id, "day": row.start_on, "time": row.at_time, "zone": row.zone,
+                    "repeat": row.repeat, "email": bool(row.email), **changes,
+                })
+
+        db.commit()  # all of them together: quick, so the caller does not give up waiting for the answer
+
+        for item in claimed:
+            item["text"] = _text(db, item["id"])
 
     return claimed

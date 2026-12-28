@@ -161,21 +161,36 @@ def _mail(user_id: str, text: str, late: bool) -> None:
     mailer.send_reminder(address, text, late)
 
 
+MAX_ROUNDS = 50  # of a small batch each; what is left waits for the next minute
+
+
 async def send_due() -> int:
     """Claim what is due and tell its users. A claimed one is never sent again: if this process ends right here
     it is still in the bell, which reads the records service. Returns how many went off."""
 
-    due = (await records_client.ask("ClaimDueReminders", records_pb2.ClaimDueRequest(), "")).reminders
+    count = 0
 
+    for _ in range(MAX_ROUNDS):
+        due = (await records_client.ask("ClaimDueReminders", records_pb2.ClaimDueRequest(), "")).reminders
+
+        if not due:
+            break
+
+        await _tell(due)
+        count += len(due)
+
+    return count
+
+
+async def _tell(due) -> None:
     # Without the text: the page reads the list again, over the route that checks who is asking
     for user_id in {item.user_id for item in due}:
         websocket.tell_user(user_id, {"type": "reminders_changed"})
 
     for item in due:
-        if item.email:
+        if item.email and item.text:
             try:
                 await asyncio.to_thread(_mail, item.user_id, item.text, item.late)
             except Exception:  # one user's mail must not cost the others theirs
                 logger.exception("A reminder mail could not be prepared")
 
-    return len(due)

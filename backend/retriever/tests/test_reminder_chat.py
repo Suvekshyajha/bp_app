@@ -45,6 +45,22 @@ def card(message, *before, **more):
     ("remind me to read Monday's report tomorrow at 4pm", ("Read Monday's report", "2026-12-29", "16:00", "none")),
     ("remind me to buy 12 eggs tomorrow at 4pm", ("Buy 12 eggs", "2026-12-29", "16:00", "none")),
     ("remind me to pay the bill of 5 January tomorrow at 9am", ("Pay the bill of 5 January", "2026-12-29", "09:00", "none")),
+    ("remind me to buy a daily planner tomorrow at 5pm", ("Buy a daily planner", "2026-12-29", "17:00", "none")),
+    ("remind me to cancel my monthly subscription tomorrow at 9am", ("Cancel my monthly subscription", "2026-12-29", "09:00", "none")),
+    ("remind me to do my weekly review on Friday at 5pm", ("Do my weekly review", "2027-01-01", "17:00", "none")),
+    ("remind me to march 5 km at 6pm", ("March 5 km", "2026-12-28", "18:00", "none")),
+    ("remind me daily at 3pm to drink water", ("Drink water", "2026-12-28", "15:00", "daily")),
+    ("remind me on mondays at 6pm to go to the gym", ("Go to the gym", "2026-12-28", "18:00", "weekly")),
+    # how people say a time
+    ("remind me to lock up tonight at 12", ("Lock up", "2026-12-29", "00:00", "none")),
+    ("remind me to lock up tonight at midnight", ("Lock up", "2026-12-29", "00:00", "none")),
+    ("remind me to lock up friday night at 12", ("Lock up", "2027-01-02", "00:00", "none")),
+    ("remind me to leave tomorrow at half past 5 pm", ("Leave", "2026-12-29", "17:30", "none")),
+    ("remind me to leave tomorrow at quarter to six pm", ("Leave", "2026-12-29", "17:45", "none")),
+    ("remind me to check the oven in 1 hour and 30 minutes", ("Check the oven", "2026-12-28", "15:30", "none")),
+    ("remind me to check the oven in an hour and a half", ("Check the oven", "2026-12-28", "15:30", "none")),
+    ("remind me to call mum sat at 9am", ("Call mum", "2027-01-02", "09:00", "none")),
+    ("remind me to call mum tmrw at 9am", ("Call mum", "2026-12-29", "09:00", "none")),
     # a weekday whose time has gone by today is the next one
     ("remind me on monday at 9am to start", ("Start", "2027-01-04", "09:00", "none")),
 ])
@@ -63,6 +79,17 @@ def test_what_is_read(message, expected):
     ("remind me to call the bank on 2026-12-01 at 9am", chat.PASSED),
     ("remind me to call the bank on 5 January 2099 at 9am", chat.WHICH_DAY),
     ("remind me to call the bank tomorrow at 25:70", chat.WHAT_TIME),
+    ("remind me to pay rent next month at 9am", chat.WHICH_DAY),
+    ("remind me to pay rent in 2 months at 9am", chat.WHICH_DAY),
+    ("remind me 10 minutes before my 5pm meeting", chat.WHEN),
+    ("remind me to pack 2 days before 5 January at 9am", chat.WHEN),
+    ("remind me every weekday at 9am to stand up", chat.LIMITS),
+    ("remind me every 2 days at 9am to water the plants", chat.LIMITS),
+    ("remind me every other day at 9am to water the plants", chat.LIMITS),
+    ("remind me every 1st of the month at 9 am to pay rent", chat.LIMITS),
+    ("remind me every monday and wednesday at 6pm to go to the gym", chat.LIMITS),
+    ("remind me every day at 9am and 9pm to take pills", chat.LIMITS),
+    ("remind me every day at 9am until friday to take pills", chat.LIMITS),
     ("remind me tomorrow at 5pm", chat.HOW),
     ("set a reminder", chat.HOW),
     ("show my reminders", chat.WHERE),
@@ -75,7 +102,10 @@ def test_what_is_missing_is_asked_never_guessed(message, question):
 @pytest.mark.parametrize("message", [
     "remind me what I said about tea", "can you remind me how to cook rice", "remind me of what we decided",
     "remind me about our project", "remind me again", "don't remind me", "I hate when people remind me to call tomorrow at 5pm",
-    "write an email to remind my team about tomorrow at 5pm", "how do reminders work in React?", "the reminder list is long", "",
+    "write an email to remind my team about tomorrow at 5pm", "how do reminders work in React?", "remind me the capital of France",
+    "remind me the name of that book", "remind me my wifi password", "remind me please what is my budget",
+    "remind me, did I pay the rent on Monday?", "can you create a reminder email for my team",
+    "create reminder email to customers about invoice due 5 January at 5 pm", "add a reminder app to my wishlist", "the reminder list is long", "",
 ])
 def test_ordinary_chat_stays_ordinary_chat(message):
     assert read(message) is None
@@ -93,6 +123,26 @@ def test_answers_complete_it():
     assert card("tomorrow at 10am", first + " today at 9am", chat.PASSED)[1:3] == ("2026-12-29", "10:00")
     assert card("17", first + " tomorrow", chat.WHAT_TIME)[1:3] == ("2026-12-29", "17:00")
     assert read("5", first + " tomorrow", chat.WHAT_TIME) == {"say": chat.MORNING_OR_EVENING}
+
+
+def test_answers_in_the_ways_people_give_them():
+    first = "remind me to call the bank tomorrow"
+
+    assert read("next week", "remind me to call the bank", chat.WHEN) == {"say": chat.WHICH_DAY}
+    assert card("how about friday at 3pm?", "remind me to call the bank", chat.WHEN)[1:3] == ("2027-01-01", "15:00")
+
+    assert card("9 in the morning", first, chat.WHAT_TIME)[1:3] == ("2026-12-29", "09:00")
+    assert card("make it 5 pm please", first, chat.WHAT_TIME)[1:3] == ("2026-12-29", "17:00")
+    assert card("night", first + " at 12", chat.MORNING_OR_EVENING)[1:3] == ("2026-12-30", "00:00")
+    assert card("today at 4:50 pm", "remind me 10 minutes before my 5pm meeting", chat.WHEN)[1:3] == ("2026-12-28", "16:50")
+    assert card("tomorrow at 5pm to call the bank", "remind me to call the bank", chat.WHEN)[1:3] == ("2026-12-29", "17:00")
+
+
+@pytest.mark.parametrize("message", [
+    "I spent 300 on lunch today", "I paid 500 for lunch at 1 pm", "what is the capital of France today?", "add milk to groceries tomorrow",
+])
+def test_an_expense_or_a_question_is_no_answer_though_it_holds_a_time(message):
+    assert read(message, "remind me to call mom", chat.WHEN) is None
 
 
 def test_an_answer_about_something_else_goes_back_to_the_chat():

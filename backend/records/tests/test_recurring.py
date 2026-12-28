@@ -213,3 +213,19 @@ async def test_only_a_spending_list_and_a_limit(records, monkeypatch):
     await records.SaveRecurring(rule(home))
     assert await refused(records.SaveRecurring(rule(home, id="rule-2"))) == grpc.StatusCode.RESOURCE_EXHAUSTED
     assert (await records.SaveRecurring(rule(home, amount="5"))).amount == "5"
+
+
+@pytest.mark.asyncio
+async def test_one_that_cannot_be_read_holds_up_nobody_else_and_is_tried_again(records):
+    from database import engine
+
+    await records.SaveRecurring(rule(await make_list(records), id="rule-bad"))
+    await records.SaveRecurring(rule(await make_list(records, user=B), user=B, id="rule-good"))
+    with engine.begin() as db:
+        db.exec_driver_sql("UPDATE recurring SET category = 'enc:v1:not-readable' WHERE id = 'rule-bad'")
+    now = recurring_repo._now()
+
+    assert recurring_repo.add_due(now) == [B]
+    assert len(rows(B)) == 1
+    with SessionLocal() as db:
+        assert db.query(Recurring.next_at, Recurring.next_on).filter(Recurring.id == "rule-bad").one() == (now + timedelta(hours=1), TODAY)

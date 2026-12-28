@@ -142,3 +142,39 @@ async def test_erasing_the_account_takes_them(records):
 
     assert not (await records.ListReminders(pb.UserRequest(user_id=A))).reminders
     assert (await records.ListReminders(pb.UserRequest(user_id=B))).reminders
+
+
+def spoil(table, row):
+    with engine.begin() as db:
+        db.exec_driver_sql(f"UPDATE {table} SET {row[1]} = 'enc:v1:not-readable' WHERE id = '{row[0]}'")
+
+
+@pytest.mark.asyncio
+async def test_a_repeating_one_can_be_changed_long_after_its_first_day(records):
+    begun = (NOW - timedelta(days=40)).date().isoformat()
+
+    assert (await records.SaveReminder(request(day=begun, repeat="daily"))).day == begun
+    assert (await records.SaveReminder(request(day=begun, repeat="daily", text="call mum"))).text == "call mum"
+    assert await refused(records.SaveReminder(request(reminder="r-2", day=begun))) == grpc.StatusCode.INVALID_ARGUMENT
+
+
+@pytest.mark.asyncio
+async def test_one_that_cannot_be_read_holds_up_nobody_else(records):
+    for user, reminder in ((A, "r-bad"), (B, "r-good")):
+        await records.SaveReminder(request(user, reminder))
+        pretend_due(reminder, timedelta(minutes=1))
+    spoil("reminders", ("r-bad", "text"))
+
+    found = {item.user_id: item.text for item in (await records.ClaimDueReminders(pb.ClaimDueRequest())).reminders}
+
+    assert found == {A: "", B: "call the bank"}
+    assert not (await records.ClaimDueReminders(pb.ClaimDueRequest())).reminders
+
+
+def test_many_at_one_time_come_in_small_batches(monkeypatch):
+    for i in range(5):
+        reminder_repo.save(A, f"r-{i}", "x", (NOW + timedelta(days=1)).date(), "09:00", "UTC", "none", False)
+        pretend_due(f"r-{i}", timedelta(minutes=1))
+    monkeypatch.setattr(reminder_repo, "MAX_CLAIMED", 2)
+
+    assert [len(reminder_repo.claim_due()) for _ in range(4)] == [2, 2, 1, 0]

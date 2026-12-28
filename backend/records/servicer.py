@@ -936,7 +936,7 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
         values = {
             "id": validation.identifier(request.id),
             "text": validation.study_text(request.text, MAX_REMINDER_CHARS),
-            "day": validation.future_day(request.day),
+            "day": validation.future_day(request.day, begun=request.repeat != "none"),
             "time": date_rules.clock(request.time) and request.time,
             "zone": date_rules.zone(request.zone) and request.zone,
             "repeat": request.repeat if request.repeat in date_rules.REPEATS else None,

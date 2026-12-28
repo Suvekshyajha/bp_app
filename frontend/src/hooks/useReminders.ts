@@ -47,7 +47,7 @@ export function useReminders(onLogout: () => void): Load<Reminders> {
     }, wait);
 
     return () => window.clearTimeout(timer);
-  }, [all]);
+  }, [all, version]); // the version too: a look that failed gives the same list, and the next look must still come
 
   return load;
 }

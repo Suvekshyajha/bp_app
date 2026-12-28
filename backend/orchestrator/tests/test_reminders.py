@@ -36,6 +36,10 @@ def calls(app, session_factory, monkeypatch):
     monkeypatch.setattr(reminders.database, "SessionLocal", session_factory)
     box = SimpleNamespace(seen=[], fail=None, due=[], told=[], mails=[], deleted=True)
 
+    def claim():
+        due, box.due = box.due[:2], box.due[2:]  # small batches, then none
+        return pb.RemindersResponse(reminders=due)
+
     async def ask(method, message, user_id):
         box.seen.append((method, user_id, message))
         if box.fail:
@@ -45,7 +49,7 @@ def calls(app, session_factory, monkeypatch):
             "SaveReminder": lambda: one(),
             "DeleteReminder": lambda: pb.DeletedResponse(deleted=box.deleted),
             "SeeReminder": lambda: pb.DeletedResponse(deleted=True),
-            "ClaimDueReminders": lambda: pb.RemindersResponse(reminders=box.due),
+            "ClaimDueReminders": claim,
         }[method]()
 
     monkeypatch.setattr(records_client, "ask", ask)
