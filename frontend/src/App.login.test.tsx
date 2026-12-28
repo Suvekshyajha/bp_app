@@ -50,7 +50,7 @@ describe("where a login leads", () => {
 
 describe("after an administrator's reset", () => {
   it("changing the password does not bring back the reminder to confirm the address", async () => {
-    const me = { user_id: "u1", username: "Asha", email: "asha@example.com", must_change_password: true, email_unverified: true };
+    const me = { user_id: "u1", username: "Asha", email: "asha@example.com", must_change_password: true, email_unverified: true, devices: [], events: [] };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => ({
       ok: true, status: 200, json: async () => (url.endsWith("/change-password") ? { signed_out_other_devices: 0 } : me),
     })));
