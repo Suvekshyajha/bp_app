@@ -38,6 +38,7 @@ import type {
   StudyGrade,
   StudyGuide,
   StudyOrigin,
+  StudyTopic,
 } from "./types";
 
 export interface HealthResponse {
@@ -957,15 +958,21 @@ const toStudyCounts = (c: ServerStudyCounts): StudyCounts => ({
 });
 
 // `today` is the device's calendar day (see services/localDay.ts)
-export async function getDueCards(today: string, limit = 20): Promise<{ cards: StudyCard[]; counts: StudyCounts }> {
+// With a topic only its cards ("" = those without one); the counts are always those of every card
+export async function getDueCards(today: string, limit = 20, topic?: string): Promise<{ cards: StudyCard[]; counts: StudyCounts }> {
   const body = await getJson<{ cards: ServerStudyCard[]; counts: ServerStudyCounts }>(
-    "/api/study/cards/due?" + new URLSearchParams({ today, limit: String(limit) }).toString(),
+    "/api/study/cards/due?" + new URLSearchParams({ today, limit: String(limit), ...(topic === undefined ? {} : { topic }) }).toString(),
   );
   return { cards: body.cards.map(toStudyCard), counts: toStudyCounts(body.counts) };
 }
 
 export async function getStudyCounts(today: string): Promise<StudyCounts> {
   return toStudyCounts(await getJson<ServerStudyCounts>("/api/study/counts?" + new URLSearchParams({ today }).toString()));
+}
+
+// How far the user is with each topic, the weakest first
+export async function getStudyTopics(today: string): Promise<StudyTopic[]> {
+  return (await getJson<{ topics: StudyTopic[] }>("/api/study/topics?" + new URLSearchParams({ today }).toString())).topics;
 }
 
 export async function reviewCard(id: string, grade: StudyGrade, today: string): Promise<StudyCard> {

@@ -435,6 +435,14 @@ export interface StudyCounts {
   reviewedToday: number;
 }
 
+export interface StudyTopic {
+  topic: string; // "" = the cards without one
+  cards: number;
+  due: number;
+  known: number; // cards that come back after 21 days or more
+  lapses: number; // how often its cards were forgotten
+}
+
 export interface GenerateResult {
   saved: number;
   skipped: number;

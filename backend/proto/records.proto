@@ -87,6 +87,8 @@ service RecordsService {
     // grade is again, good or easy; NOT_FOUND when the card is not the user's
     rpc ReviewStudyCard (ReviewStudyCardRequest) returns (StudyCard);
     rpc StudyCounts (StudyCountsRequest) returns (StudyCountsResponse);
+    // How far the user is with each topic, the weakest first
+    rpc StudyTopics (StudyCountsRequest) returns (StudyTopicsResponse);
     // Changes the texts only; the schedule stays
     rpc UpdateStudyCard (UpdateStudyCardRequest) returns (StudyCard);
     rpc DeleteStudyCard (RecordIdRequest) returns (DeletedResponse);
@@ -691,6 +693,7 @@ message DueStudyCardsRequest {
     string user_id = 1;
     string today = 2;
     int32 limit = 3;
+    optional string topic = 4;   // only this topic, in any case; set but empty = the cards without one
 }
 
 message ListStudyCardsRequest {
@@ -728,6 +731,18 @@ message StudyCountsResponse {
     int32 due = 2;
     int32 new = 3;               // never reviewed
     int32 reviewed_today = 4;
+}
+
+message StudyTopic {
+    string topic = 1;            // "" = the cards without one
+    int32 cards = 2;
+    int32 due = 3;
+    int32 known = 4;             // cards that come back after 21 days or more
+    int32 lapses = 5;            // how often its cards were forgotten, all together
+}
+
+message StudyTopicsResponse {
+    repeated StudyTopic topics = 1;
 }
 
 message RateStudyItemRequest {

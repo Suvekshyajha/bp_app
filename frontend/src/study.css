@@ -229,6 +229,9 @@
 /* All cards */
 .study-list ul { display: grid; gap: 10px; margin: 16px 0 0; padding: 0; list-style: none; }
 .study-item { padding: 6px 18px 10px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.study-topic { display: grid; gap: 8px; padding-top: 14px; }
+.study-topic h3 { margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
+.study-only { margin-bottom: 14px; }
 .study-item details[open] { padding-bottom: 14px; }
 .study-item-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .study-item-foot .study-button { min-height: 44px; padding: 0 14px; }

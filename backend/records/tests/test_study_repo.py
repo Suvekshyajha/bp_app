@@ -202,3 +202,34 @@ def test_two_answers_to_one_question_that_are_not_from_a_document_are_two_cards(
     assert keep("From the notes.", "own") == (1, 0)
     assert keep("From the AI.", "ai") == (1, 0)
     assert keep("From the notes.", "own") == (0, 1)
+
+
+def test_topics_show_how_far_each_one_is_the_weakest_first():
+    save([card(0, topic="Cells"), card(1, topic="cells "), card(2, topic="Plants"), card(3), card(4, topic="Atoms")])
+    save([card(0, topic="Cells")], user="u2")
+
+    with SessionLocal() as db:
+        for row in db.query(StudyCard).filter(StudyCard.user_id == "u1"):
+            if row.topic == "Plants":
+                row.lapses, row.due_on = 2, TODAY + timedelta(days=1)
+            if row.topic == "Atoms":
+                row.interval_days, row.due_on = 21, TODAY + timedelta(days=21)
+        db.commit()
+
+    found = study_repo.topics("u1", TODAY)
+
+    assert [(t["topic"], t["cards"], t["due"], t["known"], t["lapses"]) for t in found] == [
+        ("Plants", 1, 0, 0, 2), ("", 1, 1, 0, 0), ("Cells", 2, 2, 0, 0), ("Atoms", 1, 0, 1, 0),
+    ]
+    assert study_repo.topics("nobody", TODAY) == []
+
+
+def test_due_cards_of_one_topic_only():
+    save([card(0, topic="Cells"), card(1, topic="cells"), card(2, topic="Plants"), card(3)])
+    save([card(7, topic="Cells")], user="u2")
+
+    assert {c["chunk_index"] for c in study_repo.due("u1", TODAY, 10, "CELLS ")} == {0, 1}
+    assert len(study_repo.due("u1", TODAY, 1, "Cells")) == 1
+    assert [c["chunk_index"] for c in study_repo.due("u1", TODAY, 10, "")] == [3]
+    assert study_repo.due("u1", TODAY, 10, "Rocks") == []
+    assert len(study_repo.due("u1", TODAY, 10)) == 4

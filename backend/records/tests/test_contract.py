@@ -18,7 +18,7 @@ EXPECTED_RPCS = {
     # rates
     "SetRate", "ListRates", "UnitsInUse",
     # study cards
-    "SaveStudyCards", "DueStudyCards", "ListStudyCards", "ReviewStudyCard", "StudyCounts", "DeleteStudyCard",
+    "SaveStudyCards", "DueStudyCards", "ListStudyCards", "ReviewStudyCard", "StudyCounts", "StudyTopics", "DeleteStudyCard",
     "DeleteStudyCardsForDocument", "UpdateStudyCard", "RateStudyItem", "StudyRatingReasons",
     # spaces
     "CreateSpace", "ListSpaces", "GetSpace", "RenameSpace", "DeleteSpace", "MoveTrackerList", "MoveJournalEntry",

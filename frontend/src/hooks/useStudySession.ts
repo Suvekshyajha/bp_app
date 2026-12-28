@@ -13,6 +13,7 @@ function messageOf(error: unknown): string {
 
 // The cards due today, one at a time. The answer stays hidden until reveal(); a grade is sent to the server,
 // which works out the next day (the browser never does), and only then does the next card appear.
+// Only one topic is reviewed while `topic` is set.
 export function useStudySession(onAuthError?: () => void) {
   const [cards, setCards] = useState<StudyCard[]>([]);
   const [counts, setCounts] = useState<StudyCounts>(NO_COUNTS);
@@ -20,7 +21,10 @@ export function useStudySession(onAuthError?: () => void) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [done, setDone] = useState(0); // graded since the page was opened, for "3 of 12"
+  const [topic, setTopic] = useState<{ name: string; due: number } | null>(null);
   const sending = useRef(false);
+  const only = useRef<string | undefined>(undefined); // the topic being reviewed
+  const asked = useRef(0); // the newest request: an answer to an older one is dropped
 
   const show = useCallback((found: { cards: StudyCard[]; counts: StudyCounts }) => {
     setCards(found.cards);
@@ -39,19 +43,40 @@ export function useStudySession(onAuthError?: () => void) {
     [onAuthError],
   );
 
-  const reload = useCallback(() => getDueCards(localToday(), BATCH).then(show, fail), [show, fail]);
+  const load = useCallback(
+    (name?: string) => {
+      const mine = ++asked.current;
+
+      return (name === undefined ? getDueCards(localToday(), BATCH) : getDueCards(localToday(), BATCH, name)).then(
+        (found) => (mine === asked.current ? show(found) : undefined),
+        (e) => (mine === asked.current ? fail(e) : undefined),
+      );
+    },
+    [show, fail],
+  );
+  const reload = useCallback(() => load(only.current), [load]);
 
   useEffect(() => {
-    let live = true;
-    getDueCards(localToday(), BATCH).then(
-      (found) => live && show(found),
-      (e) => live && fail(e),
-    );
+    void load();
 
     return () => {
-      live = false;
+      asked.current += 1;
     };
-  }, [show, fail]);
+  }, [load]);
+
+  // Reviews the due cards of one topic, or with null of all of them again
+  const choose = useCallback(
+    (next: { name: string; due: number } | null) => {
+      setTopic(next);
+      only.current = next?.name;
+      setCards([]);
+      setDone(0);
+      setRevealed(false);
+      setLoading(true);
+      void load(next?.name);
+    },
+    [load],
+  );
 
   const reveal = useCallback(() => setRevealed(true), []);
 
@@ -62,9 +87,14 @@ export function useStudySession(onAuthError?: () => void) {
       // Only a card whose answer has been seen is graded, and only one grade at a time
       if (!current || !revealed || sending.current) return;
       sending.current = true;
+      const before = asked.current;
 
       try {
         await reviewCard(current.id, value, localToday());
+        if (before !== asked.current) {
+          await reload(); // another topic was chosen, or cards were made, while the grade was on its way
+          return;
+        }
         const rest = cards.slice(1);
         setCards(rest);
         setRevealed(false);
@@ -84,7 +114,7 @@ export function useStudySession(onAuthError?: () => void) {
   );
 
   return {
-    current, remaining: cards.length, counts, revealed, reveal, grade, loading, error, reload,
-    position: done + 1, total: done + Math.max(counts.due, cards.length),
+    current, remaining: cards.length, counts, revealed, reveal, grade, loading, error, reload, topic, choose,
+    position: done + 1, total: done + Math.max(topic ? topic.due - done : counts.due, cards.length),
   };
 }

@@ -58,6 +58,8 @@ def calls(app, monkeypatch):
             return records_pb2.StudyCardsResponse(cards=[stored_card()])
         if method == "StudyCounts":
             return records_pb2.StudyCountsResponse(total=state.get("total", 3), due=2, new=1, reviewed_today=1)
+        if method == "StudyTopics":
+            return records_pb2.StudyTopicsResponse(topics=[records_pb2.StudyTopic(topic="Cells", cards=4, due=2, known=1, lapses=3)])
         if method == "ReviewStudyCard":
             return stored_card()
         if method == "DeleteStudyCard":
@@ -108,6 +110,7 @@ def calls(app, monkeypatch):
 def test_every_study_route_needs_a_login(client, calls):
     assert client.get(f"/api/study/cards/due?today={TODAY}").status_code == 401
     assert client.get(f"/api/study/counts?today={TODAY}").status_code == 401
+    assert client.get(f"/api/study/topics?today={TODAY}").status_code == 401
     assert client.post(f"/api/study/cards/{CARD_ID}/review", json={"grade": "good", "today": TODAY}).status_code == 401
     assert client.get("/api/study/cards").status_code == 401
     assert client.post("/api/study/cards", json=NEW_CARD).status_code == 401
@@ -178,6 +181,18 @@ def test_records_saying_not_found_is_a_404_and_invalid_is_a_400(logged_in, calls
     calls.state["fail"] = records_client.RecordsRefused(grpc.StatusCode.INVALID_ARGUMENT, "Invalid day.")
     reply = logged_in.get(f"/api/study/counts?today={TODAY}")
     assert reply.status_code == 400 and reply.json()["detail"] == "Invalid day."
+
+
+def test_topics_and_the_due_cards_of_one_topic(logged_in, calls, user):
+    assert logged_in.get(f"/api/study/topics?today={TODAY}").json() == {
+        "topics": [{"topic": "Cells", "cards": 4, "due": 2, "known": 1, "lapses": 3}],
+    }
+    for query, expected in (("&topic=Cells", "Cells"), ("&topic=", ""), ("", None)):
+        calls.clear()
+        assert logged_in.get(f"/api/study/cards/due?today={TODAY}{query}").status_code == 200
+        sent = calls[0][2]
+        assert (sent.topic if sent.HasField("topic") else None) == expected and calls[0][1] == user.id
+    assert logged_in.get(f"/api/study/cards/due?today={TODAY}&topic={'x' * 81}").status_code == 422
 
 
 def test_records_being_down_is_a_plain_503(logged_in, calls):

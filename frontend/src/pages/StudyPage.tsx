@@ -6,6 +6,7 @@ import { CreatePanel } from "../components/study/CreatePanel";
 import { FlashCard } from "../components/study/FlashCard";
 import { GuidePanel } from "../components/study/GuidePanel";
 import { QuizPanel } from "../components/study/QuizPanel";
+import { NO_TOPIC, TopicList } from "../components/study/TopicList";
 import { SignedOutContext } from "../components/study/signedOut";
 import { SourcesPanel } from "../components/study/SourcesPanel";
 import { EmptyState, ErrorNote } from "../components/study/StudyNotes";
@@ -18,7 +19,7 @@ import { useStudySources } from "../hooks/useStudySources";
 
 const GRADE_KEYS = { "1": "again", "2": "good", "3": "easy" } as const;
 
-type Tab = "ask" | "review" | "quiz" | "guide" | "cards";
+type Tab = "ask" | "review" | "topics" | "quiz" | "guide" | "cards";
 
 // Study from your own documents: choose them, ask about them, and learn with flashcards. Answers and cards come
 // from the notes; anything else is made only when asked for and is always labelled (see AskPanel).
@@ -85,6 +86,7 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
   const tabs: { id: Tab; label: string; short?: string }[] = [
     { id: "ask", label: "Ask" },
     { id: "review", label: "Review" + (session.counts.due > 0 ? ` (${session.counts.due})` : "") },
+    { id: "topics", label: "Topics" },
     { id: "quiz", label: "Quiz" },
     { id: "guide", label: "Study guide", short: "guide" },
     { id: "cards", label: "All cards", short: "cards" },
@@ -136,8 +138,25 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
                     <AskPanel talk={talk} chosen={sources.chosen} onCardSaved={cardsMade} />
                   </div>
 
+                  {tab === "topics" && (
+                    <TopicList
+                      version={version}
+                      onReview={(name, due) => {
+                        session.choose({ name, due });
+                        show("review");
+                        document.getElementById("study-tab-review")?.focus(); // the button that was pressed is gone
+                      }}
+                    />
+                  )}
+
                   {tab === "review" && (
                     <>
+                      {session.topic && (
+                        <div className="study-row study-only">
+                          <p className="study-muted">Only: <strong>{session.topic.name || NO_TOPIC}</strong></p>
+                          <button type="button" className="study-link" onClick={() => session.choose(null)}>Review all topics</button>
+                        </div>
+                      )}
                       {session.error && !session.loading && (
                         <ErrorNote text={session.error} onRetry={current ? undefined : () => void reload()} />
                       )}
@@ -157,7 +176,7 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
                         !session.error && (
                           <EmptyState
                             icon={session.counts.total === 0 ? <StudyIcon /> : <CheckIcon />}
-                            title={session.counts.total === 0 ? "No flashcards yet" : "You're done for today"}
+                            title={session.counts.total === 0 ? "No flashcards yet" : session.topic ? "This topic is done for today" : "You're done for today"}
                             actions={
                               <>
                                 <button type="button" className="study-button" onClick={() => show("ask")}>
@@ -198,7 +217,10 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
                 </div>
               </section>
 
-              <CreatePanel chosen={sources.chosen} counts={session.counts} onMade={cardsMade} onReview={() => setTab("review")} />
+              <CreatePanel chosen={sources.chosen} counts={session.counts} onMade={cardsMade} onReview={() => {
+                if (session.topic) session.choose(null);
+                show("review");
+              }} />
             </div>
           </SignedOutContext>
         </div>

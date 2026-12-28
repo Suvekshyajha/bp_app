@@ -154,11 +154,15 @@ async def _ask(method: str, message, user_id: str):
 
 
 @router.get("/cards/due")
-async def due_cards(today: date, limit: int = Query(20, ge=1, le=50), user: User = Depends(study_user)):
-    """Cards due on or before `today`, most overdue first, with the counts for the page header."""
+async def due_cards(
+    today: date, limit: int = Query(20, ge=1, le=50), topic: str | None = Query(None, max_length=80),
+    user: User = Depends(study_user),
+):
+    """Cards due on or before `today`, most overdue first, with the counts for the page header (of every topic).
+    With `topic` only its cards; an empty one means the cards without a topic."""
 
     day = today.isoformat()
-    cards = await _ask("DueStudyCards", records_pb2.DueStudyCardsRequest(today=day, limit=limit), user.id)
+    cards = await _ask("DueStudyCards", records_pb2.DueStudyCardsRequest(today=day, limit=limit, topic=topic), user.id)
     counts = await _ask("StudyCounts", records_pb2.StudyCountsRequest(today=day), user.id)
 
     return {"cards": [_card(item) for item in cards.cards], "counts": _counts(counts)}
@@ -169,6 +173,18 @@ async def counts(today: date, user: User = Depends(study_user)):
     found = await _ask("StudyCounts", records_pb2.StudyCountsRequest(today=today.isoformat()), user.id)
 
     return _counts(found)
+
+
+@router.get("/topics")
+async def topics(today: date, user: User = Depends(study_user)):
+    """How far the user is with each topic, the weakest first."""
+
+    found = await _ask("StudyTopics", records_pb2.StudyCountsRequest(today=today.isoformat()), user.id)
+
+    return {"topics": [
+        {"topic": item.topic, "cards": item.cards, "due": item.due, "known": item.known, "lapses": item.lapses}
+        for item in found.topics
+    ]}
 
 
 @router.post("/cards/{card_id}/review")

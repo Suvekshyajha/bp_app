@@ -156,3 +156,17 @@ async def test_an_unknown_origin_is_refused(records):
     card = pb.StudyCardInput(question="Q?", answer="A.", origin="made up")
 
     assert await refused(save(records, cards=[card])) == grpc.StatusCode.INVALID_ARGUMENT
+
+
+@pytest.mark.asyncio
+async def test_topics_and_the_due_cards_of_one_are_the_users_own(records):
+    await save(records)
+    (found,) = (await records.StudyTopics(pb.StudyCountsRequest(user_id="u1", today=today()))).topics
+    assert (found.topic, found.cards, found.due, found.known) == ("", 2, 2, 0)
+    assert not (await records.StudyTopics(pb.StudyCountsRequest(user_id="u2", today=today()))).topics
+
+    async def due(user="u1", **more):
+        return len((await records.DueStudyCards(pb.DueStudyCardsRequest(user_id=user, today=today(), limit=9, **more))).cards)
+
+    assert [await due(), await due(topic=""), await due(topic="Cells"), await due("u2", topic="")] == [2, 2, 0, 0]
+    assert await refused(due(topic="x" * 81)) == grpc.StatusCode.INVALID_ARGUMENT

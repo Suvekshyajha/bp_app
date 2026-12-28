@@ -23,6 +23,7 @@ MAX_ANSWER_CHARS = 1500
 MAX_TOPIC_CHARS = 80
 MAX_PASSAGE_CHARS = 3000
 MAX_NAME_CHARS = 200
+KNOWN_DAYS = 21  # a card that comes back after this many days or more counts as known
 OWN_DOCUMENT = "own"  # the document_id of a card that did not come from a document
 
 
@@ -121,16 +122,49 @@ def save_cards(user_id: str, document_id: str, source_name: str, cards: list[dic
     return saved, len(cards) - saved
 
 
-def due(user_id: str, today: date, limit: int) -> list[dict]:
-    """Cards due on or before `today`, the longest overdue first."""
+def _topic_key(topic: str | None) -> str:
+    """"Cell biology" and "cell  Biology" are one topic."""
+
+    return " ".join((topic or "").split()).casefold()
+
+
+def due(user_id: str, today: date, limit: int, topic: str | None = None) -> list[dict]:
+    """Cards due on or before `today`, the longest overdue first; with a `topic` only its cards ("" = those
+    without one). A topic is encrypted, so it is compared here and not in SQL."""
 
     with SessionLocal() as db:
-        rows = (
-            _mine(db, user_id).filter(StudyCard.due_on <= today)
-            .order_by(StudyCard.due_on, StudyCard.id).limit(max(limit, 0)).all()
-        )
+        found = _mine(db, user_id).filter(StudyCard.due_on <= today).order_by(StudyCard.due_on, StudyCard.id)
+
+        if topic is None:
+            return [_card(row) for row in found.limit(max(limit, 0))]
+
+        wanted = _topic_key(topic)
+        ids = [card for card, name in found.with_entities(StudyCard.id, StudyCard.topic) if _topic_key(name) == wanted]
+        rows = found.filter(StudyCard.id.in_(ids[:max(limit, 0)]))
 
         return [_card(row) for row in rows]
+
+
+def topics(user_id: str, today: date) -> list[dict]:
+    """How far the user is with each topic. The weakest first: the most forgotten for its size, then the one with
+    the smallest part known."""
+
+    found: dict[str, dict] = {}
+
+    with SessionLocal() as db:
+        rows = _mine(db, user_id).order_by(StudyCard.created_at, StudyCard.id).with_entities(
+            StudyCard.topic, StudyCard.due_on, StudyCard.interval_days, StudyCard.lapses,
+        )
+
+        for topic, due_on, interval, lapses in rows:
+            name = " ".join((topic or "").split())
+            entry = found.setdefault(_topic_key(topic), {"topic": name, "cards": 0, "due": 0, "known": 0, "lapses": 0})
+            entry["cards"] += 1
+            entry["due"] += due_on <= today
+            entry["known"] += interval >= KNOWN_DAYS
+            entry["lapses"] += lapses
+
+    return sorted(found.values(), key=lambda one: (-one["lapses"] / one["cards"], one["known"] / one["cards"], one["topic"].casefold()))
 
 
 def counts(user_id: str, today: date) -> dict:

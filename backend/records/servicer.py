@@ -745,7 +745,12 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
     async def DueStudyCards(self, request, context):
         user = await self._user(request, context)
         day = await self._study_day(request, context)
-        found = await asyncio.to_thread(study_repo.due, user, day, min(max(request.limit, 1), 50))
+        topic = request.topic if request.HasField("topic") else None
+
+        if topic is not None and len(topic) > study_repo.MAX_TOPIC_CHARS:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "The topic is too long.")
+
+        found = await asyncio.to_thread(study_repo.due, user, day, min(max(request.limit, 1), 50), topic)
 
         return records_pb2.StudyCardsResponse(cards=[_study(item) for item in found])
 
@@ -802,6 +807,13 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
         return records_pb2.StudyCountsResponse(
             total=found["total"], due=found["due"], new=found["new"], reviewed_today=found["reviewed_today"],
         )
+
+    async def StudyTopics(self, request, context):
+        user = await self._user(request, context)
+        day = await self._study_day(request, context)
+        found = await asyncio.to_thread(study_repo.topics, user, day)
+
+        return records_pb2.StudyTopicsResponse(topics=[records_pb2.StudyTopic(**item) for item in found])
 
     async def DeleteStudyCard(self, request, context):
         user = await self._user(request, context)
