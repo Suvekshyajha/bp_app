@@ -271,6 +271,7 @@ def signup(
     )
 
     db.add(user)
+    confirmation = email_checks.add(db, user.id) if email_checks.enabled() else None
 
     try:
         db.commit()
@@ -281,12 +282,12 @@ def signup(
 
     db.refresh(user)
 
-    if email_checks.enabled():
-        email_checks.send_link(db, user, background)
+    if confirmation:
+        email_checks.send_link(user.email, confirmation, background)
 
     # Log the new user in: start a session and set the cookie
     set_session_cookie(response, create_session(db, user.id, devices.of(request)))
-    devices.recognise(db, user.id, request, response)
+    devices.recognise(db, user.id, request, response)  # the browser it is made in is no news
 
     return {
         **user_info(user, db),

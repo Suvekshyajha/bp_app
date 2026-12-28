@@ -55,7 +55,7 @@ export function VerifyBanner() {
     <section className="verify-banner" aria-label="Confirm your email address">
       <p>
         <strong>Confirm your email address.</strong> We sent a link to {email}. Until you open it you can look around,
-        but chat answers, uploads and study tools are off.
+        but chat answers, uploads, study tools and saving to the journal are off.
       </p>
       <button type="button" onClick={() => void send()} disabled={sending}>{sending ? "Sending…" : "Send a new link"}</button>
       <p className="verify-note" role="status">{note}</p>

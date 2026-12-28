@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { clearIdentity } from "./services/identity";
+import { clearIdentity, getIdentity, setIdentity } from "./services/identity";
 
 vi.mock("./pages/ChatPage", () => ({ ChatPage: () => <p>the chat page</p> }));
 vi.mock("./pages/StudyPage", () => ({ StudyPage: () => <p>the study page</p> }));
@@ -45,5 +45,28 @@ describe("where a login leads", () => {
 
     expect(await screen.findByText("the chat page")).toBeTruthy();
     expect(window.location.pathname).toBe("/chat");
+  });
+});
+
+describe("after an administrator's reset", () => {
+  it("changing the password does not bring back the reminder to confirm the address", async () => {
+    const me = { user_id: "u1", username: "Asha", email: "asha@example.com", must_change_password: true, email_unverified: true };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => ({
+      ok: true, status: 200, json: async () => (url.endsWith("/change-password") ? { signed_out_other_devices: 0 } : me),
+    })));
+    setIdentity({ userId: "u1", displayName: "Asha", email: "asha@example.com" });
+    window.history.pushState(null, "", "/account");
+    render(<App />);
+
+    await screen.findByLabelText("Current password");
+    setIdentity({ ...getIdentity()!, emailUnverified: false }); // what the reminder writes once the link was opened
+
+    for (const [label, value] of [["Current password", "temporary-one-1"], ["New password", "a-brand-new-phrase"], ["Repeat the new password", "a-brand-new-phrase"]]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+
+    await waitFor(() => expect(getIdentity()?.mustChangePassword).toBe(false));
+    expect(getIdentity()?.emailUnverified).toBe(false);
   });
 });

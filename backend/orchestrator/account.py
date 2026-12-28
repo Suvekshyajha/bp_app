@@ -59,15 +59,22 @@ def resend_verification(
 ):
     """Mail a new link to the account's own address. The earlier link stops working."""
 
+    confirmed = {"message": "Your email address is already confirmed."}
+
     if not email_checks.pending(db, user.id):
-        return {"message": "Your email address is already confirmed."}
+        return confirmed
 
     allowed, retry_after = verify_mail_limiter.allow(user.id)
 
     if not allowed:
         raise too_many(retry_after, "confirmation mails")
 
-    email_checks.send_link(db, user, background)
+    token = email_checks.renew(db, user.id)
+
+    if token is None:
+        return confirmed
+
+    email_checks.send_link(user.email, token, background)
 
     return {"message": "We have sent a new link. It works once, for 24 hours."}
 

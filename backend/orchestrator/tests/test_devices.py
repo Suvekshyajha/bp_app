@@ -293,3 +293,87 @@ def test_confirming_the_address_is_in_the_history(browser, db, monkeypatch):
 
     assert history(laptop) == ["email_confirmed"]
     assert email_checks.enabled()
+
+
+# ---------- When the bookkeeping fails ----------
+
+@pytest.fixture
+def broken_log(monkeypatch):
+    """The database refuses every write of the security history and of the known devices."""
+
+    from sqlalchemy.exc import OperationalError
+
+    def fail(*_, **__):
+        raise OperationalError("INSERT", {}, Exception("database is locked"))
+
+    monkeypatch.setattr(security_log, "SecurityEvent", fail)
+    monkeypatch.setattr(devices, "KnownDevice", fail)
+
+
+def test_a_failed_history_never_undoes_what_the_user_did(browser, mails, monkeypatch, request):
+    laptop = browser()
+    sign_up(laptop)
+    request.getfixturevalue("broken_log")
+
+    assert log_in(browser(IPHONE)).status_code == 200
+    answer = laptop.post("/api/change-password", json={"current_password": PASSWORD, "new_password": NEW})
+    assert answer.status_code == 200
+    assert laptop.get("/api/me").status_code == 200  # the new cookie arrived
+    assert log_in(browser(), password=NEW).status_code == 200
+
+
+def test_two_logins_at_once_from_one_new_browser_both_work(browser, session_factory, monkeypatch, mails):
+    """The other login stores the device between this one's look and its write."""
+
+    shared = browser()
+    sign_up(shared, "ben")
+    user_id = sign_up(browser())
+    value = shared.cookies[devices.COOKIE_NAME]
+    real = auth._hash_token
+
+    def racing(token):
+        if token == value and not raced:
+            raced.append(True)
+            with session_factory() as other:
+                other.add(models.KnownDevice(user_id=user_id, device_hash=real(value), last_login=auth._now()))
+                other.commit()
+        return real(token)
+
+    raced = []
+    monkeypatch.setattr(auth, "_hash_token", racing)
+    assert log_in(shared).status_code == 200
+    assert shared.get("/api/me").json()["user_id"] == user_id
+
+
+def test_the_first_login_to_an_older_account_is_reported(browser, db, mails):
+    first = browser()
+    sign_up(first)
+    db.query(models.KnownDevice).delete()  # as for an account from before devices were remembered
+    db.commit()
+
+    log_in(browser(IPHONE))
+    assert [kind for _, kind, _ in mails] == ["new_device"]
+
+
+def test_a_signed_in_request_holds_no_write_lock(db, user, engine):
+    """SQLite has one writer: a request that kept the lock would stop every login until it ended."""
+
+    token = auth.create_session(db, user.id)
+    auth.keep_session(db, token)  # nothing to extend yet
+
+    assert db.in_transaction() is False
+
+
+def test_a_session_that_ends_while_the_list_is_read_is_no_error(db, user, session_factory, monkeypatch):
+    token = auth.create_session(db, user.id, "Chrome on Windows")
+    auth.create_session(db, user.id, "Safari on iPhone")
+    real = db.commit
+
+    def commit():
+        real()
+        with session_factory() as other:
+            other.query(models.UserSession).filter(models.UserSession.id != auth._hash_token(token)).delete()
+            other.commit()
+
+    monkeypatch.setattr(db, "commit", commit)
+    assert len(devices.listed(db, user.id, token)) == 2

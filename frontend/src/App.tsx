@@ -144,7 +144,8 @@ export default function App() {
   const passwordChanged = () => {
     if (!identity) return;
 
-    const updated: Identity = { ...identity, mustChangePassword: false };
+    // What is stored may be newer: the reminder to confirm the address writes there
+    const updated: Identity = { ...identity, ...getIdentity(), mustChangePassword: false };
     saveIdentity(updated);
     setIdentity(updated);
   };

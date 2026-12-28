@@ -45,27 +45,12 @@ def of(request: Request) -> str:
 # ---------- Recognising a device ----------
 
 def recognise(db: Session, user_id: str, request: Request, response: Response) -> bool:
-    """Remember the device of a login that succeeded. True if it is new to an account that already has others
-    (the first device of an account is no news)."""
+    """Remember the device of a login that succeeded. True if the account has not seen it before."""
 
-    now = auth._now()
     value = request.cookies.get(COOKIE_NAME, "")
 
     if not COOKIE_PATTERN.fullmatch(value):
         value = secrets.token_urlsafe(32)
-
-    mine = db.query(KnownDevice).filter(KnownDevice.user_id == user_id)
-    mine.filter(KnownDevice.last_login < now - timedelta(days=REMEMBER_DAYS)).delete(synchronize_session=False)
-
-    known = {row.device_hash for row in mine.all()}
-    device_hash = auth._hash_token(value)
-    db.merge(KnownDevice(user_id=user_id, device_hash=device_hash, last_login=now))
-    db.flush()
-
-    for old in mine.order_by(KnownDevice.last_login.desc()).offset(MAX_KNOWN).all():
-        db.delete(old)
-
-    db.commit()
 
     response.set_cookie(
         key=COOKIE_NAME,
@@ -78,7 +63,31 @@ def recognise(db: Session, user_id: str, request: Request, response: Response) -
     )
     auth._partition_cross_site_cookie(response)
 
-    return bool(known) and device_hash not in known
+    new = False
+
+    # Two logins at once may both try to add the device: the second one's error is caught here too
+    with auth.side_work(db, "Known device"):
+        now = auth._now()
+        device_hash = auth._hash_token(value)
+        mine = db.query(KnownDevice).filter(KnownDevice.user_id == user_id)
+        mine.filter(KnownDevice.last_login < now - timedelta(days=REMEMBER_DAYS)).delete(synchronize_session=False)
+
+        found = mine.filter(KnownDevice.device_hash == device_hash).first()
+
+        if found:
+            found.last_login = now
+        else:
+            db.add(KnownDevice(user_id=user_id, device_hash=device_hash, last_login=now))
+
+        db.flush()
+
+        for old in mine.order_by(KnownDevice.last_login.desc()).offset(MAX_KNOWN).all():
+            db.delete(old)
+
+        db.commit()
+        new = found is None
+
+    return new
 
 
 # ---------- The list on the account page ----------
@@ -87,8 +96,11 @@ def _utc(moment: datetime) -> str:
     return moment.replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
 
 
-def _open_sessions(db: Session, user_id: str) -> list[tuple[UserSession, SessionDetail]]:
+def listed(db: Session, user_id: str, token: str | None) -> list[dict]:
+    """The open sessions, this browser's first, then the one used last."""
+
     now = auth._now()
+    current = auth._hash_token(token or "")
     sessions = db.query(UserSession).filter(
         UserSession.user_id == user_id,
         UserSession.expires_at >= now,
@@ -104,31 +116,25 @@ def _open_sessions(db: Session, user_id: str) -> list[tuple[UserSession, Session
             )
             db.add(details[session.id])
 
-    found = [(session, details[session.id]) for session in sessions]
-    db.commit()
+    sessions.sort(key=lambda session: (session.id == current, session.expires_at), reverse=True)
 
-    return found
-
-
-def listed(db: Session, user_id: str, token: str | None) -> list[dict]:
-    """The open sessions, this browser's first, then the one used last."""
-
-    current = auth._hash_token(token or "")
-    rows = sorted(
-        _open_sessions(db, user_id), key=lambda row: (row[0].id == current, row[0].expires_at), reverse=True,
-    )
-
-    return [
+    # Read before the commit: a session may end at any moment, and after it the rows are looked up again
+    found = [
         {
-            "id": detail.public_id,
-            "device": detail.device,
+            "id": details[session.id].public_id,
+            "device": details[session.id].device,
             "signed_in": _utc(session.created_at),
             # Every use moves the end of a session forward, so the end tells when it was last used
             "last_used": _utc(session.expires_at - timedelta(minutes=auth.SESSION_MINUTES)),
             "current": session.id == current,
         }
-        for session, detail in rows
+        for session in sessions
     ]
+
+    with auth.side_work(db, "Session detail"):
+        db.commit()
+
+    return found
 
 
 def end(db: Session, user_id: str, public_id: str) -> str | None:

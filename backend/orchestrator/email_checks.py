@@ -38,18 +38,31 @@ def link(token: str) -> str:
     return f"{reset_tokens.app_url()}/verify-email#token={token}"
 
 
-def issue(db: Session, user_id: str) -> str:
-    """Mark the address as not confirmed and return the secret for its link. An earlier link stops working."""
+def _expiry():
+    return _now() + timedelta(hours=HOURS)
+
+
+def add(db: Session, user_id: str) -> str:
+    """Mark a new account's address as not confirmed and return the secret for its link. The caller commits it
+    together with the account: an account without this row counts as confirmed."""
 
     token = secrets.token_urlsafe(32)
-    db.merge(EmailCheck(
-        user_id=user_id,
-        token_hash=reset_tokens.hash_token(token),
-        expires_at=_now() + timedelta(hours=HOURS),
-    ))
-    db.commit()
+    db.add(EmailCheck(user_id=user_id, token_hash=reset_tokens.hash_token(token), expires_at=_expiry()))
 
     return token
+
+
+def renew(db: Session, user_id: str) -> str | None:
+    """A new secret for the link; the earlier link stops working. None if the address was confirmed meanwhile:
+    this only changes a row and never makes one, so it cannot undo that."""
+
+    token = secrets.token_urlsafe(32)
+    changed = db.query(EmailCheck).filter(EmailCheck.user_id == user_id).update(
+        {"token_hash": reset_tokens.hash_token(token), "expires_at": _expiry()}, synchronize_session=False,
+    )
+    db.commit()
+
+    return token if changed else None
 
 
 def verify(db: Session, token: str) -> str | None:
@@ -79,10 +92,10 @@ def pending(db: Session, user_id: str) -> bool:
     return enabled() and db.query(EmailCheck.user_id).filter(EmailCheck.user_id == user_id).first() is not None
 
 
-def send_link(db: Session, user: User, background: BackgroundTasks) -> None:
-    """Mail a new link, after the answer is sent, so a slow mail server holds nobody up."""
+def send_link(email: str, token: str, background: BackgroundTasks) -> None:
+    """Mail the link, after the answer is sent, so a slow mail server holds nobody up."""
 
-    background.add_task(mailer.send_verification, user.email, link(issue(db, user.id)), HOURS)
+    background.add_task(mailer.send_verification, email, link(token), HOURS)
 
 
 def verified_only(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> None:

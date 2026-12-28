@@ -172,7 +172,7 @@ async def get_entry(entry_id: str, user: User = Depends(journal_user)):
         raise _error(error) from None
 
 
-@router.put("/{entry_id}")
+@router.put("/{entry_id}", dependencies=[Depends(verified_only)])
 async def save_entry(entry_id: str, entry: Entry, user: User = Depends(journal_user)):
     """Create or change an entry. The browser chooses the id, so a repeated
     save never makes a second one."""

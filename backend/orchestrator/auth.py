@@ -3,12 +3,14 @@ import logging
 import os
 import secrets
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, Request, Response
 from pwdlib import PasswordHash
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, object_session
 
 from database import get_db
@@ -79,6 +81,18 @@ DUMMY_PASSWORD_HASH = password_hash.hash(secrets.token_urlsafe(32))
 def _now() -> datetime:
     # Naive UTC, so it works the same in SQLite and Postgres
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+@contextmanager
+def side_work(db: Session, what: str):
+    """For notes made beside what the user asked for (devices, security history). By then a login or a new
+    password has taken effect, so a database error here is logged and never becomes the answer."""
+
+    try:
+        yield
+    except SQLAlchemyError as error:
+        db.rollback()
+        logger.warning("%s not saved: %s", what, type(error).__name__)
 
 
 def _hash_token(token: str) -> str:
@@ -179,13 +193,14 @@ def keep_session(db: Session, token: str | None) -> None:
 
     due = _now() + timedelta(minutes=SESSION_MINUTES - 1)
 
-    changed = db.query(UserSession).filter(
+    db.query(UserSession).filter(
         UserSession.id == _hash_token(token or ""),
         UserSession.expires_at < due,
     ).update({"expires_at": _now() + timedelta(minutes=SESSION_MINUTES)})
 
-    if changed:
-        db.commit()
+    # Also when nothing changed: an UPDATE takes SQLite's only write lock, and a request that asks the
+    # model would keep it for minutes, while every login fails
+    db.commit()
 
 
 def end_all_sessions(db: Session, user_id: str) -> int:

@@ -167,6 +167,7 @@ def test_a_password_reset_by_mail_proves_the_address_too(api, db, sent):
 GATED = {
     ("POST", "/api/documents"), ("POST", "/api/study/ask"), ("POST", "/api/study/generate"), ("POST", "/api/study/quiz"),
     ("POST", "/api/study/guide"), ("POST", "/api/journal/summary"), ("GET", "/api/records/types"),
+    ("PUT", "/api/journal/11111111-1111-4111-8111-111111111111"), ("POST", "/api/facts"), ("PUT", "/api/facts/11111111-1111-4111-8111-111111111111"),
     ("POST", "/api/memories/search"), ("POST", "/api/conversations/{conversation_id}/continue"),
 }
 
@@ -227,3 +228,37 @@ def test_the_mail_says_what_it_is_and_the_link_is_only_logged_in_development(mon
     assert "SECRET" not in caplog.text and EMAIL not in caplog.text
 
 
+
+
+def test_a_new_link_asked_for_while_confirming_does_not_undo_it(api, db, sent, monkeypatch):
+    user_id = sign_up(api).json()["user_id"]
+    real = email_checks.pending
+
+    def confirmed_right_after(session, wanted):
+        answer = real(session, wanted)
+        db.query(models.EmailCheck).filter(models.EmailCheck.user_id == user_id).delete()
+        db.commit()
+        return answer
+
+    monkeypatch.setattr(email_checks, "pending", confirmed_right_after)
+    assert api.post("/api/verify-email/resend").status_code == 200
+    monkeypatch.setattr(email_checks, "pending", real)
+
+    assert len(sent) == 1
+    assert api.get("/api/me").json()["email_unverified"] is False
+
+
+def test_no_account_is_made_when_the_check_cannot_be_stored(api, db, sent, monkeypatch):
+    """Else it would count as confirmed: only a row says that an address still has to be."""
+
+    from sqlalchemy.exc import OperationalError
+
+    def fail(**_):
+        raise OperationalError("INSERT", {}, Exception("x"))
+
+    monkeypatch.setattr(email_checks, "EmailCheck", fail)
+
+    with pytest.raises(OperationalError):
+        sign_up(api)
+
+    assert db.query(models.User).count() == 0

@@ -276,7 +276,7 @@ async def list_facts(user: User = Depends(get_current_user)):
         raise _fact_error(error)
 
 
-@router.post("/facts", status_code=201)
+@router.post("/facts", status_code=201, dependencies=[Depends(verified_only)])
 async def create_fact(data: FactRequest, user: User = Depends(limited_user)):
     """A fact the user writes themselves."""
 
@@ -286,7 +286,7 @@ async def create_fact(data: FactRequest, user: User = Depends(limited_user)):
         raise _fact_error(error)
 
 
-@router.put("/facts/{fact_id}")
+@router.put("/facts/{fact_id}", dependencies=[Depends(verified_only)])
 async def update_fact(
     fact_id: str,
     data: FactRequest,
