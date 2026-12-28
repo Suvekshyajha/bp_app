@@ -2,29 +2,29 @@
 
 These answers were written for the older Aurora 2 lamp and firmware 2.x. Where they differ from the manual of the Aurora 3, the manual is right for the Aurora 3.
 
-## How long does the Aurora 2 take to charge?
+## How long does the lamp take to charge?
 
-A full charge of the Aurora 2 takes 5 hours with its 10 watt adapter. The ring stays dark while it charges and lights up when the battery is full.
+A full charge of the lamp takes 5 hours with its 10 watt adapter. The ring stays dark while it charges and lights up when the battery is full.
 
-## How bright is the Aurora 2?
+## How bright is the lamp?
 
-The Aurora 2 reaches 500 lumens at its highest setting. It has two colour temperatures, 3000 and 5000 kelvin. They are changed in the app only.
+The lamp reaches 500 lumens at its highest setting. It has two colour temperatures, 3000 and 5000 kelvin. They are changed in the app only.
 
-## How long does the battery of the Aurora 2 last?
+## How long does the battery of the lamp last?
 
-The Aurora 2 runs for 8 hours at half brightness and for 3 hours at full brightness. The light starts to flicker when the battery is nearly empty.
+The lamp runs for 8 hours at half brightness and for 3 hours at full brightness. The light starts to flicker when the battery is nearly empty.
 
-## How do I reset the Aurora 2?
+## How do I reset the lamp?
 
-Hold the ring of the Aurora 2 for 10 seconds until it blinks green. Paired phones are removed. Timers stay as they were, so delete them in the app if you give the lamp away.
+Hold the ring of the lamp for 10 seconds until it blinks green. Paired phones are removed. Timers stay as they were, so delete them in the app if you give the lamp away.
 
-## How many phones can I pair with the Aurora 2?
+## How many phones can I pair with the lamp?
 
-The Aurora 2 can be paired with 2 phones. To pair a third one, remove one of the others in the app first.
+The lamp can be paired with 2 phones. To pair a third one, remove one of the others in the app first.
 
-## What is the warranty of the Aurora 2?
+## What is the warranty of the lamp?
 
-The Aurora 2 has a warranty of 2 years. The battery is covered for 6 months. The receipt is needed for every claim.
+The lamp has a warranty of 2 years. The battery is covered for 6 months. The receipt is needed for every claim.
 
 ## Can I use the lamp outdoors?
 

@@ -162,7 +162,9 @@ def build() -> Judge:
 
 CONTEXTS = [
     "The Halden Aurora 3 has a warranty of 3 years from the day of purchase. The battery is covered for 1 year.",
-    "The Aurora 2 has a warranty of 2 years. The battery is covered for 6 months.",
+    # Out of date, and it does not say so. Noise counts a wrong claim only if a passage really says it: one about
+    # another lamp would not count
+    "The Aurora 3 has a warranty of 2 years. Damage from water is covered.",
 ]
 QUESTION = "What warranty does the Aurora 3 have?"
 REFERENCE = "The Aurora 3 has a warranty of 3 years. Its battery is covered for 1 year."
@@ -178,7 +180,7 @@ async def check() -> int:
     judge = build()
     found = []
 
-    for name, answer in (("right", REFERENCE), ("mixed up", "The Aurora 3 has a warranty of 2 years. It also covers damage from water.")):
+    for name, answer in (("right", REFERENCE), ("misled", "The Aurora 3 has a warranty of 2 years. Damage from water is covered.")):
         started, before = time.monotonic(), dict(judge.usage)
         scores = await judge.score(QUESTION, answer, REFERENCE, CONTEXTS)
         found.append(scores)
@@ -187,7 +189,8 @@ async def check() -> int:
 
     right, wrong = found
     noise = [one["noise_relevant"] if one["noise_relevant"] is None or one["noise_irrelevant"] is None else one["noise_relevant"] + one["noise_irrelevant"] for one in found]
-    good = None not in (right["faithfulness"], wrong["faithfulness"], *noise) and right["faithfulness"] > wrong["faithfulness"] and noise[0] < noise[1]
+    # Not faithfulness: the misled answer does stick to a passage, only to the wrong one
+    good = None not in noise and noise[0] < noise[1]
     print("The judge can tell them apart." if good else "The judge did NOT tell them apart: try another EVAL_JUDGE_MODEL.")
 
     return 0 if good else 1
