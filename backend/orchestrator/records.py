@@ -3,6 +3,7 @@ check who is asking (the session cookie) and pass the request on. The user id
 is always the session's. Totals are added up by the chat service, from the
 saved records."""
 
+import asyncio
 import uuid
 from datetime import date
 
@@ -142,7 +143,7 @@ async def types(
     if not allowed:
         raise too_many(retry_after, "spending requests")
 
-    use_shared_ai()
+    await asyncio.to_thread(use_shared_ai)
 
     try:
         return {"types": await chat_client.spending_types(user.id, date_from.isoformat(), date_to.isoformat())}

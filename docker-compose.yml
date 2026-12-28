@@ -11,5 +11,28 @@ services:
     volumes:
       - qdrant_storage:/qdrant/storage
 
+  # Optional: keeps the counts of the long rate limits over a restart of the orchestrator. Started only with
+  # `docker compose --profile redis up -d` (run-all.ps1 does that when REDIS_PASSWORD is set in .env).
+  redis:
+    image: redis:8.2-alpine
+    container_name: day2-redis
+    profiles: ["redis"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    # The settings come in through a pipe, so the password is in no process list. Never without a password.
+    # noeviction: when it is full a count is refused (the orchestrator then counts in memory), never dropped.
+    command:
+      - sh
+      - -c
+      - |
+        [ -n "$$REDIS_PASSWORD" ] || { echo "Set REDIS_PASSWORD in .env"; exit 1; }
+        printf 'requirepass "%s"\nappendonly yes\nmaxmemory 64mb\nmaxmemory-policy noeviction\ndir /data\n' "$$REDIS_PASSWORD" | exec redis-server -
+    volumes:
+      - redis_counts:/data
+
 volumes:
   qdrant_storage:
+  redis_counts:

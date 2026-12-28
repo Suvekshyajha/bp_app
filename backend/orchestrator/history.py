@@ -4,6 +4,7 @@ The data lives in the chat service now. These endpoints check who is asking
 (the session cookie) and pass the question on over gRPC.
 """
 
+import asyncio
 import math
 from datetime import date as date_type
 import re
@@ -155,7 +156,7 @@ async def continue_conversation(
 
     logger.info("Continue conversation: user=%s conversation=%s", user.id, conversation_id)
 
-    use_shared_ai()
+    await asyncio.to_thread(use_shared_ai)
 
     try:
         return await chat_client.continue_conversation(user.id, conversation_id)

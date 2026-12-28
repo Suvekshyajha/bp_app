@@ -28,6 +28,7 @@ const PROVIDER_TEXT: Record<string, { name: string; job: string }> = {
   wikipedia: { name: "Wikipedia", job: "Web search" },
   duckduckgo: { name: "DuckDuckGo", job: "Web search" },
   email: { name: "Email", job: "Password reset mails" },
+  redis: { name: "Redis", job: "Counts of the rate limits" },
 };
 
 export const OUTCOME_TEXT: Record<string, string> = {

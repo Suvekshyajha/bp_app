@@ -507,7 +507,7 @@ async def chat(websocket: WebSocket):
                 continue
 
             # ...and a daily share, because the AI quotas are everyone's
-            allowed, retry_after = chat_daily_limiter.allow(user_id)
+            allowed, retry_after = await asyncio.to_thread(chat_daily_limiter.allow, user_id)
 
             if not allowed:
                 wait = max(1, math.ceil(retry_after))
@@ -614,7 +614,7 @@ async def chat(websocket: WebSocket):
 
             # The daily limit of everyone together comes last: only a question that is really going to
             # be answered counts, so nobody can use it up with messages that cost nothing
-            allowed, retry_after = global_chat_limiter.allow("all")
+            allowed, retry_after = await asyncio.to_thread(global_chat_limiter.allow, "all")
 
             if not allowed:
                 logger.warning("Daily message limit of the whole app reached.")

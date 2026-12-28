@@ -2,6 +2,7 @@
 answers questions about the documents (with the model). These check who is asking (the session cookie) and pass the request on.
 The user id is always the session's. Nothing here reads or logs a card's text."""
 
+import asyncio
 import uuid
 from datetime import date
 from typing import Annotated, Literal
@@ -274,12 +275,12 @@ async def ask(body: AskBody, user: User = Depends(study_user)):
     if not allowed:
         raise too_many(retry_after, "questions")
 
-    allowed, retry_after = chat_daily_limiter.allow(user.id)
+    allowed, retry_after = await asyncio.to_thread(chat_daily_limiter.allow, user.id)
 
     if not allowed:
         raise too_many(retry_after, "messages today")
 
-    use_shared_ai()
+    await asyncio.to_thread(use_shared_ai)
 
     try:
         return await chat_client.study_ask(
@@ -300,12 +301,12 @@ async def ask(body: AskBody, user: User = Depends(study_user)):
 async def _made(user: User, work, what: str, down: str):
     """Runs one of the calls that ask the model several times (cards, quiz, guide). They share one tight limit."""
 
-    allowed, retry_after = study_generate_limiter.allow(user.id)
+    allowed, retry_after = await asyncio.to_thread(study_generate_limiter.allow, user.id)
 
     if not allowed:
         raise too_many(retry_after, "sets of flashcards, quizzes and guides")
 
-    use_shared_ai()
+    await asyncio.to_thread(use_shared_ai)
 
     try:
         return await work()

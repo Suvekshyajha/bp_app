@@ -3,3 +3,4 @@ pytest
 pytest-asyncio
 cryptography
 grpcio-tools
+fakeredis[lua]==2.42.0

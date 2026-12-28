@@ -25,6 +25,7 @@ PyJWT==2.15.1
 python-dotenv==1.2.4
 python-multipart==0.0.34
 PyYAML==6.0.3
+redis==8.2.1
 setuptools==84.2.1
 SQLAlchemy==2.1.9
 psycopg[binary]==3.3.9

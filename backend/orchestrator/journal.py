@@ -2,6 +2,7 @@
 is asking (the session cookie) and pass the request on. The user id is always
 the session's."""
 
+import asyncio
 import uuid
 from datetime import date
 from datetime import timedelta
@@ -126,7 +127,7 @@ async def summarize(request: SummaryRequest, user: User = Depends(journal_user))
     if not allowed:
         raise too_many(retry_after, "journal summaries")
 
-    use_shared_ai()
+    await asyncio.to_thread(use_shared_ai)
 
     try:
         return await chat_client.summarize_journal(

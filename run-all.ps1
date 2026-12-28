@@ -6,7 +6,7 @@
 #     powershell -ExecutionPolicy Bypass -File .\run-all.ps1
 #
 # It starts, in this order (each one waits for the previous one):
-#     1. Qdrant            (Docker, port 6333)
+#     1. Qdrant            (Docker, port 6333), and Redis (6379) when .env sets REDIS_PASSWORD
 #     2. Records service   (gRPC, port 50052)   - new window
 #     3. LLM service       (gRPC, port 50053)   - new window (the only process with model keys)
 #     4. Retriever         (gRPC, port 50051)   - new window
@@ -17,7 +17,7 @@
 # Then it opens http://localhost:5173 in your browser.
 #
 # To stop: close the seven windows (or press Ctrl+C in each), then run:
-#     docker compose down
+#     docker compose --profile redis down
 
 $ErrorActionPreference = "Stop"
 
@@ -154,13 +154,19 @@ Write-Host "    All checks passed" -ForegroundColor Green
 
 # ---------- 1. Qdrant ----------
 Write-Step "Starting Qdrant (Docker)"
+
+# Redis is optional: it is started only when .env in the project root sets REDIS_PASSWORD
+$RootEnv  = Join-Path $Root ".env"
+$UseRedis = (Test-Path $RootEnv) -and [bool](Select-String -Path $RootEnv -Pattern '^\s*REDIS_PASSWORD\s*=\s*\S' -Quiet)
+
 Push-Location $Root
-docker compose up -d
+if ($UseRedis) { docker compose --profile redis up -d } else { docker compose up -d }
 $composeExit = $LASTEXITCODE
 Pop-Location
 if ($composeExit -ne 0) { Fail "docker compose failed. Check docker-compose.yml in the project root." }
 
 Wait-ForPort 6333 "Qdrant" 60
+if ($UseRedis) { Wait-ForPort 6379 "Redis" 60 }
 
 
 # ---------- 2. Records service ----------
@@ -233,7 +239,7 @@ Write-Host "    Records:      localhost:50052 (gRPC)"
 Write-Host "    LLM service:  localhost:50053 (gRPC)"
 Write-Host "    Qdrant:       http://localhost:6333/dashboard"
 Write-Host ""
-Write-Host "    To stop: close the 7 windows, then run: docker compose down"
+Write-Host "    To stop: close the 7 windows, then run: docker compose --profile redis down"
 Write-Host ""
 
 Start-Process "http://localhost:5173"

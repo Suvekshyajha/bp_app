@@ -530,7 +530,7 @@ flowchart TD
 
 ## Rate limits
 
-All limits are sliding windows kept in the orchestrator's memory. Over a limit the answer is `429` with a `Retry-After` header and a readable message (the login page shows it).
+All limits are sliding windows kept in the orchestrator's memory. With `REDIS_URL` set, the ones longer than a minute are counted in Redis too, so a restart does not give them back; a limit is reached when either count says so, and when Redis is down the count in memory goes on alone. Redis holds only these counts: every key is a keyed hash (no address, email or user id) and expires with its window. Changing `REDIS_URL` starts the counts again. To run Redis locally, set `REDIS_PASSWORD` in the `.env` of the project root and the same password in `REDIS_URL` (`backend/orchestrator/.env`); `run-all.ps1` then starts it. Over a limit the answer is `429` with a `Retry-After` header and a readable message (the login page shows it).
 
 | Limit | Default | Setting |
 |---|---|---|
@@ -1346,7 +1346,7 @@ Optional settings: `WEB_SEARCH_ENABLED` (`false` turns it off), `WEB_SEARCHES_PE
 - **Word file size:** the XML elements of every part count towards `MAX_DOCX_ELEMENTS`. Long file names are shortened before the extension.
 - **No web pages, no sharing:** URLs cannot be ingested, and documents cannot be shared between users.
 
-- **The rate limiters are in memory.** They reset when the server restarts and are not shared between workers (use Redis for that). The same is true of the "question in progress" locks.
+- **The short rate limits are in memory.** Those of a minute or less reset when the server restarts and are not shared between workers; the longer ones are too, unless `REDIS_URL` is set (see [Rate limits](#rate-limits)). The "question in progress" locks are always in memory.
 
 - **Paused fact approvals need one process.** A run paused for approval is saved in the database, but the live part of a run is in memory, so the retriever must run as a single process (as it does today).
 

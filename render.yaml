@@ -40,6 +40,11 @@ services:
       - key: SIGNUP_CODE
         sync: false
 
+      # Optional: a hosted Redis (rediss://...) that keeps the counts of the long rate limits
+      # over a restart. Empty: they are counted in memory only.
+      - key: REDIS_URL
+        sync: false
+
       # Optional: the "forgot password" e-mail, through any SMTP server (Gmail
       # app password, Brevo, Mailgun ...). Without SMTP_HOST no mail is sent.
       # APP_URL is the website's address; the link in the mail starts with it.

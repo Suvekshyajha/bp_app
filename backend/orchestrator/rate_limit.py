@@ -8,6 +8,8 @@ from collections.abc import Callable
 
 from dotenv import load_dotenv
 
+import shared_counts
+
 
 load_dotenv()
 
@@ -23,9 +25,11 @@ class SlidingWindowRateLimiter:
     no moment (like the start of a new minute) where a user can suddenly
     send a double burst.
 
-    Counters live in this process's memory: they reset when the server
-    restarts, and each worker process counts separately. For several
-    workers or servers, keep the counters in Redis instead.
+    Counters live in this process's memory, which a restart empties. A limiter
+    with a `shared` name is also counted in Redis (see shared_counts.py), and
+    is over its limit when either count says so: the one in Redis outlives a
+    restart, the one here goes on when Redis is down. Only the limits longer
+    than a minute are shared; the others would be over before it mattered.
     """
 
     def __init__(
@@ -33,6 +37,7 @@ class SlidingWindowRateLimiter:
         max_events: int,
         window_seconds: float,
         clock: Callable[[], float] = time.monotonic,
+        shared: str = "",
     ) -> None:
 
         if max_events < 1 or window_seconds <= 0:
@@ -41,6 +46,7 @@ class SlidingWindowRateLimiter:
         self.max_events = max_events
         self.window_seconds = window_seconds
         self._clock = clock
+        self.shared = shared  # its name in Redis: change it and the counts start again
 
         self._events: dict[str, deque[float]] = {}
         self._lock = threading.Lock()
@@ -76,10 +82,41 @@ class SlidingWindowRateLimiter:
                 return False, max(wait, 0.0)
 
             events.append(now)
+
+        # Outside the lock: a slow Redis must not hold up the other keys
+        answer = self._in_redis(shared_counts.allow, key)
+
+        if answer is None or answer[0]:
             return True, 0.0
+
+        self._take_back(key, now)
+
+        return answer
+
+    def _in_redis(self, ask, key: str):
+        return ask(self.shared, key, self.max_events, self.window_seconds) if self.shared else None
+
+    def _take_back(self, key: str, event: float) -> None:
+        """Forget one event that was counted here and then refused: blocked attempts are not counted."""
+
+        with self._lock:
+            events = self._events.get(key)
+
+            if events and event in events:
+                events.remove(event)
+
+            if not events:
+                self._events.pop(key, None)
 
     def check(self, key: str) -> tuple[bool, float]:
         """Like allow(), but counts nothing: is `key` under its limit now?"""
+
+        here = self._check_here(key)
+
+        return (self._in_redis(shared_counts.check, key) or here) if here[0] else here
+
+    def _check_here(self, key: str) -> tuple[bool, float]:
+        """check(), by the count in memory."""
 
         now = self._clock()
 
@@ -102,6 +139,11 @@ class SlidingWindowRateLimiter:
     def count(self, key: str) -> int:
         """How many events `key` has in the window now. Counts nothing (for the admin page)."""
 
+        return max(self._count_here(key), self._in_redis(shared_counts.count, key) or 0)
+
+    def _count_here(self, key: str) -> int:
+        """count(), by the count in memory."""
+
         now = self._clock()
 
         with self._lock:
@@ -123,11 +165,16 @@ class SlidingWindowRateLimiter:
         with self._lock:
             self._events.setdefault(key, deque()).append(self._clock())
 
+        self._in_redis(shared_counts.record, key)
+
     def reset(self, key: str) -> None:
         """Forget every event of `key`."""
 
         with self._lock:
             self._events.pop(key, None)
+
+        if self.shared:
+            shared_counts.reset(self.shared, key)
 
     def _sweep(self, now: float) -> None:
         cutoff = now - self.window_seconds
@@ -254,6 +301,7 @@ LOGIN_IP_WINDOW_SECONDS = float(os.getenv("LOGIN_IP_WINDOW_SECONDS", "900"))
 login_ip_limiter = SlidingWindowRateLimiter(
     max_events=LOGIN_IP_LIMIT,
     window_seconds=LOGIN_IP_WINDOW_SECONDS,
+    shared="login_ip",
 )
 
 # New accounts: per IP address
@@ -263,6 +311,7 @@ SIGNUP_IP_WINDOW_SECONDS = float(os.getenv("SIGNUP_IP_WINDOW_SECONDS", "3600"))
 signup_ip_limiter = SlidingWindowRateLimiter(
     max_events=SIGNUP_IP_LIMIT,
     window_seconds=SIGNUP_IP_WINDOW_SECONDS,
+    shared="signup_ip",
 )
 
 
@@ -273,14 +322,14 @@ FORGOT_IP_WINDOW_SECONDS = float(os.getenv("FORGOT_IP_WINDOW_SECONDS", "3600"))
 FORGOT_EMAIL_LIMIT = int(os.getenv("FORGOT_EMAIL_LIMIT", "3"))
 FORGOT_EMAIL_WINDOW_SECONDS = float(os.getenv("FORGOT_EMAIL_WINDOW_SECONDS", "3600"))
 
-forgot_ip_limiter = SlidingWindowRateLimiter(max_events=FORGOT_IP_LIMIT, window_seconds=FORGOT_IP_WINDOW_SECONDS)
-forgot_email_limiter = SlidingWindowRateLimiter(max_events=FORGOT_EMAIL_LIMIT, window_seconds=FORGOT_EMAIL_WINDOW_SECONDS)
+forgot_ip_limiter = SlidingWindowRateLimiter(max_events=FORGOT_IP_LIMIT, window_seconds=FORGOT_IP_WINDOW_SECONDS, shared="forgot_ip")
+forgot_email_limiter = SlidingWindowRateLimiter(max_events=FORGOT_EMAIL_LIMIT, window_seconds=FORGOT_EMAIL_WINDOW_SECONDS, shared="forgot_email")
 
 # Tries of a reset link, per IP address: a link holds 256 bits of randomness, so this only stops noise
 RESET_TRY_LIMIT = int(os.getenv("RESET_TRY_LIMIT", "10"))
 RESET_TRY_WINDOW_SECONDS = float(os.getenv("RESET_TRY_WINDOW_SECONDS", "900"))
 
-reset_try_limiter = SlidingWindowRateLimiter(max_events=RESET_TRY_LIMIT, window_seconds=RESET_TRY_WINDOW_SECONDS)
+reset_try_limiter = SlidingWindowRateLimiter(max_events=RESET_TRY_LIMIT, window_seconds=RESET_TRY_WINDOW_SECONDS, shared="reset_try")
 
 
 def use_shared_ai() -> None:
@@ -326,6 +375,7 @@ LOGIN_FAILURE_WINDOW_SECONDS = float(os.getenv("LOGIN_FAILURE_WINDOW_SECONDS", "
 login_failure_limiter = SlidingWindowRateLimiter(
     max_events=LOGIN_FAILURE_LIMIT,
     window_seconds=LOGIN_FAILURE_WINDOW_SECONDS,
+    shared="login_failure",
 )
 
 
@@ -336,6 +386,7 @@ LOGIN_ACCOUNT_LIMIT = int(os.getenv("LOGIN_ACCOUNT_LIMIT", "50"))
 login_account_limiter = SlidingWindowRateLimiter(
     max_events=LOGIN_ACCOUNT_LIMIT,
     window_seconds=LOGIN_FAILURE_WINDOW_SECONDS,
+    shared="login_account",
 )
 
 
@@ -346,6 +397,7 @@ PASSWORD_CHANGE_LIMIT = int(os.getenv("PASSWORD_CHANGE_LIMIT", "5"))
 password_change_limiter = SlidingWindowRateLimiter(
     max_events=PASSWORD_CHANGE_LIMIT,
     window_seconds=LOGIN_FAILURE_WINDOW_SECONDS,
+    shared="password_change",
 )
 
 
@@ -357,14 +409,14 @@ ai_write_limiter = SlidingWindowRateLimiter(
 
 # Chat messages per user per day (the per-minute limit alone allows 14,400)
 chat_daily_limiter = SlidingWindowRateLimiter(
-    max_events=int(os.getenv("CHAT_DAILY_LIMIT", "300")), window_seconds=86400
+    max_events=int(os.getenv("CHAT_DAILY_LIMIT", "300")), window_seconds=86400, shared="chat_daily"
 )
 
 # Everything that asks the language model, of everyone together, per day (one key, "all"): chat messages,
 # study questions and card sets, journal summaries and continued chats. It caps the cost, whatever each account is allowed.
 # Embeddings (uploads, memory search) are not counted here.
 global_chat_limiter = SlidingWindowRateLimiter(
-    max_events=int(os.getenv("GLOBAL_CHAT_DAILY_LIMIT", "2000")), window_seconds=86400
+    max_events=int(os.getenv("GLOBAL_CHAT_DAILY_LIMIT", "2000")), window_seconds=86400, shared="app_daily"
 )
 
 
@@ -408,7 +460,7 @@ study_feedback_limiter = SlidingWindowRateLimiter(
 
 # Making study cards asks the model several times: a few runs an hour, per user.
 study_generate_limiter = SlidingWindowRateLimiter(
-    max_events=int(os.getenv("STUDY_GENERATE_RATE_LIMIT", "10")), window_seconds=3600
+    max_events=int(os.getenv("STUDY_GENERATE_RATE_LIMIT", "10")), window_seconds=3600, shared="study_generate"
 )
 
 # Tracker reads and writes, per user. A list or total decrypts the user's records.

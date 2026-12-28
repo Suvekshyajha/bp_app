@@ -25,6 +25,9 @@ os.environ["DATABASE_URL"] = ""
 # Signup is open in tests, even when a .env file names an invite code
 os.environ["SIGNUP_CODE"] = ""
 
+# The limits are counted in memory, even when a .env file names a Redis
+os.environ["REDIS_URL"] = ""
+
 # The records relay would try to reach a retriever that is not there
 os.environ["RECORDS_RELAY_ENABLED"] = "false"
 os.environ["METRICS_PORT"] = "0"  # no metrics page in tests, unless a test turns it on
@@ -296,7 +299,14 @@ import documents  # noqa: E402
 import history  # noqa: E402
 import models  # noqa: E402
 import websocket  # noqa: E402
+from common import resilience  # noqa: E402
 from database import Base, get_db  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def closed_breakers():
+    """A service that was down in one test is not still refused in the next."""
+    resilience.reset()
 
 
 @pytest.fixture(autouse=True)
