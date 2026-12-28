@@ -26,6 +26,8 @@ export function useStudySession(onAuthError?: () => void) {
   const only = useRef<string | undefined>(undefined); // the topic being reviewed
   const asked = useRef(0); // the newest request: an answer to an older one is dropped
 
+  const waiting = useRef(false); // whether the newest request has no answer yet
+
   const show = useCallback((found: { cards: StudyCard[]; counts: StudyCounts }) => {
     setCards(found.cards);
     setCounts(found.counts);
@@ -46,10 +48,16 @@ export function useStudySession(onAuthError?: () => void) {
   const load = useCallback(
     (name?: string) => {
       const mine = ++asked.current;
+      waiting.current = true;
+      const newest = () => {
+        if (mine !== asked.current) return false;
+        waiting.current = false;
+        return true;
+      };
 
       return (name === undefined ? getDueCards(localToday(), BATCH) : getDueCards(localToday(), BATCH, name)).then(
-        (found) => (mine === asked.current ? show(found) : undefined),
-        (e) => (mine === asked.current ? fail(e) : undefined),
+        (found) => (newest() ? show(found) : undefined),
+        (e) => (newest() ? fail(e) : undefined),
       );
     },
     [show, fail],
@@ -88,6 +96,7 @@ export function useStudySession(onAuthError?: () => void) {
       if (!current || !revealed || sending.current) return;
       sending.current = true;
       const before = asked.current;
+      const reviewing = only.current;
 
       try {
         await reviewCard(current.id, value, localToday());
@@ -102,10 +111,12 @@ export function useStudySession(onAuthError?: () => void) {
         setDone((n) => n + 1);
         setCounts((c) => ({ ...c, due: Math.max(c.due - 1, 0), reviewedToday: c.reviewedToday + 1 }));
 
-        if (rest.length === 0) await reload(); // the batch is done: see whether more are due
+        // The batch is done: see whether more are due. Or an answer from before the grade is on its way, which
+        // would bring this card back: ask again instead
+        if (rest.length === 0 || waiting.current) await reload();
       } catch (e) {
         if (e instanceof NotFoundError) await reload(); // deleted somewhere else: go on with what is left
-        else fail(e); // the card stays, with its answer, so the grade can be sent again
+        else if (reviewing === only.current || e instanceof UnauthorizedError) fail(e); // the card stays, with its answer, so the grade can be sent again
       } finally {
         sending.current = false;
       }

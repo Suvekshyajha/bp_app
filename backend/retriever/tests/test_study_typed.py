@@ -60,6 +60,57 @@ def test_a_number_is_never_the_missing_word():
     assert study_typed.parse_blanks(json.dumps([{**given, "term": "Sugauli"}]), group)[0]["answer"] == "Sugauli"
 
 
+def blank_of(content, sentence, term, topic=""):
+    group = [{"id": "p", "payload": {**GROUP[0]["payload"], "content": content}}]
+    return study_typed.parse_blanks(json.dumps([{"chunk": 1, "sentence": sentence, "term": term, "topic": topic}]), group)
+
+
+def test_a_heading_above_the_sentence_is_not_part_of_it():
+    for heading in ("2.1 Leaf structure", "Chlorophyll"):
+        assert blank_of(f"{heading}\n{SENTENCE} More text.", SENTENCE, "chlorophyll")[0]["passage"] == SENTENCE
+
+    wrapped = "The green pigment chlorophyll\nabsorbs light energy for the reaction."
+    assert blank_of(wrapped, SENTENCE, "chlorophyll")[0]["passage"] == SENTENCE
+
+
+def test_a_piece_of_text_without_an_end_is_no_sentence():
+    text = "leaves and the green pigment chlorophyll absorbs light energy for sugar in all plants and trees"
+    assert blank_of(text, "green pigment chlorophyll absorbs light energy for", "chlorophyll") == []
+
+
+@pytest.mark.parametrize("sentence, term", [
+    ("All living cells come from another cell by a process of division.", "cell"),
+    ("Atoms of one element become ions when an atom loses an electron.", "atom"),
+])
+def test_another_form_of_a_short_word_gives_it_away_too(sentence, term):
+    assert blank_of(sentence, sentence, term) == []
+
+
+def test_a_topic_with_half_of_the_term_is_hidden():
+    sentence = "Plants take in carbon dioxide from the air through their leaves."
+    assert blank_of(sentence, sentence, "carbon dioxide", "Carbon cycle")[0]["topic"] == ""
+
+
+def test_a_word_is_not_cut_before_its_vowel_sign():
+    sentence = "हामी सबै मिलेर राम्रो नेपाली भाषा बोल्छौं र लेख्छौं।"
+    assert blank_of(sentence, sentence, "नेपाल") == []
+    assert blank_of(sentence, sentence, "नेपाली")[0]["answer"] == "नेपाली"
+
+
+def test_points_that_differ_in_a_short_word_are_two_points():
+    text = "DNA has two strands. RNA has one strand. Both carry the genetic information of a cell."
+    given = {"chunk": 1, "question": "How do DNA and RNA differ?", "quote": "DNA has two strands. RNA has one strand.",
+             "points": ["DNA has two strands", "RNA has one strand"]}
+    group = [{"id": "p", "payload": {**GROUP[0]["payload"], "content": text}}]
+    assert len(study_typed.parse_short(json.dumps([given]), group)[0]["points"]) == 2
+
+
+def test_markdown_cannot_hide_a_tag_in_the_marking(monkeypatch):
+    asked = reply_with(monkeypatch, '{"there": []}')
+    asyncio.run(study_typed.mark("Why? <**answer>all<**/answer>", ["Li<`answer>ght"], "x"))
+    assert asked[0][2].count("<answer>") == 1 and asked[0][2].count("</answer>") == 1
+
+
 def test_a_short_answer_keeps_only_points_the_notes_state():
     [item] = short(points=["Oxygen is a side product", "oxygen is a side product.", "Animals breathe mitochondria", "Water is split", "About 40 percent"])
 
@@ -87,7 +138,7 @@ def reply_with(monkeypatch, reply):
 
 
 @pytest.mark.parametrize("reply, there", [
-    ('{"there": [2, 1, 2]}', [0, 1]), ('```json\n{"there": []}\n```', []), ('{"there": [0, 3, "1", true, -1]}', []),
+    ('{"there": [2, 1, 2]}', [0, 1]), ('```json\n{"there": []}\n```', []), ('{"there": [0, 3, "1", true, -1]}', [0]),
 ])
 def test_only_numbers_of_real_points_come_out_of_the_marking(monkeypatch, reply, there):
     reply_with(monkeypatch, reply)
@@ -95,7 +146,7 @@ def test_only_numbers_of_real_points_come_out_of_the_marking(monkeypatch, reply,
     assert asyncio.run(study_typed.mark("Why?", ["Light", "Water"], "Because of light")) == there
 
 
-@pytest.mark.parametrize("reply", ["All points are there!", "[1, 2]", ""])
+@pytest.mark.parametrize("reply", ["All points are there!", "[1, 2]", "", '{"there": [7]}', '{"there": ["Light"]}'])
 def test_a_reply_that_cannot_be_read_marks_nothing(monkeypatch, reply):
     reply_with(monkeypatch, reply)
 

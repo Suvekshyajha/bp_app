@@ -175,6 +175,10 @@ describe("the quiz", () => {
 
     expect(screen.getByRole("status").textContent).toBe("Right!");
     expect(screen.getByText("chlorophyll")).toBeTruthy();
+    const slip = screen.getByRole("checkbox", { name: /typing slip/ });
+    fireEvent.click(slip);
+    expect(screen.getByRole("status").textContent).toBe("Not quite.");
+    fireEvent.click(slip);
     press("See your result");
     expect(screen.getByRole("heading", { name: "You got 1 of 1 right" })).toBeTruthy();
   });

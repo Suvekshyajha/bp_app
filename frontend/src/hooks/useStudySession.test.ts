@@ -58,6 +58,36 @@ describe("useStudySession", () => {
     expect(result.current.remaining).toBe(1);
   });
 
+  it("does not show a failed grade on the topic that was chosen meanwhile", async () => {
+    dueMock.mockImplementation(async (_day, _limit, topic) => ({ cards: [card(topic ?? "all")], counts: COUNTS }));
+    let refuse: (reason: Error) => void = () => {};
+    reviewMock.mockReturnValue(new Promise((_, reject) => (refuse = reject)));
+    const { result } = renderHook(() => useStudySession());
+    await waitFor(() => expect(result.current.current?.id).toBe("all"));
+    act(() => result.current.reveal());
+    act(() => void result.current.grade("good"));
+    await act(async () => result.current.choose({ name: "B", due: 1 }));
+    await act(async () => refuse(new Error("The grade failed.")));
+
+    expect([result.current.current?.id, result.current.error]).toEqual(["B", ""]);
+  });
+
+  it("does not bring a graded card back with an answer from before the grade", async () => {
+    dueMock.mockResolvedValueOnce({ cards: [card("a"), card("b")], counts: COUNTS });
+    reviewMock.mockResolvedValue(card("a"));
+    const { result } = renderHook(() => useStudySession());
+    await waitFor(() => expect(result.current.current?.id).toBe("a"));
+    act(() => result.current.reveal());
+    let old: (found: { cards: StudyCard[]; counts: typeof COUNTS }) => void = () => {};
+    dueMock.mockReturnValueOnce(new Promise((resolve) => (old = resolve)));
+    act(() => void result.current.reload());
+    dueMock.mockResolvedValueOnce({ cards: [card("b")], counts: COUNTS });
+    await act(async () => result.current.grade("good"));
+    await act(async () => old({ cards: [card("a"), card("b")], counts: COUNTS }));
+
+    expect(result.current.current?.id).toBe("b");
+  });
+
   it("does not grade a card whose answer has not been shown", async () => {
     dueMock.mockResolvedValue({ cards: [card("a")], counts: COUNTS });
     const { result } = renderHook(() => useStudySession());

@@ -12,12 +12,13 @@ Nothing is saved, and nothing that was read or written is logged.
 """
 
 import re
+import unicodedata
 
 import study_calls
 import study_check
 import study_gen
 from common.sanitize import clean_block
-from study_gen import GAP, _plain, _stands_in, source_text
+from study_gen import _SENTENCE_END, GAP, _letters, _plain, _stands_in, source_text
 
 MIN_SENTENCE_WORDS = 6
 MAX_SENTENCE_CHARS = 260        # with "Fill in the blank: " it still fits the question of a flashcard
@@ -98,6 +99,64 @@ def _topic(given: dict) -> str:
     return topic if len(topic) <= study_gen.MAX_TOPIC_CHARS else ""
 
 
+_LINE_START = re.compile(r"(?:^|\n)[^\w\n]*$")
+_LINE_END = re.compile(r"[^\w\n]*(?:\n|$)")
+
+
+def _sentence(quote: str, text: str) -> str | None:
+    """The one whole sentence of `text` that the quote stands in, without a heading above it, or None when it is not
+    clear where the sentence starts or ends."""
+
+    wanted, (letters, places) = _letters(quote)[0], _letters(text)
+    at = letters.find(wanted) if len(wanted) >= study_gen.MIN_QUOTE_CHARS else -1
+
+    if at < 0:
+        return None
+
+    first, last = places[at], places[at + len(wanted) - 1] + 1
+    ends = [match.end() for match in _SENTENCE_END.finditer(text, 0, first)]
+    start = ends[-1] if ends else 0
+
+    if _LINE_START.search(text[:first]) and not text[first].islower():
+        start = first
+    elif "\n" in text[start:first].strip():
+        return None  # a heading, or the rest of another line
+
+    after, line = _SENTENCE_END.search(text, last), _LINE_END.match(text, last)
+
+    if line and not text[line.end():line.end() + 1].islower():
+        stop = line.end()
+    elif after:
+        stop = after.end()
+    elif text.rstrip().endswith((".", "!", "?", "।")):
+        stop = len(text)
+    else:
+        return None
+
+    return text[start:stop].strip()
+
+
+def _gives_away(term: str, text: str) -> bool:
+    """Whether a word of the term, or another form of it, stands in the text: "photosynthetic" for
+    "photosynthesis", "cells" for "cell"."""
+
+    words = [study_check.letters(word) for word in re.split(r"[\s\-/–—]+", text)]
+
+    for word in map(study_check.letters, term.split()):
+        root = word[:5]
+
+        if len(word) >= 3 and any(other.startswith(root) or (len(other) >= 3 and word.startswith(other)) for other in words):
+            return True
+
+    return False
+
+
+def _marked(text: str, place: int) -> bool:
+    """Whether a vowel sign or another mark stands there: it belongs to the letter before it, so no word ends."""
+
+    return unicodedata.category(text[place:place + 1] or " ").startswith("M")
+
+
 def _cut(sentence: str, term: str) -> tuple[str, str] | None:
     """(the sentence with a gap, the word as it stands there), or None when it would be unfair or too easy."""
 
@@ -106,15 +165,12 @@ def _cut(sentence: str, term: str) -> tuple[str, str] | None:
 
     places = list(re.finditer(rf"(?<!\w){re.escape(term)}(?!\w)", sentence, re.IGNORECASE))
 
-    if len(places) != 1:
+    if len(places) != 1 or _marked(sentence, places[0].end()):
         return None
 
     place = places[0]
-    rest = sentence[:place.start()] + " " + sentence[place.end():]
-    known = study_check.letters(rest)
 
-    # "photosynthetic" next to the gap would give "photosynthesis" away
-    if any(len(word) >= 5 and word[:5] in known for word in map(study_check.letters, term.split())):
+    if _gives_away(term, sentence[:place.start()] + " " + sentence[place.end():]):
         return None
 
     return sentence[:place.start()] + GAP + sentence[place.end():], place.group()
@@ -129,7 +185,7 @@ def parse_blanks(raw: str, group: list[dict]) -> list[dict]:
         if item is None or study_gen.is_picture(item) or not isinstance(given.get("sentence"), str):
             continue
 
-        found = source_text(given["sentence"], item["payload"]["content"])
+        found = _sentence(given["sentence"], item["payload"]["content"])
         sentence = _plain(found) if found else ""
 
         if (
@@ -146,11 +202,17 @@ def parse_blanks(raw: str, group: list[dict]) -> list[dict]:
         topic = _topic(given)
         kept.setdefault(item["id"], []).append({
             "question": cut[0], "answer": cut[1], "passage": sentence, "page": item["payload"].get("page"),
-            "topic": "" if study_check.letters(cut[1]) in study_check.letters(topic) else topic,
+            "topic": "" if _gives_away(cut[1], topic) else topic,
             "importance": study_gen.importance_of(given),
         })
 
     return study_gen._in_turns(list(kept.values()))
+
+
+def _same_words(one: str, other: str) -> bool:
+    """Only a real repeat: points that differ in one short word ("DNA", "RNA") are two points."""
+
+    return {*map(study_check.letters, one.split())} == {*map(study_check.letters, other.split())}
 
 
 def parse_short(raw: str, group: list[dict]) -> list[dict]:
@@ -172,7 +234,7 @@ def parse_short(raw: str, group: list[dict]) -> list[dict]:
 
             if (
                 1 <= len(point) <= MAX_POINT_CHARS and _stands_in(point, near)
-                and not any(study_check.same_question(point, other) for other in points)
+                and not any(_same_words(point, other) for other in points)
             ):
                 points.append(point)
 
@@ -199,9 +261,9 @@ class NotMarked(Exception):
 async def mark(question: str, points: list[str], answer: str) -> list[int]:
     """Which of the points (counted from 0) stand in the answer. Raises NotMarked, or what the model raised."""
 
-    listed = "\n".join(f"{number}. {_plain(clean_block(point, 'answer'))}" for number, point in enumerate(points, start=1))
+    listed = "\n".join(f"{number}. {clean_block(_plain(point), 'answer')}" for number, point in enumerate(points, start=1))
     asked = (
-        f"Question: {_plain(clean_block(question, 'answer'))}\nKey points:\n{listed}\n"
+        f"Question: {clean_block(_plain(question), 'answer')}\nKey points:\n{listed}\n"
         f"<answer>\n{clean_block(answer[:MAX_TYPED_CHARS], 'answer')}\n</answer>"
     )
     reply = await study_calls.complete("study_mark", MARK_PROMPT, asked, study_calls.run_ends(MARK_SECONDS), 0.0)
@@ -210,9 +272,12 @@ async def mark(question: str, points: list[str], answer: str) -> list[int]:
         there = found.get("there") if isinstance(found, dict) else None
 
         if isinstance(there, list):
-            return sorted({
-                number - 1 for number in there
-                if isinstance(number, int) and not isinstance(number, bool) and 1 <= number <= len(points)
-            })
+            numbers = [int(one) if isinstance(one, str) and one.strip().isdecimal() else one for one in there]
+            right = {n - 1 for n in numbers if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= len(points)}
+
+            if there and not right:
+                break  # it names something, but no point: that is not "none"
+
+            return sorted(right)
 
     raise NotMarked()

@@ -39,6 +39,7 @@ export function StudyPage({ displayName, onLogout }: { displayName: string; onLo
   const finished = reviewing && !session.loading && !session.error && !current && session.position > 1; // cards were graded and none is left
   const cheered = useRef(0); // coming back to the tab is not finishing again
   useEffect(() => {
+    if (session.position === 1) cheered.current = 0; // a new round, such as another topic
     if (!finished || cheered.current === session.position) return;
 
     cheered.current = session.position;

@@ -42,13 +42,13 @@ export function BlankAnswer({ item, onMarked }: { item: QuizQuestion; onMarked: 
 
   const show = (result: "right" | "slip" | "wrong") => {
     setMark(result);
+    setCounted(result !== "wrong");
     onMarked(result !== "wrong");
   };
   const check = (event: FormEvent) => {
     event.preventDefault();
     if (!mark && typed.trim()) show(markWord(typed, item.answer));
   };
-  const right = mark !== "wrong" || counted;
 
   return (
     <form className="quiz-typed" onSubmit={check}>
@@ -68,12 +68,12 @@ export function BlankAnswer({ item, onMarked }: { item: QuizQuestion; onMarked: 
       {mark === null ? (
         <Buttons empty={!typed.trim()} busy={false} onSkip={() => show("wrong")} />
       ) : (
-        <Outcome right={right} title={right ? "Right!" : "Not quite."}>
+        <Outcome right={counted} title={counted ? "Right!" : "Not quite."}>
           <p>
             {mark === "slip" ? "It is spelled " : "The word in your notes: "}
             <strong>{item.answer}</strong>
           </p>
-          {mark === "wrong" && typed.trim() && (
+          {mark !== "right" && typed.trim() && (
             <label className="quiz-point">
               <input
                 type="checkbox"
@@ -83,7 +83,7 @@ export function BlankAnswer({ item, onMarked }: { item: QuizQuestion; onMarked: 
                   onMarked(event.target.checked);
                 }}
               />
-              My word means the same: count it as right
+              {mark === "slip" ? "Only a typing slip: count it as right" : "My word means the same: count it as right"}
             </label>
           )}
         </Outcome>
