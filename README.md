@@ -1224,15 +1224,16 @@ copy .env.example .env                       # fill in the account, the judge's 
 .venv\Scripts\python judge.py --check        # can this judge tell a right answer from a wrong one?
 ```
 
-Then, with the app running:
+Then, with the app running (`--resume` and `--again` do not need it once every answer is saved):
 
 ```powershell
 .venv\Scripts\python evaluate_rag.py --note "new reranking"
 .venv\Scripts\python evaluate_rag.py --no-judge   # only collect the answers: needs no judge key
 .venv\Scripts\python evaluate_rag.py --resume     # go on after a stop, or score a --no-judge run
+.venv\Scripts\python evaluate_rag.py --again      # score the newest run's answers in a new run, with another judge
 ```
 
-- **Scores of the AI judge** (0 to 1): faithfulness, answer relevancy, context precision and context recall (higher is better), and noise sensitivity for useful and for unrelated passages (**lower** is better). About 9 calls for each question and 3 more for each passage found, so with 100 requests a day (Groq's limit for many models) ten questions take three to four days: run `--resume` once a day. The judge's replies are kept in `backend/evals/cache` (not in git), so nothing is asked twice.
+- **Scores of the AI judge** (0 to 1): faithfulness, answer relevancy, context precision and context recall (higher is better), and noise sensitivity for useful and for unrelated passages (**lower** is better). About 8 calls for each question and 1 more for each passage found, or 3 more when the answer holds a statement the right answer does not: about 160 to 325 calls for ten questions. Noise sensitivity uses Ragas' formula but leaves out the calls that cannot change it. A judge whose name starts with `gemini` is asked at Google (`EVAL_GEMINI_API_KEY`), any other at Groq (`EVAL_GROQ_API_KEY`). The free limits differ by model and change, so look them up in the provider's console; after a daily limit, go on with `--resume`. The judge's replies are kept in `backend/evals/cache` (not in git), so nothing is asked twice.
 - **Judging by hand**: on the page, an administrator answers four questions about each answer with yes, partly or no. The AI's scores of that answer are sent only afterwards. The page then shows how often you and the AI agree; the two are never averaged. A run with only one or two answers shows its averages after you have judged them, since they would give the scores away.
 - Runs are files in `backend/evals/runs` (not in git), so the page works where the backend and the files are on one machine (`QUALITY_RUNS_DIR` for another folder). Runs are compared only with the same judge and the same questions and documents.
 - The passages are what the search found. The prompt may leave out the weakest when `DOC_BUDGET_CHARS` is full: a high context recall with an incomplete answer points there.

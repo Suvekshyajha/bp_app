@@ -4,9 +4,10 @@
     python evaluate_rag.py --note "new reranking"
     python evaluate_rag.py --no-judge            # only collect the answers, to judge them by hand
     python evaluate_rag.py --resume              # go on with the newest run (also: score a --no-judge run)
+    python evaluate_rag.py --again               # a new run with the newest run's answers, for another judge
     python evaluate_rag.py --limit 2             # a short try
 
-The app must be running. The questions and the documents are invented (questions.json, corpus/); no user's chat is
+The app must be running, unless every answer is already saved. The questions and the documents are invented (questions.json, corpus/); no user's chat is
 read. All answers come first, then the scores, and the run is saved after every question.
 """
 
@@ -34,6 +35,9 @@ def _chosen(options) -> list[dict]:
 
 def _start(options, model: str | None) -> tuple[dict, list[dict]]:
     """A new run, or the newest one to go on with, and its questions."""
+
+    if options.again:
+        return _again(options, model)
 
     if not options.resume:
         chosen = _chosen(options)
@@ -65,7 +69,28 @@ def _start(options, model: str | None) -> tuple[dict, list[dict]]:
     return run, [one for one in runs_io.questions() if not part or one["id"] in part.split(",")]
 
 
-async def evaluate(options, app, judge) -> int:
+def _again(options, model: str | None) -> tuple[dict, list[dict]]:
+    """A new run with the answers of the newest one and no scores. The old run keeps its own."""
+
+    if options.resume or options.limit or options.only or not model:
+        sys.exit("--again scores the newest run's answers anew: leave out --resume, --limit, --only and --no-judge.")
+
+    old = runs_io.latest()
+
+    if old is None or len(old["questions"]) < old["total"]:
+        sys.exit("The newest run does not have all of its answers yet. Go on with --resume first.")
+
+    if old["question_set"].partition("/")[0] != runs_io.question_set_id():
+        sys.exit("The questions or documents have changed since that run. Start a new one.")
+
+    run = runs_io.new_run(options.note or f"Same answers as {old['id']}", model, old["total"])
+    run["question_set"] = old["question_set"]
+    run["questions"] = [{**one, "scores": runs_io.clean({}), "scored": False} for one in old["questions"]]
+
+    return run, []
+
+
+async def evaluate(options, app, judge, login=None) -> int:
     run, questions = _start(options, judge.model if judge else None)
     done = {one["id"] for one in run["questions"]}
     missing = [one for one in questions if one["id"] not in done]
@@ -73,6 +98,9 @@ async def evaluate(options, app, judge) -> int:
 
     try:
         if missing:
+            if login:
+                await login()
+
             documents = await app.ensure_documents(runs_io.corpus())
 
             for number, question in enumerate(missing, start=1):
@@ -124,8 +152,7 @@ async def main(options) -> int:
 
     judge = None if options.no_judge else build()
     app = AppClient(address, os.getenv("EVAL_ORIGIN", "").strip() or "http://localhost:5173")
-    await app.login(email, password)
-    result = await evaluate(options, app, judge)
+    result = await evaluate(options, app, judge, lambda: app.login(email, password))
 
     if judge:
         print(f"The judge used {judge.usage['calls']} calls and {judge.usage['tokens']} tokens.")
@@ -142,6 +169,7 @@ if __name__ == "__main__":
     parser.add_argument("--limit", type=int, help="only the first N questions")
     parser.add_argument("--only", metavar="ID", help="only this question")
     parser.add_argument("--resume", action="store_true", help="go on with the newest run")
+    parser.add_argument("--again", action="store_true", help="score the newest run's answers in a new run, with another judge")
     parser.add_argument("--no-judge", action="store_true", help="collect the answers without AI scores")
     parser.add_argument("--remote", action="store_true", help="allow an app that is not on this machine")
     parser.add_argument("--delay", type=float, default=8.0, help="seconds between two questions")

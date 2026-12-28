@@ -2,7 +2,7 @@
 
     python judge.py --check      # scores a good and an invented answer, and counts the calls and tokens
 
-About 9 calls and 3 more for each passage; replies are kept in cache/ and not asked for again. Answers are judged by another model than the one that wrote them.
+About 8 calls and 1 more for each passage (3 more when the answer says something wrong); replies are kept in cache/ and not asked for again. Answers are judged by another model than the one that wrote them.
 """
 
 import argparse
@@ -12,12 +12,15 @@ import re
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 # Every reply of the judge, so a question that a limit interrupted goes on where it stopped, and the same passages
 # are not judged twice. Only invented text; it can be deleted at any time.
 REPLIES = Path(__file__).resolve().parent / "cache"
 
-GROQ_URL = "https://api.groq.com/openai/v1"  # Groq's OpenAI-compatible address: this ragas takes no Groq client
+# The services' OpenAI-compatible addresses: one client for both. A model that starts with "gemini" is Google's
+GROQ_URL = "https://api.groq.com/openai/v1"
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 
 class Unavailable(Exception):
@@ -33,7 +36,13 @@ NO_ANSWER = ("APIConnectionError", "TransportError")
 
 
 def _which_limit(text: str) -> str:
-    """Which limit, from Groq's own words. Only the numbers: its text also names the organization."""
+    """Which limit, from the service's own words. Only the numbers: Groq's text also names the organization."""
+
+    google = re.search(r"Per(Day|Minute)PerProject", text)
+
+    if google:
+        size = re.search(r"limit: (\d+)", text)
+        return f" It is the limit of a {google[1].lower()}{f' ({size[1]})' if size else ''}."
 
     found = re.search(r"on ([\w ]+ \(\w+\)): Limit (\d+), Used (\d+)", text)
     again = re.search(r"try again in ((?:\d+(?:\.\d+)?(?:h|ms|m|s))+)", text)
@@ -64,13 +73,53 @@ def _stops(error: BaseException, measure: str) -> Exception | None:
                 return Unavailable(f"A limit of {'Gemini' if gemini else 'the AI judge'} is used up (scoring {measure}).{_which_limit(str(current))}")
             if status >= 500:
                 return Unavailable(f"The AI judge's service has a problem (HTTP {status}, scoring {measure}).")
-            if status in (401, 403, 404) or (gemini and status == 400):  # Gemini says 400 for a wrong key
+            # Gemini says 400 for a wrong key, at its OpenAI address too
+            if status in (401, 403, 404) or (status == 400 and (gemini or "api key" in str(current).lower())):
                 return SetupError(f"The service refused the request (HTTP {status}, scoring {measure}): check the key and the model in backend/evals/.env.")
             return None
 
         current = current.__cause__ or current.__context__
 
     return None
+
+
+class NoiseInFewerCalls:
+    """The formula of Ragas' NoiseSensitivity, with only the calls that can change the score. Noise counts the wrong
+    statements of an answer that a passage supports: an answer with none scores 0 whatever the passages say, and
+    of any other answer only the wrong statements are held against the passages. Put before the Ragas class."""
+
+    async def ascore(self, user_input, response, reference, retrieved_contexts):
+        said = await self._decompose_answer_into_statements(response, user_input)
+
+        if not said:
+            return SimpleNamespace(value=float("nan"))
+
+        right = await self._each(said, reference)
+        wrong = [one for one, good in zip(said, right) if not good]
+
+        if not wrong:
+            return SimpleNamespace(value=0.0)
+
+        expected = await self._decompose_answer_into_statements(reference, user_input)
+        by_useful, by_unrelated = [False] * len(wrong), [False] * len(wrong)
+
+        for passage in retrieved_contexts:
+            kind = by_useful if any(await self._each(expected, passage)) else by_unrelated
+
+            for at, held in enumerate(await self._each(wrong, passage)):
+                kind[at] = kind[at] or bool(held)
+
+        counted = by_useful if self.mode != "irrelevant" else [b and not a for a, b in zip(by_useful, by_unrelated)]
+
+        return SimpleNamespace(value=sum(counted) / len(said))
+
+    async def _each(self, statements, text) -> list[int]:
+        found = await self._evaluate_statement_faithfulness(statements, text)
+
+        if len(found) != len(statements):
+            raise ValueError("the judge left out a statement")
+
+        return found
 
 
 class Judge:
@@ -110,13 +159,22 @@ class Judge:
         return scores
 
 
+def service(model: str) -> tuple[str, str, float]:
+    """Where a model is asked: the name of its key, the address, and the seconds from one call to the next.
+    Gemini's free plan allows 15 calls a minute to Flash-Lite, and a refused call may count too."""
+
+    return ("EVAL_GEMINI_API_KEY", GEMINI_URL, 4.3) if model.startswith("gemini") else ("EVAL_GROQ_API_KEY", GROQ_URL, 0)
+
+
 def build() -> Judge:
     """The judge from the settings in .env."""
 
-    key, model = os.getenv("EVAL_GROQ_API_KEY", "").strip(), os.getenv("EVAL_JUDGE_MODEL", "").strip()
+    model = os.getenv("EVAL_JUDGE_MODEL", "").strip()
+    key_name, address, gap = service(model)
+    key = os.getenv(key_name, "").strip()
 
     if not key or not model:
-        raise SetupError("EVAL_GROQ_API_KEY and EVAL_JUDGE_MODEL are needed in backend/evals/.env (or use --no-judge).")
+        raise SetupError(f"{key_name} and EVAL_JUDGE_MODEL are needed in backend/evals/.env (or use --no-judge).")
 
     if model == os.getenv("EVAL_ANSWER_MODEL", "openai/gpt-oss-120b").strip():
         raise SetupError("EVAL_JUDGE_MODEL is the model that writes the answers: choose another, a model is kind to its own work.")
@@ -134,19 +192,32 @@ def build() -> Judge:
             usage["calls"] += 1
             usage["tokens"] += (response.json().get("usage") or {}).get("total_tokens", 0)
 
-    # The client waits as long as Groq says after a 429 of the minute's limit
+    last = [0.0]
+
+    async def keep_the_pace(_request):
+        await asyncio.sleep(max(0.0, last[0] + gap - time.monotonic()))
+        last[0] = time.monotonic()
+
+    # The client waits as long as the service says after a 429 of the minute's limit
     import httpx
-    client = AsyncOpenAI(api_key=key, base_url=GROQ_URL, max_retries=6, timeout=90, http_client=httpx.AsyncClient(event_hooks={"response": [count]}, timeout=90))
+    client = AsyncOpenAI(api_key=key, base_url=address, max_retries=6, timeout=90, http_client=httpx.AsyncClient(event_hooks={"request": [keep_the_pace], "response": [count]}, timeout=90))
     options = {"provider": "openai", "client": client, "temperature": 0, "max_tokens": 4096}
+
+    if address == GEMINI_URL:  # its thinking counts in max_tokens
+        options.update(max_tokens=8192, reasoning_effort="low")
+
     # A folder for each model: ragas looks a reply up by the prompt alone
     kept = llm_factory(model, cache=DiskCacheBackend(str(REPLIES / re.sub(r"[^\w.-]", "_", model))), **options)
+
+    class Noise(NoiseInFewerCalls, NoiseSensitivity):
+        pass
 
     metrics = {
         "faithfulness": Faithfulness(llm=kept),
         "context_precision": ContextPrecision(llm=kept),
         "context_recall": ContextRecall(llm=kept),
-        "noise_relevant": NoiseSensitivity(llm=kept),
-        "noise_irrelevant": NoiseSensitivity(llm=kept, mode="irrelevant"),
+        "noise_relevant": Noise(llm=kept),
+        "noise_irrelevant": Noise(llm=kept, mode="irrelevant"),
     }
     gemini = os.getenv("EVAL_GEMINI_API_KEY", "").strip()
 

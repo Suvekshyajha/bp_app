@@ -46,7 +46,7 @@ def small_set(tmp_path, monkeypatch):
 
 
 def run(app, judge, **changes):
-    options = argparse.Namespace(**{"note": "", "limit": None, "only": None, "resume": False, "delay": 0, **changes})
+    options = argparse.Namespace(**{"note": "", "limit": None, "only": None, "resume": False, "again": False, "delay": 0, **changes})
     return asyncio.run(evaluate_rag.evaluate(options, app, judge))
 
 
@@ -128,3 +128,65 @@ def test_the_password_is_not_sent_to_another_machine(monkeypatch):
 
     with pytest.raises(SystemExit, match="not this machine"):
         asyncio.run(evaluate_rag.main(argparse.Namespace(remote=False, no_judge=True)))
+
+
+def answered(**changes):
+    old = runs_io.new_run("", "other judge", 3)
+    old.update(id="20260101-000000", finished=True, **changes)
+    old["questions"] = [{**runs_io.row(one, "saved answer", [{"document": "d.md", "text": "t"}]), "scores": runs_io.clean({"faithfulness": 1.0}), "scored": True} for one in QUESTIONS]
+    runs_io.save(old)
+    return old
+
+
+def test_again_scores_the_saved_answers_in_a_new_run_without_the_app():
+    old, judge = answered(), Judge()
+
+    assert run(None, judge, again=True) == 0  # no app at all: nothing is asked
+    new = runs_io.latest()
+
+    assert new["id"] != old["id"] and new["judge"] == "judge" and new["finished"] and old["id"] in new["note"]
+    assert [one["answer"] for one in new["questions"]] == ["saved answer"] * 3 and judge.scored == ["a?", "b?", "c?"]
+    assert new["questions"][0]["scores"]["faithfulness"] is None  # the other judge's score is not taken over
+    assert runs_io.load(runs_io.RUNS / f"{old['id']}.json") == old
+
+
+def test_again_can_be_resumed_after_a_limit():
+    answered()
+
+    assert run(None, Judge(stop_at="b?"), again=True) == 1
+    judge = Judge()
+    assert run(None, judge, resume=True) == 0
+    assert judge.scored == ["b?", "c?"]
+
+
+def test_again_needs_a_run_with_all_of_its_answers():
+    with pytest.raises(SystemExit):
+        run(None, Judge(), again=True)
+
+    answered(total=4)
+
+    with pytest.raises(SystemExit):
+        run(None, Judge(), again=True)
+
+
+@pytest.mark.parametrize("extra", [{"resume": True}, {"limit": 1}, {"only": "a"}])
+def test_again_refuses_options_it_would_ignore(extra):
+    answered()
+
+    with pytest.raises(SystemExit):
+        run(None, Judge(), again=True, **extra)
+
+
+def test_the_login_happens_only_when_something_is_asked():
+    logins = []
+
+    async def login():
+        logins.append(1)
+
+    def go(app, **changes):
+        options = argparse.Namespace(**{"note": "", "limit": None, "only": None, "resume": False, "again": False, "delay": 0, **changes})
+        return asyncio.run(evaluate_rag.evaluate(options, app, Judge(), login))
+
+    answered()
+    assert go(None, again=True) == 0 and logins == []
+    assert go(App()) == 0 and logins == [1]

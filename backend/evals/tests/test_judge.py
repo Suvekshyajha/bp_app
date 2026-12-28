@@ -74,3 +74,64 @@ def test_the_message_says_which_limit_and_not_whose():
 
     assert judge._which_limit(text) == " It is the limit of requests per day (RPD): 100 of 100 used. Free again in 14m24.5s."
     assert judge._which_limit("something else") == ""
+
+
+def test_googles_message_says_the_day_or_the_minute():
+    text = "Quota exceeded for metric: x, limit: 500, model: m. quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier"
+
+    assert judge._which_limit(text) == " It is the limit of a day (500)."
+
+
+def test_the_model_decides_the_service_and_its_key():
+    assert judge.service("gemini-3.5-flash-lite")[:2] == ("EVAL_GEMINI_API_KEY", judge.GEMINI_URL)
+    assert judge.service("qwen/qwen3.8-27b")[:2] == ("EVAL_GROQ_API_KEY", judge.GROQ_URL)
+
+
+def test_a_wrong_google_key_stops_the_run_and_another_bad_request_does_not():
+    wrong = type("BadRequestError", (Exception,), {"status_code": 400})
+
+    with pytest.raises(judge.SetupError):
+        score(faithfulness=Metric(wrong("API key not valid. Please pass a valid API key.")))
+
+    assert score(faithfulness=Metric(wrong("too long"))) == {"faithfulness": None}
+
+
+class Noise(judge.NoiseInFewerCalls):
+    """The judge as a table: which texts support which statements."""
+
+    def __init__(self, table, mode="relevant"):
+        self.table, self.mode, self.asked = table, mode, []
+
+    async def _decompose_answer_into_statements(self, text, _question):
+        return text.split("|")
+
+    async def _evaluate_statement_faithfulness(self, statements, text):
+        self.asked.append((tuple(statements), text))
+        return [int(one in self.table[text]) for one in statements]
+
+
+def noise(answer, table, mode="relevant"):
+    metric = Noise(table, mode)
+    found = asyncio.run(metric.ascore(user_input="q", response=answer, reference="ref", retrieved_contexts=[key for key in table if key != "ref"]))
+    return found.value, metric.asked
+
+
+def test_an_answer_with_nothing_wrong_needs_no_call_for_the_passages():
+    assert noise("a|b", {"ref": "ab", "one": "a", "two": ""}) == (0.0, [(("a", "b"), "ref")])
+
+
+def test_only_wrong_statements_are_held_against_the_passages():
+    table = {"ref": ["a"], "useful": ["ref", "b"], "unrelated": ["b", "c"]}
+
+    value, asked = noise("a|b|c|d", table)
+    assert value == 0.25  # b, from the passage that also holds the reference
+    assert (("b", "c", "d"), "useful") in asked
+    assert noise("a|b|c|d", table, "irrelevant")[0] == 0.25  # c only: b already counts as misled by a useful passage
+
+
+def test_a_left_out_statement_gives_no_score():
+    metric = Noise({"ref": []})
+    metric._evaluate_statement_faithfulness = lambda *_: asyncio.sleep(0, [1])
+
+    with pytest.raises(ValueError):
+        asyncio.run(metric.ascore(user_input="q", response="a|b", reference="ref", retrieved_contexts=["p"]))
