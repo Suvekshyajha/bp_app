@@ -29,6 +29,12 @@
 .quality-overview tbody a { color: var(--primary); font-weight: 600; text-decoration: none; }
 .quality-overview tbody a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .quality-page :is(h2, h3)[tabindex]:focus-visible { outline: none; }
+/* Ten scores side by side: the headings wrap between words, and the run keeps its width instead of breaking letter by letter */
+@media (min-width: 761px) {
+  .quality-page .quality-all thead th { min-width: 78px; white-space: normal; vertical-align: bottom; }
+  .quality-page .quality-all th:first-child { min-width: 190px; overflow-wrap: break-word; }
+  .quality-all tbody small { display: block; font-weight: 400; }
+}
 @media (min-width: 761px) { .quality-page .quality-overview th:first-child { width: 40%; min-width: 220px; } }
 .quality-command { display: block; overflow-x: auto; padding: 12px 14px; border-radius: var(--radius-md); background: var(--bg); font-size: var(--text-base); }
 .quality-asks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 32px; margin: 0; padding: 0; font-size: var(--text-base); list-style: none; }

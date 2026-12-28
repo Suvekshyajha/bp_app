@@ -138,7 +138,7 @@ export function QualityPage({ onLogout, displayName = "" }: { onLogout: () => vo
 
               <section className="system-card" aria-labelledby="quality-runs">
                 <h2 id="quality-runs">All runs</h2>
-                <div className="system-scroll" tabIndex={0} role="group" aria-label="All runs">
+                <div className="system-scroll quality-all" tabIndex={0} role="group" aria-label="All runs">
                   <table>
                     <thead><tr><th scope="col">Run</th>{measuresOf(...runs).map(({ key, name }) => <th key={key} scope="col">{name}</th>)}</tr></thead>
                     <tbody>
