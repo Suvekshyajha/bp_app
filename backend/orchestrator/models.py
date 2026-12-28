@@ -87,3 +87,14 @@ class PasswordResetToken(Base):
     user_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
     expires_at = Column(UTCDateTime, nullable=False)
 
+
+class EmailCheck(Base):
+    """The account's e-mail address is not confirmed yet. Removed when it is, so an account without a row
+    (every one made before this existed) counts as confirmed. The link's secret is stored only as a hash;
+    an expired link leaves the row, because the address is still not confirmed."""
+
+    __tablename__ = "email_checks"
+
+    user_id = Column(String, ForeignKey("users.id"), primary_key=True)
+    token_hash = Column(String, unique=True, nullable=False)
+    expires_at = Column(UTCDateTime, nullable=False)

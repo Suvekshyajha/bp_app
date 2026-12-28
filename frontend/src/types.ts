@@ -199,6 +199,7 @@ export interface Identity {
   // Both come from the server. They only decide what is shown: the server checks every request again.
   isAdmin?: boolean;
   mustChangePassword?: boolean; // an administrator reset the password: nothing else works until it is changed
+  emailUnverified?: boolean; // the address is not confirmed yet: nothing that asks the AI works
 }
 
 // One account on the administrator's Usage page: numbers only

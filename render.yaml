@@ -58,6 +58,9 @@ services:
         sync: false
       - key: SMTP_FROM
         sync: false
+      # "true": a new account must confirm its address first. Needs the SMTP settings above.
+      - key: EMAIL_VERIFICATION
+        value: "false"
 
       # Optional: keep original uploads (encrypted) in an S3-compatible
       # bucket, for example Neon Object Storage. Leave empty to turn it off.

@@ -650,6 +650,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .connection-status--reconnecting { border-color: var(--warning-line); background: var(--warning-soft); }
 .connection-status--offline { border-color: var(--error-line); background: var(--error-soft); }
 .error-banner { width: min(var(--column), calc(100% - 32px)); border: 1px solid var(--error-line); border-left: 4px solid var(--error); border-radius: var(--radius-sm); font-size: var(--text-md); font-weight: 600; }
+.verify-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 14px auto 0; width: min(var(--column), calc(100% - 32px)); padding: 11px 14px; border-radius: var(--radius-md); background: var(--lavender); color: var(--text); font-size: var(--text-md); line-height: 1.5; }
+.verify-banner p { flex: 1 1 260px; margin: 0; overflow-wrap: anywhere; }
+.verify-banner button { min-height: 40px; padding: 0 14px; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--surface); color: var(--primary); font: inherit; font-weight: 600; cursor: pointer; }
+.verify-banner button:disabled { opacity: 0.6; cursor: default; }
+.verify-banner .verify-note { flex-basis: 100%; }
+.verify-banner .verify-note:empty { display: none; }
 .load-earlier-button, .load-more-button { border-color: var(--control-border); border-radius: var(--radius-md); background: var(--surface); box-shadow: none; }
 .load-earlier-button:hover:not(:disabled), .load-more-button:hover:not(:disabled) { border-color: var(--primary); background: var(--lavender); }
 

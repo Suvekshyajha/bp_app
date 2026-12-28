@@ -27,7 +27,7 @@ const PROVIDER_TEXT: Record<string, { name: string; job: string }> = {
   exa: { name: "Exa", job: "Web search" },
   wikipedia: { name: "Wikipedia", job: "Web search" },
   duckduckgo: { name: "DuckDuckGo", job: "Web search" },
-  email: { name: "Email", job: "Password reset mails" },
+  email: { name: "Email", job: "Account mails" },
   redis: { name: "Redis", job: "Counts of the rate limits" },
 };
 

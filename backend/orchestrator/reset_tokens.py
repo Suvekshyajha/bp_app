@@ -24,7 +24,7 @@ def valid_minutes() -> int:
         return DEFAULT_MINUTES
 
 
-def _hash(token: str) -> str:
+def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
@@ -50,7 +50,7 @@ def issue(db: Session, user_id: str) -> str:
 
     token = secrets.token_urlsafe(32)
     db.add(PasswordResetToken(
-        token_hash=_hash(token),
+        token_hash=hash_token(token),
         user_id=user_id,
         expires_at=now + timedelta(minutes=valid_minutes()),
     ))
@@ -62,7 +62,7 @@ def issue(db: Session, user_id: str) -> str:
 def find(db: Session, token: str) -> str | None:
     """The user id a still-valid link belongs to, or None."""
 
-    row = db.get(PasswordResetToken, _hash(token))
+    row = db.get(PasswordResetToken, hash_token(token))
 
     if row is None or row.expires_at < _now():
         return None

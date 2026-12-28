@@ -11,7 +11,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from history import router as history_router
+import account
 import admin
+import email_checks
 import models  # noqa: F401  (registers the tables)
 import chat_client
 import documents
@@ -41,6 +43,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    email_checks.require_mail_server()
     create_schema(engine, Base.metadata)
     warn_about_admin_emails()
 
@@ -200,6 +203,9 @@ app.add_middleware(
 
 # The frontend calls /api/health, /api/me, /api/login ...
 app.include_router(routes.router, prefix="/api")
+
+# The user's own account: /api/verify-email ...
+app.include_router(account.router, prefix="/api")
 
 # Chat list and message history: /api/conversations ...
 app.include_router(history_router, prefix="/api")

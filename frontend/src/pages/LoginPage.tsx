@@ -91,6 +91,7 @@ export function LoginPage({
         email: enteredEmail,
         isAdmin: data.is_admin === true,
         mustChangePassword: data.must_change_password === true,
+        emailUnverified: data.email_unverified === true,
       };
 
       if (!identity.userId) {

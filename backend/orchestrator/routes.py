@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from common.sanitize import strip_hidden_characters
 from database import get_db
+import email_checks
 import mailer
 import reset_tokens
 from rate_limit import (
@@ -92,6 +93,7 @@ def user_info(user: User, db: Session | None = None) -> dict:
 
     if db is not None:
         found["must_change_password"] = must_change_password(db, user.id)
+        found["email_unverified"] = email_checks.pending(db, user.id)
 
     return found
 
@@ -174,6 +176,7 @@ def reset_password(
     user.password_hash = hash_password(data.new_password)
     db.query(PasswordReset).filter(PasswordReset.user_id == user.id).delete()  # an administrator's reset is over too
     reset_tokens.spend(db, user.id)
+    email_checks.confirm(db, user.id)  # the link came by mail, so the address is theirs
     db.commit()
 
     ended = end_all_sessions(db, user.id)
@@ -213,6 +216,7 @@ def signup(
     data: SignupRequest,
     request: Request,
     response: Response,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     # Stops one address from creating accounts in bulk
@@ -268,11 +272,14 @@ def signup(
 
     db.refresh(user)
 
+    if email_checks.enabled():
+        email_checks.send_link(db, user, background)
+
     # Log the new user in: start a session and set the cookie
     set_session_cookie(response, create_session(db, user.id))
 
     return {
-        **user_info(user),
+        **user_info(user, db),
         "message": "Account created successfully.",
     }
 

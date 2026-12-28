@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, StringConstraints
 
 import chat_client
+from email_checks import verified_only
 from auth import get_current_user
 from chat_client import ChatServiceError
 from models import User
@@ -109,7 +110,7 @@ async def list_entries(
         raise _error(error) from None
 
 
-@router.post("/summary")
+@router.post("/summary", dependencies=[Depends(verified_only)])
 async def summarize(request: SummaryRequest, user: User = Depends(journal_user)):
     """A short summary written from the chosen entries only. It asks the model,
     so it has its own, tighter limit."""

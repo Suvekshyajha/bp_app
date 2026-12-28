@@ -528,6 +528,10 @@ flowchart TD
 
 **How the pause works.** The graph uses a checkpointer (`backend/retriever/graph_store.py`) with `durability="exit"`, so it writes once, when a run pauses or ends, never per node or per token. Each question runs on its own new thread. A paused thread is stored as one encrypted row in `graph_threads`, so it survives restarts. Any other thread is deleted when it finishes. The user's decision reaches `HistoryService.ResolveFactProposal` through `POST /api/facts/proposals/{thread_id}`, which resumes the graph with `Command(resume=...)`. Forgetting or deleting the question, or deleting the chat, removes its proposal and its paused thread.
 
+## Confirming an email address
+
+Off by default. With `EMAIL_VERIFICATION=true` (`backend/orchestrator/.env`) a new account gets a mail with a link that works once, for 24 hours. Until it is opened the account can log in and read, but whatever asks an AI provider is refused with `403`: chat questions, uploads, the study tools, journal summaries, spending types, memory search and continued chats. A banner on every page says so and sends a new link. Accounts made before the setting was turned on are not asked. The link is spent by a button on `/verify-email`, not by opening the page, so a mail scanner cannot use it up, and only its hash is stored. Resetting the password by mail confirms the address too. It uses the same SMTP settings as "Forgot password"; without them the link is printed in the terminal in development, and with `APP_ENV=production` the app refuses to start.
+
 ## Rate limits
 
 All limits are sliding windows kept in the orchestrator's memory. With `REDIS_URL` set, the ones longer than a minute are counted in Redis too, so a restart does not give them back; a limit is reached when either count says so, and when Redis is down the count in memory goes on alone. Redis holds only these counts: every key is a keyed hash (no address, email or user id) and expires with its window. Changing `REDIS_URL` starts the counts again. To run Redis locally, set `REDIS_PASSWORD` in the `.env` of the project root and the same password in `REDIS_URL` (`backend/orchestrator/.env`); `run-all.ps1` then starts it. Over a limit the answer is `429` with a `Retry-After` header and a readable message (the login page shows it).
@@ -553,6 +557,8 @@ All limits are sliding windows kept in the orchestrator's memory. With `REDIS_UR
 | "Forgot password" mails, per address | 3 per hour | `FORGOT_EMAIL_LIMIT`, `FORGOT_EMAIL_WINDOW_SECONDS` |
 | "Forgot password" requests, per IP | 5 per hour | `FORGOT_IP_LIMIT`, `FORGOT_IP_WINDOW_SECONDS` |
 | Tries of a reset link, per IP | 10 per 15 min | `RESET_TRY_LIMIT`, `RESET_TRY_WINDOW_SECONDS` |
+| Mails that confirm an address, per account | 3 per hour | `VERIFY_MAIL_LIMIT` |
+| Tries of a confirmation link, per IP | 10 per 15 min | `VERIFY_TRY_LIMIT` |
 | Request body (not uploads) | 64 KB | `MAX_BODY_BYTES` |
 | Open chat connections, per user | 10 | `MAX_SOCKETS_PER_USER` |
 | Heartbeats, per user | 120 per 60 s | `PING_RATE_LIMIT` |

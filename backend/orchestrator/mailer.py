@@ -1,4 +1,4 @@
-"""Sends the "forgot password" e-mail through any SMTP server (Gmail with an app password, Brevo, Mailgun ...).
+"""Sends the app's e-mails (forgot password, confirm your address) through any SMTP server (Gmail with an app password, Brevo, Mailgun ...).
 
 Settings (backend/orchestrator/.env): SMTP_HOST, SMTP_PORT (587), SMTP_USER, SMTP_PASSWORD, SMTP_FROM (the
 sender; default SMTP_USER), SMTP_SECURITY (starttls, the default, or ssl, or none for a local test server).
@@ -25,23 +25,40 @@ def configured() -> bool:
     return bool(os.getenv("SMTP_HOST", "").strip())
 
 
-def _is_production() -> bool:
+def is_production() -> bool:
     return os.getenv("APP_ENV", "").strip().lower() == "production"
 
 
-def build_message(to: str, link: str, minutes: int) -> EmailMessage:
+def _message(to: str, subject: str, text: str) -> EmailMessage:
     message = EmailMessage()  # refuses a header with a line break, so an address cannot inject one
     message["To"] = to
     message["From"] = os.getenv("SMTP_FROM", "").strip() or os.getenv("SMTP_USER", "").strip() or "no-reply@localhost"
-    message["Subject"] = "Reset your InfoMate password"
-    message.set_content(
+    message["Subject"] = subject
+    message.set_content(text)
+    return message
+
+
+def build_message(to: str, link: str, minutes: int) -> EmailMessage:
+    return _message(
+        to,
+        "Reset your InfoMate password",
         "Someone asked to reset the password of your InfoMate account.\n\n"
         f"Open this link to choose a new password (it works once, for {minutes} minutes):\n\n"
         f"{link}\n\n"
         "If this was not you, ignore this e-mail: your password has not changed and nobody can use the link "
-        "without the e-mail. Do not forward it.\n"
+        "without the e-mail. Do not forward it.\n",
     )
-    return message
+
+
+def build_verification(to: str, link: str, hours: int) -> EmailMessage:
+    return _message(
+        to,
+        "Confirm your InfoMate email address",
+        "An InfoMate account was made with this email address.\n\n"
+        f"Open this link and press the button to confirm that it is yours (it works once, for {hours} hours):\n\n"
+        f"{link}\n\n"
+        "If this was not you, ignore this e-mail: without the link the account cannot be used.\n",
+    )
 
 
 def _send(message: EmailMessage) -> None:
@@ -67,24 +84,32 @@ def _send(message: EmailMessage) -> None:
         server.send_message(message)
 
 
-def send_reset(to: str, link: str, minutes: int) -> bool:
-    """Send (or, in development, print) the reset mail. Returns whether a mail was handed to the server.
-    Never raises: a failure is one log line, and the caller's answer is the same either way."""
+def _deliver(what: str, build, link: str = "") -> bool:
+    """Send one mail. Returns whether it was handed to the server. Never raises: a failure is one log line, and
+    the caller's answer is the same either way."""
 
     if not configured():
-        if _is_production():
-            logger.warning("Password reset mail not sent: SMTP_HOST is not set.")
+        if link and not is_production():
+            logger.info("%s link (development, no SMTP_HOST set): %s", what, link)
         else:
-            logger.info("Password reset link (development, no SMTP_HOST set): %s", link)
+            logger.warning("%s mail not sent: SMTP_HOST is not set.", what)
 
         return False
 
     try:
         with resilience.provider("email").call_sync("send"):
-            _send(build_message(to, link, minutes))
+            _send(build())
     except Exception as error:  # a mail failure must not break the request, and must not show the address
-        logger.warning("Password reset mail failed: %s", type(error).__name__)
+        logger.warning("%s mail failed: %s", what, type(error).__name__)
         return False
 
-    logger.info("Password reset mail sent.")
+    logger.info("%s mail sent.", what)
     return True
+
+
+def send_reset(to: str, link: str, minutes: int) -> bool:
+    return _deliver("Password reset", lambda: build_message(to, link, minutes), link)
+
+
+def send_verification(to: str, link: str, hours: int) -> bool:
+    return _deliver("Email confirmation", lambda: build_verification(to, link, hours), link)

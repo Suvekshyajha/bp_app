@@ -25,6 +25,10 @@ os.environ["DATABASE_URL"] = ""
 # Signup is open in tests, even when a .env file names an invite code
 os.environ["SIGNUP_CODE"] = ""
 
+# Nobody has to confirm an address, and no mail is sent, whatever a .env file says
+os.environ["EMAIL_VERIFICATION"] = "false"
+os.environ["SMTP_HOST"] = ""
+
 # The limits are counted in memory, even when a .env file names a Redis
 os.environ["REDIS_URL"] = ""
 

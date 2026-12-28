@@ -45,6 +45,7 @@ export interface MeResponse {
   email: string;
   is_admin?: boolean;
   must_change_password?: boolean;
+  email_unverified?: boolean;
 }
 
 // Thrown when the server says we are not logged in (HTTP 401)
@@ -198,6 +199,18 @@ export async function resetPassword(token: string, newPassword: string): Promise
     new_password: newPassword,
   });
   return body?.message ?? "";
+}
+
+// ---------- Confirming the email address ----------
+
+// Spends the secret from the emailed link. No login needed.
+export async function verifyEmail(token: string): Promise<string> {
+  return (await sendJson<{ message: string }>("POST", "/api/verify-email", { token }))?.message ?? "";
+}
+
+// Asks for a new link, sent to the signed-in user's own address
+export async function resendVerification(): Promise<string> {
+  return (await sendJson<{ message: string }>("POST", "/api/verify-email/resend"))?.message ?? "";
 }
 
 // ---------- Administrator (accounts granted with make_admin.py; anyone else gets a 404) ----------

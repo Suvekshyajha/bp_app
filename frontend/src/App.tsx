@@ -25,6 +25,7 @@ const LOAD = {
   Usage: () => import("./pages/UsagePage").then((page) => ({ default: page.UsagePage })),
   ForgotPassword: () => import("./pages/ForgotPasswordPage").then((page) => ({ default: page.ForgotPasswordPage })),
   ResetPassword: () => import("./pages/ResetPasswordPage").then((page) => ({ default: page.ResetPasswordPage })),
+  VerifyEmail: () => import("./pages/VerifyEmailPage").then((page) => ({ default: page.VerifyEmailPage })),
   Account: () => import("./pages/AccountPage").then((page) => ({ default: page.AccountPage })),
 };
 const ChatPage = lazy(LOAD.Chat);
@@ -37,6 +38,7 @@ const SystemPage = lazy(LOAD.System);
 const UsagePage = lazy(LOAD.Usage);
 const ForgotPasswordPage = lazy(LOAD.ForgotPassword);
 const ResetPasswordPage = lazy(LOAD.ResetPassword);
+const VerifyEmailPage = lazy(LOAD.VerifyEmail);
 const AccountPage = lazy(LOAD.Account);
 
 const Loading = () => (
@@ -84,6 +86,7 @@ export default function App() {
           email: me.email,
           isAdmin: me.is_admin === true,
           mustChangePassword: me.must_change_password === true,
+          emailUnverified: me.email_unverified === true,
         };
 
         saveIdentity(confirmed);
@@ -154,6 +157,7 @@ export default function App() {
         {/* No login needed: these are for someone who cannot log in */}
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
         {/* One provider around these pages, so going from one to another keeps the active space */}
         <Route
           element={

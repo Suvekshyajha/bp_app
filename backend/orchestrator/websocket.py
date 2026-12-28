@@ -24,6 +24,7 @@ from rate_limit import (
 
 from database import SessionLocal
 from models import User
+from email_checks import VERIFY_FIRST, pending
 from auth import (
     ALLOWED_ORIGINS,
     SESSION_COOKIE_NAME,
@@ -382,6 +383,12 @@ async def chat(websocket: WebSocket):
         finally:
             db.rollback()  # hold no connection or lock while waiting
 
+    def must_confirm_email() -> bool:
+        try:
+            return pending(db, user_id)
+        finally:
+            db.rollback()
+
     def user_exists(wanted: str) -> bool:
         try:
             return db.query(User).filter(User.id == wanted).first() is not None
@@ -532,6 +539,10 @@ async def chat(websocket: WebSocket):
             # The user is active: restart their 12 minutes. This commits, so it
             # also closes the transaction the session check above opened.
             await asyncio.to_thread(extend_session, db, session_token)
+
+            if await asyncio.to_thread(must_confirm_email):
+                await send({"error": VERIFY_FIRST, "conversation_id": conversation_id})
+                continue
 
             query = data.get("query")
 

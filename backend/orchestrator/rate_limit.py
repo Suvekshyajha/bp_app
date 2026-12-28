@@ -332,6 +332,15 @@ RESET_TRY_WINDOW_SECONDS = float(os.getenv("RESET_TRY_WINDOW_SECONDS", "900"))
 reset_try_limiter = SlidingWindowRateLimiter(max_events=RESET_TRY_LIMIT, window_seconds=RESET_TRY_WINDOW_SECONDS, shared="reset_try")
 
 
+# Links that confirm an e-mail address: tries per IP address, and mails per account
+verify_try_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("VERIFY_TRY_LIMIT", "10")), window_seconds=900, shared="verify_try"
+)
+verify_mail_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("VERIFY_MAIL_LIMIT", "3")), window_seconds=3600, shared="verify_mail"
+)
+
+
 def use_shared_ai() -> None:
     """Count one request that asks the language model towards the app's day, or refuse it with a 429.
     Call it last, when the request is really going to be made."""

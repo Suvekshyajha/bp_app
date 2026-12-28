@@ -24,6 +24,7 @@ import { useDocuments } from "../hooks/useDocuments";
 import { Sidebar } from "../components/Sidebar";
 import { ConnectionStatus } from "../components/ConnectionStatus";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { VerifyBanner } from "../components/VerifyBanner";
 import { MessageList } from "../components/MessageList";
 import { ChatInput } from "../components/ChatInput";
 import { AttachmentBar, ComposerTools } from "../components/ComposerParts";
@@ -371,6 +372,8 @@ export function ChatPage({
             <ThemeToggle />
           </div>
         </header>
+
+        <VerifyBanner />
 
         {apiError && (
           <ErrorBanner>

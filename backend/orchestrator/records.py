@@ -14,6 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, StrictBool, model_validator
 
 import chat_client
+from email_checks import verified_only
 from auth import get_current_user
 from chat_client import ChatServiceError
 from models import User
@@ -127,7 +128,7 @@ async def list_records(
 MAX_TYPES_SPAN = 100
 
 
-@router.get("/types")
+@router.get("/types", dependencies=[Depends(verified_only)])
 async def types(
     date_from: date = Query(alias="from"), date_to: date = Query(alias="to"), user: User = Depends(records_user),
 ):

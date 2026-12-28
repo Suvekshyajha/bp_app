@@ -19,6 +19,7 @@ from starlette.datastructures import UploadFile
 
 import chat_client
 import ingest_client
+from email_checks import verified_only
 from auth import get_current_user
 from ingest_client import IngestError
 from models import User
@@ -98,7 +99,7 @@ def checked_document_id(document_id: str) -> str:
         raise HTTPException(status_code=404, detail="Document not found.") from None
 
 
-@router.post("")
+@router.post("", dependencies=[Depends(verified_only)])
 async def upload_document(request: Request, space_id: str = "", user: User = Depends(get_current_user)):
     # 1. The cheapest check first: a flood of uploads costs almost nothing
     allowed, retry_after = doc_upload_limiter.allow(user.id)

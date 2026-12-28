@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 import chat_client
+from email_checks import verified_only
 from auth import get_current_user
 from chat_client import ChatServiceError
 from models import User
@@ -139,7 +140,7 @@ def limited_user(user: User = Depends(get_current_user)) -> User:
     return user
 
 
-@router.post("/conversations/{conversation_id}/continue")
+@router.post("/conversations/{conversation_id}/continue", dependencies=[Depends(verified_only)])
 async def continue_conversation(
     conversation_id: str,
     user: User = Depends(limited_user),
@@ -218,7 +219,7 @@ class MemorySearchRequest(BaseModel):
 
 
 # A POST, so the search text never appears in an address or an access log
-@router.post("/memories/search")
+@router.post("/memories/search", dependencies=[Depends(verified_only)])
 async def search_memories(
     data: MemorySearchRequest,
     user: User = Depends(get_current_user),

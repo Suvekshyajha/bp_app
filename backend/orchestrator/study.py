@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 import chat_client
 import records_client
 import records_pb2
+from email_checks import verified_only
 from auth import get_current_user
 from chat_client import ChatServiceError
 from models import User
@@ -265,7 +266,7 @@ def _ids(found: list[uuid.UUID]) -> list[str]:
     return list(dict.fromkeys(str(item) for item in found))
 
 
-@router.post("/ask")
+@router.post("/ask", dependencies=[Depends(verified_only)])
 async def ask(body: AskBody, user: User = Depends(study_user)):
     """Answer a question from the chosen documents. Text from the web or the model's own knowledge is made only
     when `extra` asks for it, and comes back apart. Counts as one of the user's daily messages."""
@@ -321,7 +322,7 @@ async def _made(user: User, work, what: str, down: str):
         raise HTTPException(status_code=503, detail=f"{down} could not be made just now. Please try again.") from None
 
 
-@router.post("/generate")
+@router.post("/generate", dependencies=[Depends(verified_only)])
 async def generate(body: GenerateBody, user: User = Depends(study_user)):
     """Make flashcards from documents and save them."""
 
@@ -331,14 +332,14 @@ async def generate(body: GenerateBody, user: User = Depends(study_user)):
     )
 
 
-@router.post("/quiz")
+@router.post("/quiz", dependencies=[Depends(verified_only)])
 async def quiz(body: QuizBody, user: User = Depends(study_user)):
     """A multiple-choice quiz from documents. Nothing is saved."""
 
     return await _made(user, lambda: chat_client.study_quiz(user.id, _ids(body.document_ids), body.count), "a quiz", "The quiz")
 
 
-@router.post("/guide")
+@router.post("/guide", dependencies=[Depends(verified_only)])
 async def guide(body: GuideBody, user: User = Depends(study_user)):
     """A study guide from documents. Nothing is saved."""
 

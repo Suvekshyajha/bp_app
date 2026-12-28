@@ -131,7 +131,7 @@ class TestAskingForALink:
         row = db.query(models.PasswordResetToken).one()
         assert row.user_id == user.id
         assert row.token_hash != token and token not in row.token_hash
-        assert row.token_hash == reset_tokens._hash(token)
+        assert row.token_hash == reset_tokens.hash_token(token)
 
     def test_a_blocked_account_gets_no_mail_and_the_same_answer(self, api, db, sent):
         user = make(db)

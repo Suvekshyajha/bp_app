@@ -9,6 +9,7 @@ import { useSideMenu } from "../hooks/useSideMenu";
 import { SideLinks } from "./SideLinks";
 import { SpaceSwitcher } from "./SpaceSwitcher";
 import { ThemeToggle } from "./ThemeToggle";
+import { VerifyBanner } from "./VerifyBanner";
 
 // The pages whose content belongs to spaces. The others always show everything.
 const IN_SPACES = ["library", "journal", "expenses"];
@@ -112,6 +113,7 @@ export function WorkspaceShell({
           <p className="workspace-crumb">Workspace <span aria-hidden="true">/</span> <strong>{title}</strong></p>
           <ThemeToggle />
         </header>
+        <VerifyBanner />
         {children}
       </div>
     </div>

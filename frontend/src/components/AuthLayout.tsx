@@ -7,7 +7,21 @@ import { ThemeToggle } from "./ThemeToggle";
 const STEPS = ["Ask for a link", "Open the email", "Choose a new password"];
 
 // `step` is the one in progress (1 to 3); 4 means all three are done.
-export function AuthLayout({ step, children }: { step: 1 | 2 | 3 | 4; children: ReactNode }) {
+export function AuthLayout({
+  step,
+  steps = STEPS,
+  title = "Back in a few quiet steps.",
+  copy = "We email you a one-time link. Your chats, documents and memories stay exactly as you left them.",
+  label: name = "Steps to a new password",
+  children,
+}: {
+  step: 1 | 2 | 3 | 4;
+  steps?: string[];
+  title?: string;
+  copy?: string;
+  label?: string;
+  children: ReactNode;
+}) {
   return (
     <main className="login-page">
       <ThemeToggle className="theme-toggle--corner" />
@@ -19,13 +33,13 @@ export function AuthLayout({ step, children }: { step: 1 | 2 | 3 | 4; children: 
         </div>
 
         <div className="login-context">
-          <p className="login-context-title">Back in a few quiet steps.</p>
+          <p className="login-context-title">{title}</p>
           <p className="login-context-copy">
-            We email you a one-time link. Your chats, documents and memories stay exactly as you left them.
+            {copy}
           </p>
 
-          <ol className="auth-steps" aria-label="Steps to a new password">
-            {STEPS.map((label, index) => {
+          <ol className="auth-steps" aria-label={name}>
+            {steps.map((label, index) => {
               const number = index + 1;
               const state = number < step ? "done" : number === step ? "current" : "todo";
 
