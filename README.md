@@ -528,6 +528,10 @@ flowchart TD
 
 **How the pause works.** The graph uses a checkpointer (`backend/retriever/graph_store.py`) with `durability="exit"`, so it writes once, when a run pauses or ends, never per node or per token. Each question runs on its own new thread. A paused thread is stored as one encrypted row in `graph_threads`, so it survives restarts. Any other thread is deleted when it finishes. The user's decision reaches `HistoryService.ResolveFactProposal` through `POST /api/facts/proposals/{thread_id}`, which resumes the graph with `Command(resume=...)`. Forgetting or deleting the question, or deleting the chat, removes its proposal and its paused thread.
 
+## Passwords from data leaks
+
+When a password is chosen (sign-up, change, reset by mail), very common ones are refused, and so are those found in a leak of another website. The lookup asks the free Have I Been Pwned service with the first 5 characters of the password's SHA-1 hash only and compares its answer here, so the service cannot tell which password was meant; nothing about it is logged. If the service does not answer within about 2 seconds the password is accepted. `PWNED_CHECK=false` turns the lookup off.
+
 ## Confirming an email address
 
 Off by default. With `EMAIL_VERIFICATION=true` (`backend/orchestrator/.env`) a new account gets a mail with a link that works once, for 24 hours. Until it is opened the account can log in and read, but whatever asks an AI provider is refused with `403`: chat questions, uploads, the study tools, journal summaries, spending types, memory search and continued chats. A banner on every page says so and sends a new link. Accounts made before the setting was turned on are not asked. The link is spent by a button on `/verify-email`, not by opening the page, so a mail scanner cannot use it up, and only its hash is stored. Resetting the password by mail confirms the address too. It uses the same SMTP settings as "Forgot password"; without them the link is printed in the terminal in development, and with `APP_ENV=production` the app refuses to start.

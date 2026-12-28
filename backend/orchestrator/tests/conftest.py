@@ -29,6 +29,9 @@ os.environ["SIGNUP_CODE"] = ""
 os.environ["EMAIL_VERIFICATION"] = "false"
 os.environ["SMTP_HOST"] = ""
 
+# No password is looked up at an outside service
+os.environ["PWNED_CHECK"] = "false"
+
 # The limits are counted in memory, even when a .env file names a Redis
 os.environ["REDIS_URL"] = ""
 

@@ -26,7 +26,7 @@ from rate_limit import (
     too_many,
 )
 from models import PasswordReset, User
-from passwords import is_common
+from passwords import is_common, is_leaked
 from auth import (
     DUMMY_PASSWORD_HASH,
     SESSION_COOKIE_NAME,
@@ -167,11 +167,7 @@ def reset_password(
         raise HTTPException(status_code=400, detail=BAD_LINK)
 
     # A weak password is refused without spending the link, so another can be chosen
-    if is_common(data.new_password):
-        raise HTTPException(
-            status_code=400,
-            detail="That password is too common. Choose one that is harder to guess.",
-        )
+    refuse_weak(data.new_password)
 
     user.password_hash = hash_password(data.new_password)
     db.query(PasswordReset).filter(PasswordReset.user_id == user.id).delete()  # an administrator's reset is over too
@@ -187,6 +183,19 @@ def reset_password(
     logger.info("Password reset by link: user=%s signed_out=%d", user.id, ended)
 
     return {"message": "Password changed. You can log in with it now."}
+
+
+def refuse_weak(password: str) -> None:
+    """For every place a password is chosen."""
+
+    if is_common(password):
+        raise HTTPException(status_code=400, detail="That password is too common. Choose one that is harder to guess.")
+
+    if is_leaked(password):
+        raise HTTPException(
+            status_code=400,
+            detail="That password is known from a data leak of another website. Choose one you use nowhere else.",
+        )
 
 
 def clean_username(raw: str) -> str:
@@ -231,11 +240,7 @@ def signup(
     if code and not hmac.compare_digest(data.invite_code.strip().encode(), code.encode()):
         raise HTTPException(status_code=403, detail="An invite code is needed to sign up.")
 
-    if is_common(data.password):
-        raise HTTPException(
-            status_code=400,
-            detail="That password is too common. Choose one that is harder to guess."
-        )
+    refuse_weak(data.password)
 
     username = clean_username(data.username)
 
@@ -382,17 +387,13 @@ def change_password(
 
     password_change_limiter.reset(user.id)
 
-    if is_common(data.new_password):
-        raise HTTPException(
-            status_code=400,
-            detail="That password is too common. Choose one that is harder to guess.",
-        )
-
     if data.new_password == data.current_password:
         raise HTTPException(
             status_code=400,
             detail="Choose a password that is different from your current one.",
         )
+
+    refuse_weak(data.new_password)
 
     user.password_hash = hash_password(data.new_password)
     db.query(PasswordReset).filter(PasswordReset.user_id == user.id).delete()
