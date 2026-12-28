@@ -23,12 +23,15 @@ proposal and its thread (facts_repo.drop_sources).
 
 import base64
 import json
+import logging
 from typing import Any
 
 from langgraph.checkpoint.memory import InMemorySaver
 
 from database import SessionLocal
 from models import GraphThread
+
+logger = logging.getLogger("graph_store")
 
 
 # ---------- A JSON form of the saver's in-memory data ----------
@@ -73,6 +76,41 @@ def _decode(value: Any) -> Any:
         return {_decode(k): _decode(v) for k, v in inner}
 
     raise ValueError(f"Unknown stored value kind {kind!r}")
+
+
+def mentions(value: Any, text: bytes) -> bool:
+    """Whether a decoded thread holds these bytes anywhere. The state itself is packed, with its texts as they are."""
+
+    if isinstance(value, bytes):
+        return text in value
+
+    if isinstance(value, str):
+        return text in value.encode()
+
+    if isinstance(value, dict):
+        return any(mentions(key, text) or mentions(item, text) for key, item in value.items())
+
+    return isinstance(value, (list, tuple)) and any(mentions(item, text) for item in value)
+
+
+def threads_of(user_id: str) -> list[str]:
+    """The stored threads whose state is of this user. The table names no user, and runs that were stopped half-way
+    used to be kept without a proposal that does. Slow (it opens every thread): only for deleting an account."""
+
+    found = []
+
+    with SessionLocal() as db:
+        for (thread_id,) in db.query(GraphThread.thread_id).all():
+            try:
+                raw = db.query(GraphThread.data).filter(GraphThread.thread_id == thread_id).scalar()
+
+                if raw and mentions(_decode(json.loads(raw)), user_id.encode()):
+                    found.append(thread_id)
+            except Exception as error:
+                # One damaged row must not stop the deletion of an account
+                logger.error("A stored thread could not be read (%s)", type(error).__name__)
+
+    return found
 
 
 class TurnSaver(InMemorySaver):

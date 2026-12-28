@@ -1,5 +1,6 @@
 """Deleting an account: nothing of the user is left here, and another user loses nothing."""
 
+import asyncio
 import json
 import uuid
 from types import SimpleNamespace
@@ -80,6 +81,92 @@ def test_only_the_users_own_data_goes_from_every_table_and_the_index(db, index):
     assert left(db, index) == before
     user_erase.erase_stored("alice")  # safe to repeat
     assert left(db, index) == before
+
+
+def test_the_old_tables_of_the_records_service_are_emptied_too(db):
+    """The import into the records service left them here, and no model names them."""
+
+    from sqlalchemy import text
+
+    for name in user_erase.MOVED_TABLES:
+        db.execute(text(f"CREATE TABLE {name} (id TEXT, user_id TEXT)"))
+        db.execute(text(f"INSERT INTO {name} VALUES ('1', 'alice'), ('2', 'bob')"))
+    db.commit()
+
+    try:
+        user_erase.erase_stored("alice")
+        assert [db.execute(text(f"SELECT user_id FROM {name}")).scalars().all() for name in user_erase.MOVED_TABLES] == [["bob"]] * 4
+    finally:
+        for name in user_erase.MOVED_TABLES:
+            db.execute(text(f"DROP TABLE {name}"))
+        db.commit()
+
+
+async def stopped_run(user):
+    """What _keep_if_paused gets when the user pressed stop, or when facts wait for an answer."""
+
+    from typing import TypedDict
+
+    from langgraph.graph import START, StateGraph
+    from langgraph.types import interrupt
+
+    from graph_store import saver
+
+    class State(TypedDict, total=False):
+        user_id: str
+        pause: bool
+
+    async def first(_state):
+        return {}
+
+    async def second(state):
+        if state["pause"]:
+            interrupt("facts")
+        await asyncio.sleep(30)
+
+    graph = StateGraph(State)
+    graph.add_node("first", first)
+    graph.add_node("second", second)
+    graph.add_edge(START, "first")
+    graph.add_edge("first", "second")
+    ready = graph.compile(checkpointer=saver)
+
+    async def go(thread, pause):
+        config = {"configurable": {"thread_id": thread}}
+        task = asyncio.create_task(ready.ainvoke({"user_id": user, "pause": pause}, config, durability="exit"))
+        await asyncio.wait({task}, timeout=0.3)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        return ready, saver, config
+
+    return go
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_run_is_not_kept_and_a_waiting_one_is(db):
+    from turn import run
+
+    go = await stopped_run("alice")
+    for thread, pause in (("stopped", False), ("waiting", True)):
+        await run._keep_if_paused(*await go(thread, pause), thread)
+
+    assert [row.thread_id for row in db.query(GraphThread)] == ["waiting"]
+
+
+@pytest.mark.asyncio
+async def test_threads_without_a_proposal_go_with_their_user_only(db):
+    from graph_store import saver
+
+    for user in ("alice-id", "bob-id"):
+        go = await stopped_run(user)
+        await go(user, False)
+        saver.persist(user)  # as it was done before
+    db.add(GraphThread(thread_id="damaged", data="not json"))
+    db.commit()
+
+    user_erase.erase_stored("alice-id")
+
+    assert sorted(row.thread_id for row in db.query(GraphThread)) == ["bob-id", "damaged"]
 
 
 def test_when_the_index_is_down_the_rows_stay_for_the_next_try(db, index, monkeypatch):

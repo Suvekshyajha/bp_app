@@ -199,7 +199,8 @@ async def _keep_if_paused(graph, saver, config: dict, thread_id: str) -> None:
 
     try:
         snapshot = await graph.aget_state(config)
-        paused = bool(snapshot.next)
+        # Not `snapshot.next`: a run that was stopped half-way has a next step too, and nobody would ever resume it
+        paused = bool(snapshot.interrupts)
     except Exception:
         paused = False
 

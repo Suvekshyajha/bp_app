@@ -89,8 +89,8 @@ export function TemporaryChatPage({ onLogout, displayName = "" }: { onLogout: ()
             <h1>Temporary chat</h1>
             <p>Nothing here is saved, and nothing you saved before is used, except documents you tick.</p>
             <ul>
-              <li>It is gone when you leave this page. After an hour without messages, the AI forgets it too.</li>
-              <li>To write a reply, your messages and parts of ticked documents are still sent to outside AI services (Groq and Google).</li>
+              <li>It is gone when you leave this page. If the connection was lost, the server forgets it an hour after your last message.</li>
+              <li>To write a reply, your messages and parts of ticked documents are still sent to outside AI services (such as Groq and Google).</li>
               <li>AI can make mistakes. Nobody monitors chats for emergencies.</li>
             </ul>
           </header>

@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 PAGE = 100
 MAX_NAME_CHARS = 80
+MAX_FAILED_FILES = 3  # in a row: the storage is down, and each try can take long
 _RESERVED = re.compile(r"^(con|prn|aux|nul|com\d|lpt\d)(\.|$)", re.IGNORECASE)  # names Windows cannot save
 
 README = """Your InfoMate data, made on {when} (UTC).
@@ -224,6 +225,7 @@ async def _documents(user_id: str):
     documents = await ingest_client.list_documents(user_id)
     yield "documents.json", _json(documents)
     names = _Names()
+    failed = in_a_row = 0
 
     for document in documents:
         if not document.get("has_original"):
@@ -232,18 +234,30 @@ async def _documents(user_id: str):
         try:
             content = await ingest_client.get_file(user_id, document["id"])
         except ingest_client.IngestError as error:
-            if error.status == 404:
+            # "Not found" is a document deleted meanwhile, but also a file the storage could not give
+            if error.status == 404 and document["id"] not in {one["id"] for one in await ingest_client.list_documents(user_id)}:
                 continue
-            raise
 
+            failed += 1
+            in_a_row += 1
+
+            if in_a_row == MAX_FAILED_FILES:
+                raise
+
+            continue
+
+        in_a_row = 0
         yield names.of("documents/", document["filename"]), content
+
+    if failed:
+        raise RuntimeError("some original files could not be read")  # named in MISSING.txt
 
 
 PARTS = (
     ("your journal, tracker, study cards and spaces", _records),
     ("your remembered facts", _facts),
     ("your chats", _chats),
-    ("your documents", _documents),  # last: the files are the largest
+    ("your documents or their original files", _documents),  # last: the files are the largest
 )
 
 

@@ -265,7 +265,7 @@ export function LoginPage({
                 <strong>Before you sign up</strong>
                 <ul>
                   <li>Your chats and documents are stored encrypted.</li>
-                  <li>Their text is sent to outside AI services (Groq and Google) to create replies.</li>
+                  <li>Their text is sent to outside AI services (such as Groq and Google) to create replies.</li>
                   <li>The AI may recall earlier chats in new ones. You can make it forget, or delete a chat.</li>
                   <li>Nobody monitors chats. In an emergency, contact local emergency services.</li>
                 </ul>

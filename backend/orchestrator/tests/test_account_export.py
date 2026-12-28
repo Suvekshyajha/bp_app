@@ -193,3 +193,19 @@ def test_the_log_holds_no_text(api, alice, world, caplog):  # noqa: F811
 def test_it_is_in_the_security_history(api, alice, world, db):  # noqa: F811
     ask_for(api)
     assert [event.kind for event in db.query(models.SecurityEvent)] == ["data_downloaded"]
+
+
+@pytest.mark.parametrize("deleted, status, missing", [(False, 404, True), (True, 404, False), (False, 500, True)])
+def test_a_file_that_cannot_be_read_is_told_and_the_others_still_come(api, alice, world, fake_ingest, monkeypatch, deleted, status, missing):  # noqa: F811
+    async def get_file(user_id, document_id):
+        if document_id == "1":
+            if deleted:
+                fake_ingest.documents = [one for one in fake_ingest.documents if one["id"] != "1"]
+            raise IngestError(status, "no")
+        return b"content"
+
+    monkeypatch.setattr(account_export.ingest_client, "get_file", get_file)
+    names = opened(ask_for(api)).namelist()
+
+    assert "documents/NOTES.pdf" in names and "documents/notes.pdf" not in names
+    assert ("MISSING.txt" in names) is missing
