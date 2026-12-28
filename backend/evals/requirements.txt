@@ -1,0 +1,9 @@
+# Only for this folder's own .venv, never the app's: ragas needs a newer langchain-core than the retriever has.
+# On Windows install with --only-binary=:all: (one of its packages has no ready-made build for every version).
+ragas==0.4.4
+openai==3.76.1
+google-genai==3.12.0
+httpx==0.29.0
+websockets==17.4
+python-dotenv==1.2.5
+pytest==9.2.0

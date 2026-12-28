@@ -1,0 +1,108 @@
+"""The command with a stand-in app and judge."""
+
+import argparse
+import asyncio
+
+import pytest
+
+import app_client
+import evaluate_rag
+import runs_io
+
+QUESTIONS = [{"id": name, "question": f"{name}?", "reference": "right"} for name in ("a", "b", "c")]
+
+
+class App:
+    def __init__(self, fail_at=None):
+        self.asked, self.fail_at = [], fail_at
+
+    async def ensure_documents(self, _files):
+        return ["doc"]
+
+    async def ask(self, question, _documents):
+        if question == self.fail_at:
+            raise app_client.AppError("stopped")
+        self.asked.append(question)
+        return app_client.Answer("an answer", [{"document": "d.md", "text": "t"}])
+
+
+class Judge:
+    model = "judge"
+
+    def __init__(self, stop_at=None):
+        self.scored, self.stop_at = [], stop_at
+
+    async def score(self, question, _answer, _reference, _contexts):
+        if question == self.stop_at:
+            raise evaluate_rag.OutOfQuota("daily limit")
+        self.scored.append(question)
+        return {**{key: 0.5 for key in runs_io.MEASURES}, "faithfulness": None}
+
+
+@pytest.fixture(autouse=True)
+def small_set(tmp_path, monkeypatch):
+    monkeypatch.setattr(runs_io, "questions", lambda: QUESTIONS)
+    monkeypatch.setattr(runs_io, "RUNS", tmp_path)
+
+
+def run(app, judge, **changes):
+    options = argparse.Namespace(**{"note": "", "limit": None, "only": None, "resume": False, "delay": 0, **changes})
+    return asyncio.run(evaluate_rag.evaluate(options, app, judge))
+
+
+def test_all_questions_are_asked_scored_and_marked_finished():
+    assert run(App(), Judge()) == 0
+    saved = runs_io.latest()
+
+    assert saved["finished"] and saved["total"] == 3 and saved["judge"] == "judge"
+    assert [one["scores"]["faithfulness"] for one in saved["questions"]] == [None] * 3
+    assert saved["questions"][0]["scores"]["context_recall"] == 0.5
+
+
+def test_the_run_is_saved_after_every_question():
+    assert run(App(fail_at="c?"), Judge()) == 1
+    saved = runs_io.latest()
+
+    assert [one["id"] for one in saved["questions"]] == ["a", "b"] and not saved["finished"]
+
+
+def test_resume_skips_finished_questions():
+    run(App(), Judge(stop_at="b?"))
+    assert not runs_io.latest()["finished"]
+    app, judge = App(), Judge()
+
+    assert run(app, judge, resume=True) == 0
+    assert app.asked == [] and judge.scored == ["b?", "c?"]
+    assert runs_io.latest()["finished"]
+
+
+def test_resume_refuses_another_question_set_and_another_judge(monkeypatch):
+    run(App(), Judge(stop_at="b?"))
+    other = Judge()
+    other.model = "other"
+
+    with pytest.raises(SystemExit, match="judge"):
+        run(App(), other, resume=True)
+
+    monkeypatch.setattr(runs_io, "question_set_id", lambda: "changed")
+    with pytest.raises(SystemExit, match="changed"):
+        run(App(), Judge(), resume=True)
+
+
+def test_without_a_judge_the_answers_are_kept_and_can_be_scored_later():
+    assert run(App(), None) == 0
+    saved = runs_io.latest()
+    assert saved["finished"] and saved["judge"] is None
+    assert all(score is None for one in saved["questions"] for score in one["scores"].values())
+
+    app = App()
+    assert run(app, Judge(), resume=True) == 0
+    assert app.asked == [] and runs_io.latest()["judge"] == "judge"
+
+
+def test_only_and_limit_make_a_short_run():
+    run(App(), None, only="b")
+    assert [one["id"] for one in runs_io.latest()["questions"]] == ["b"]
+
+    with pytest.raises(SystemExit):
+        run(App(), None, only="nothing")

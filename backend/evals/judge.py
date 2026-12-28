@@ -1,0 +1,179 @@
+"""The AI judge: the six Ragas scores of one answer. The only file that uses ragas.
+
+    python judge.py --check      # scores a good and an invented answer, and counts the calls and tokens
+
+About 9 calls and 3 more for each passage. Answers are judged by another model than the one that wrote them.
+"""
+
+import argparse
+import asyncio
+import os
+import sys
+import time
+
+GROQ_URL = "https://api.groq.com/openai/v1"  # Groq's OpenAI-compatible address: this ragas takes no Groq client
+
+
+class OutOfQuota(Exception):
+    """The judge's limit is used up: going on would only give missing scores."""
+
+
+class SetupError(Exception):
+    """A setting is missing or wrong. The text says which."""
+
+
+def _status(error: BaseException | None) -> int | None:
+    """The HTTP status behind an error that ragas has wrapped, or None."""
+
+    for _ in range(10):
+        if error is None:
+            return None
+
+        if isinstance(getattr(error, "status_code", None), int):
+            return error.status_code
+
+        error = error.__cause__ or error.__context__
+
+    return None
+
+
+class Judge:
+    def __init__(self, model: str, metrics: dict, usage: dict):
+        self.model, self.metrics, self.usage = model, metrics, usage
+
+    async def score(self, question: str, answer: str, reference: str, contexts: list[str]) -> dict[str, float | None]:
+        """Each score, or None where the judge gave no usable reply. One after the other, to stay under the limits."""
+
+        everything = {"user_input": question, "response": answer, "reference": reference, "retrieved_contexts": contexts}
+        needs = {
+            "faithfulness": ("user_input", "response", "retrieved_contexts"),
+            "answer_relevancy": ("user_input", "response"),
+            "context_precision": ("user_input", "reference", "retrieved_contexts"),
+            "context_recall": ("user_input", "reference", "retrieved_contexts"),
+        }
+        scores: dict[str, float | None] = {}
+
+        for key, metric in self.metrics.items():
+            try:
+                found = await metric.ascore(**{name: everything[name] for name in needs.get(key, everything)})
+                scores[key] = float(found.value)
+            except Exception as error:
+                status = _status(error)
+
+                if status == 429:
+                    raise OutOfQuota("The AI judge's limit is used up.") from None
+
+                if status in (401, 403, 404):  # every score would be missing, and the run would still look finished
+                    raise SetupError(f"Groq refused the judge (HTTP {status}): check EVAL_GROQ_API_KEY and EVAL_JUDGE_MODEL.") from None
+
+                print(f"    {key}: not scored ({type(error).__name__})")
+                scores[key] = None
+
+        return scores
+
+
+def build() -> Judge:
+    """The judge from the settings in .env."""
+
+    key, model = os.getenv("EVAL_GROQ_API_KEY", "").strip(), os.getenv("EVAL_JUDGE_MODEL", "").strip()
+
+    if not key or not model:
+        raise SetupError("EVAL_GROQ_API_KEY and EVAL_JUDGE_MODEL are needed in backend/evals/.env (or use --no-judge).")
+
+    if model == os.getenv("EVAL_ANSWER_MODEL", "openai/gpt-oss-120b").strip():
+        raise SetupError("EVAL_JUDGE_MODEL is the model that writes the answers: choose another, a model is kind to its own work.")
+
+    from openai import AsyncOpenAI
+    from ragas.cache import CacheInterface
+    from ragas.llms import llm_factory
+    from ragas.metrics.collections import AnswerRelevancy, ContextPrecision, ContextRecall, Faithfulness, NoiseSensitivity
+
+    class Kept(CacheInterface):
+        """Both noise scores ask exactly the same questions: the second one uses the first one's replies."""
+
+        def __init__(self):
+            self.found = {}
+
+        def get(self, key):
+            return self.found.get(key)
+
+        def set(self, key, value):
+            self.found[key] = value
+
+        def has_key(self, key):
+            return key in self.found
+
+    usage = {"calls": 0, "tokens": 0}
+
+    async def count(response):
+        if response.request.url.path.endswith("/chat/completions") and response.status_code == 200:
+            await response.aread()
+            usage["calls"] += 1
+            usage["tokens"] += (response.json().get("usage") or {}).get("total_tokens", 0)
+
+    # The client waits as long as Groq says after a 429 of the minute's limit
+    import httpx
+    client = AsyncOpenAI(api_key=key, base_url=GROQ_URL, max_retries=6, timeout=90, http_client=httpx.AsyncClient(event_hooks={"response": [count]}, timeout=90))
+    options = {"provider": "openai", "client": client, "temperature": 0, "max_tokens": 4096}
+    plain, noise = llm_factory(model, **options), llm_factory(model, cache=Kept(), **options)
+
+    metrics = {
+        "faithfulness": Faithfulness(llm=plain),
+        "context_precision": ContextPrecision(llm=plain),
+        "context_recall": ContextRecall(llm=plain),
+        "noise_relevant": NoiseSensitivity(llm=noise),
+        "noise_irrelevant": NoiseSensitivity(llm=noise, mode="irrelevant"),
+    }
+    gemini = os.getenv("EVAL_GEMINI_API_KEY", "").strip()
+
+    if gemini:
+        from google import genai
+        from ragas.embeddings import GoogleEmbeddings
+
+        embeddings = GoogleEmbeddings(client=genai.Client(api_key=gemini), model=os.getenv("EVAL_EMBED_MODEL", "").strip() or "gemini-embedding-001")
+        metrics["answer_relevancy"] = AnswerRelevancy(llm=plain, embeddings=embeddings)
+    else:
+        print("No EVAL_GEMINI_API_KEY: answer relevancy is left out.")
+
+    return Judge(model, metrics, usage)
+
+
+CONTEXTS = [
+    "The Halden Aurora 3 has a warranty of 3 years from the day of purchase. The battery is covered for 1 year.",
+    "The Aurora 2 has a warranty of 2 years. The battery is covered for 6 months.",
+]
+QUESTION = "What warranty does the Aurora 3 have?"
+REFERENCE = "The Aurora 3 has a warranty of 3 years. Its battery is covered for 1 year."
+
+
+async def check() -> int:
+    judge = build()
+    found = []
+
+    for name, answer in (("right", REFERENCE), ("mixed up", "The Aurora 3 has a warranty of 2 years. It also covers damage from water.")):
+        started, before = time.monotonic(), dict(judge.usage)
+        scores = await judge.score(QUESTION, answer, REFERENCE, CONTEXTS)
+        found.append(scores)
+        print(f"{name}: " + ", ".join(f"{key} {'none' if score is None else format(score, '.2f')}" for key, score in scores.items()))
+        print(f"    {judge.usage['calls'] - before['calls']} calls, {judge.usage['tokens'] - before['tokens']} tokens, {time.monotonic() - started:.0f} s")
+
+    right, wrong = found
+    noise = [one["noise_relevant"] if one["noise_relevant"] is None or one["noise_irrelevant"] is None else one["noise_relevant"] + one["noise_irrelevant"] for one in found]
+    good = None not in (right["faithfulness"], wrong["faithfulness"], *noise) and right["faithfulness"] > wrong["faithfulness"] and noise[0] < noise[1]
+    print("The judge can tell them apart." if good else "The judge did NOT tell them apart: try another EVAL_JUDGE_MODEL.")
+
+    return 0 if good else 1
+
+
+if __name__ == "__main__":
+    from dotenv import load_dotenv
+
+    load_dotenv()
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--check", action="store_true", required=True, help="score two fixed examples")
+    parser.parse_args()
+
+    try:
+        sys.exit(asyncio.run(check()))
+    except (SetupError, OutOfQuota) as problem:
+        sys.exit(str(problem))

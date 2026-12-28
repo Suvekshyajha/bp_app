@@ -78,6 +78,28 @@ jobs:
       - name: Test
         run: python -m pytest --durations=10
 
+  # The plain tests of the answer quality command. No ragas, no key: nothing is scored here.
+  evals:
+    name: Answer quality (pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/evals
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the packages the tests need
+        run: grep -E "^(httpx|websockets|python-dotenv|pytest)==" requirements.txt | pip install -r /dev/stdin
+
+      - name: Test
+        run: python -m pytest
+
   # One job definition, run three times: once per service.
   backend:
     name: Backend ${{ matrix.service }}${{ matrix.service == 'retriever' && format(' {0}/2', matrix.shard) || '' }} (pytest)
