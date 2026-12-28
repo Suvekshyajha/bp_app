@@ -32,7 +32,8 @@ class Judge:
     def __init__(self, stop_at=None):
         self.scored, self.stop_at = [], stop_at
 
-    async def score(self, question, _answer, _reference, _contexts):
+    async def score(self, question, _answer, _reference, contexts):
+        assert contexts == ["[d.md]\nt"]  # the judge is told which document a passage is from
         if question == self.stop_at:
             raise evaluate_rag.Unavailable("daily limit")
         self.scored.append(question)

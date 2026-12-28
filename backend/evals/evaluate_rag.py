@@ -21,6 +21,13 @@ from app_client import AppClient, AppError, is_this_machine
 from judge import SetupError, Unavailable, build
 
 
+def passage(part: dict) -> str:
+    """A passage as the judge reads it. With its file name, as the app's model gets it: without one the judge cannot
+    tell the manual of one lamp from the questions about another."""
+
+    return f"[{part['document']}]\n{part['text']}"
+
+
 def _chosen(options) -> list[dict]:
     questions = runs_io.questions()
 
@@ -117,7 +124,7 @@ async def evaluate(options, app, judge, login=None) -> int:
                 continue
 
             print(f"scoring {number}/{len(run['questions'])}: {one['id']}")
-            one["scores"] = runs_io.clean(await judge.score(one["question"], one["answer"], one["reference"], [part["text"] for part in one["contexts"]]))
+            one["scores"] = runs_io.clean(await judge.score(one["question"], one["answer"], one["reference"], [passage(part) for part in one["contexts"]]))
             one["scored"] = True
             runs_io.save(run)
     except (AppError, Unavailable) as problem:

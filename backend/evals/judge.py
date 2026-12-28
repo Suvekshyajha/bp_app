@@ -232,7 +232,8 @@ def build() -> Judge:
     else:
         print("No EVAL_GEMINI_API_KEY: answer relevancy is left out.")
 
-    return Judge(model, metrics, usage)
+    # Part of the name, so a run judged without the file names is not compared or gone on with
+    return Judge(f"{model}, given the file names", metrics, usage)
 
 
 CONTEXTS = [
