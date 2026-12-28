@@ -245,6 +245,8 @@ def build() -> Judge:
     # A folder for each model: ragas looks a reply up by the prompt alone
     kept = llm_factory(model, cache=DiskCacheBackend(str(REPLIES / re.sub(r"[^\w.-]", "_", model))), **options)
 
+    plain = llm_factory(model, **options)
+
     class Noise(NoiseInFewerCalls, NoiseSensitivity):
         pass
 
@@ -255,7 +257,8 @@ def build() -> Judge:
         says_not_found: bool
 
     async def ask(prompt: str) -> bool:
-        return (await kept.agenerate(prompt, Verdict)).says_not_found
+        # Not from the kept replies: a class made inside a function cannot be written to disk, and it is one short call
+        return (await plain.agenerate(prompt, Verdict)).says_not_found
 
     metrics = {
         "faithfulness": Faithfulness(llm=kept),
@@ -274,7 +277,7 @@ def build() -> Judge:
         embeddings = GoogleEmbeddings(client=genai.Client(api_key=gemini), model=os.getenv("EVAL_EMBED_MODEL", "").strip() or "gemini-embedding-001")
         # Not from the kept replies: it asks the same thing three times to get three different questions. Last, so an
         # interrupted question never repeats it
-        metrics["answer_relevancy"] = AnswerRelevancy(llm=llm_factory(model, **options), embeddings=embeddings)
+        metrics["answer_relevancy"] = AnswerRelevancy(llm=plain, embeddings=embeddings)
     else:
         print("No EVAL_GEMINI_API_KEY: answer relevancy is left out.")
 
