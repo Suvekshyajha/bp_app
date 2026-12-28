@@ -66,3 +66,11 @@ def test_a_search_that_found_nothing_scores_zero():
         "context_precision": 0.0, "context_recall": 0.0, "faithfulness": None, "noise_relevant": None,
     }
     assert precision.asked == []
+
+
+def test_the_message_says_which_limit_and_not_whose():
+    text = ("Rate limit reached for model `m` in organization `org_secret` service tier `on_demand` on requests per day (RPD): "
+            "Limit 100, Used 100, Requested 1. Please try again in 14m24.5s. Need more?")
+
+    assert judge._which_limit(text) == " It is the limit of requests per day (RPD): 100 of 100 used. Free again in 14m24.5s."
+    assert judge._which_limit("something else") == ""

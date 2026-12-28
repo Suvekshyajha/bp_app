@@ -32,6 +32,16 @@ class SetupError(Exception):
 NO_ANSWER = ("APIConnectionError", "TransportError")
 
 
+def _which_limit(text: str) -> str:
+    """Which limit, from Groq's own words. Only the numbers: its text also names the organization."""
+
+    found = re.search(r"on ([\w ]+ \(\w+\)): Limit (\d+), Used (\d+)", text)
+    again = re.search(r"try again in ((?:\d+(?:\.\d+)?(?:h|ms|m|s))+)", text)
+
+    return (f" It is the limit of {found[1]}: {found[3]} of {found[2]} used." if found else "") + (
+        f" Free again in {again[1]}." if again else "")
+
+
 def _stops(error: BaseException, measure: str) -> Exception | None:
     """What to stop the run with, or None when only this one score is lost (an unusable or too long reply).
     Ragas wraps the errors of both services, so the cause is looked for behind them."""
@@ -51,7 +61,7 @@ def _stops(error: BaseException, measure: str) -> Exception | None:
 
         if isinstance(status, int):
             if status == 429:
-                return Unavailable(f"A limit of the AI judge is used up (scoring {measure}).")
+                return Unavailable(f"A limit of {'Gemini' if gemini else 'the AI judge'} is used up (scoring {measure}).{_which_limit(str(current))}")
             if status >= 500:
                 return Unavailable(f"The AI judge's service has a problem (HTTP {status}, scoring {measure}).")
             if status in (401, 403, 404) or (gemini and status == 400):  # Gemini says 400 for a wrong key
