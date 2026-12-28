@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { whenYes } from "../services/confirm";
 import { getIdentity } from "../services/identity";
-import { ChartIcon, ChatIcon, FileIcon, JournalIcon, LockIcon, PlusIcon, PulseIcon, SearchIcon, StudyIcon, UsersIcon, WalletIcon } from "./Icons";
+import { ChartIcon, ChatIcon, FileIcon, JournalIcon, LockIcon, PlusIcon, PulseIcon, QualityIcon, SearchIcon, StudyIcon, UsersIcon, WalletIcon } from "./Icons";
 
 interface Place {
   label: string;
@@ -29,6 +29,7 @@ const PLACES: Place[] = [
 const ADMIN_PLACES: Place[] = [
   { label: "Usage", about: "People and their use", words: "admin users", to: "/usage", icon: <UsersIcon /> },
   { label: "System", about: "How the services are doing", words: "admin metrics status", to: "/system", icon: <PulseIcon /> },
+  { label: "Quality", about: "How good the answers are", words: "admin ragas scores judge evaluation", to: "/quality", icon: <QualityIcon /> },
 ];
 
 // Every typed word has to start a word of the place. Names come before descriptions.

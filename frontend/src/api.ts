@@ -1,4 +1,5 @@
 import type { RatedKind, Rating, RatingReason } from "./services/studyRating";
+import type { QualityQuestion, QualityRun, QualityRunDetail, Review } from "./services/quality";
 import type { ServiceAnswer } from "./services/systemMetrics";
 import { API_BASE_URL } from "./config";
 import { trackerChanged } from "./services/trackerChanges";
@@ -273,6 +274,21 @@ export async function getAdminUsers(): Promise<AdminUsers> {
 // The numbers of every service, asked by the server
 export async function getSystemMetrics(): Promise<ServiceAnswer[]> {
   return (await getJson<{ services: ServiceAnswer[] }>("/api/admin/metrics")).services;
+}
+
+// Test runs of the answers about documents (invented questions only), newest first
+export async function getQualityRuns(): Promise<QualityRun[]> {
+  return (await getJson<{ runs: QualityRun[] }>("/api/admin/quality")).runs;
+}
+
+export function getQualityRun(id: string): Promise<QualityRunDetail> {
+  return getJson<QualityRunDetail>("/api/admin/quality/" + encodeURIComponent(id));
+}
+
+// The answer comes back with the AI judge's scores, which are hidden until then
+export async function saveQualityReview(run: string, question: string, review: Review): Promise<QualityQuestion> {
+  const path = "/api/admin/quality/" + encodeURIComponent(run) + "/questions/" + encodeURIComponent(question) + "/review";
+  return (await sendJson<QualityQuestion>("PUT", path, review))!;
 }
 
 const adminPath = (id: string, action: string) => "/api/admin/users/" + encodeURIComponent(id) + "/" + action;

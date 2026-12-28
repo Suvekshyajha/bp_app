@@ -22,6 +22,7 @@ const LOAD = {
   Study: () => import("./pages/StudyPage").then((page) => ({ default: page.StudyPage })),
   Expense: () => import("./pages/ExpensePage").then((page) => ({ default: page.ExpensePage })),
   System: () => import("./pages/SystemPage").then((page) => ({ default: page.SystemPage })),
+  Quality: () => import("./pages/QualityPage").then((page) => ({ default: page.QualityPage })),
   Usage: () => import("./pages/UsagePage").then((page) => ({ default: page.UsagePage })),
   ForgotPassword: () => import("./pages/ForgotPasswordPage").then((page) => ({ default: page.ForgotPasswordPage })),
   ResetPassword: () => import("./pages/ResetPasswordPage").then((page) => ({ default: page.ResetPasswordPage })),
@@ -35,6 +36,7 @@ const JournalPage = lazy(LOAD.Journal);
 const StudyPage = lazy(LOAD.Study);
 const ExpensePage = lazy(LOAD.Expense);
 const SystemPage = lazy(LOAD.System);
+const QualityPage = lazy(LOAD.Quality);
 const UsagePage = lazy(LOAD.Usage);
 const ForgotPasswordPage = lazy(LOAD.ForgotPassword);
 const ResetPasswordPage = lazy(LOAD.ResetPassword);
@@ -191,6 +193,7 @@ export default function App() {
         />
         {/* Only an administrator has these pages; the server answers 404 to anyone else as well */}
         <Route path="/system" element={gate((me) => (me.isAdmin ? <SystemPage displayName={me.displayName} onLogout={logOut} /> : <Navigate to="/chat" replace />))} />
+        <Route path="/quality" element={gate((me) => (me.isAdmin ? <QualityPage displayName={me.displayName} onLogout={logOut} /> : <Navigate to="/chat" replace />))} />
         <Route path="/usage" element={gate((me) => (me.isAdmin ? <UsagePage displayName={me.displayName} onLogout={logOut} /> : <Navigate to="/chat" replace />))} />
         <Route path="*" element={<Navigate to={identity ? (identity.mustChangePassword ? "/account" : "/chat") : "/login"} replace />} />
       </Routes>

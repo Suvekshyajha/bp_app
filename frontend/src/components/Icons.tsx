@@ -133,6 +133,12 @@ export function ChartIcon() {
   );
 }
 
+export const QualityIcon = () => (
+  <Icon>
+    <path d="M12 4v16M8 20h8M5 7h14M5 7l-3 7h6zM19 7l-3 7h6z" />
+  </Icon>
+);
+
 export const PulseIcon = () => (
   <Icon>
     <path d="M3 12h4l3-7 4 14 3-7h4" />

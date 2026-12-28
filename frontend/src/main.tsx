@@ -7,6 +7,7 @@ import "./index.css";
 import "./study.css";
 import "./insights.css";
 import "./system.css";
+import "./quality.css";
 import "./spaces.css";
 import "./touches.css";
 import { applyTheme, initialTheme } from "./services/theme";

@@ -1,7 +1,7 @@
 import type { MouseEvent, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { getIdentity } from "../services/identity";
-import { ChartIcon, ChatIcon, FileIcon, JournalIcon, PulseIcon, StudyIcon, UsersIcon, WalletIcon } from "./Icons";
+import { ChartIcon, ChatIcon, FileIcon, JournalIcon, PulseIcon, QualityIcon, StudyIcon, UsersIcon, WalletIcon } from "./Icons";
 
 const LINKS: { id: string; to: string; label: string; icon: ReactNode; admin?: true }[] = [
   { id: "chat", to: "/chat", label: "Chat", icon: <ChatIcon /> },
@@ -13,6 +13,7 @@ const LINKS: { id: string; to: string; label: string; icon: ReactNode; admin?: t
   // Shown only to an administrator (the server refuses anyone else on its own)
   { id: "usage", to: "/usage", label: "Usage", icon: <UsersIcon />, admin: true },
   { id: "system", to: "/system", label: "System", icon: <PulseIcon />, admin: true },
+  { id: "quality", to: "/quality", label: "Quality", icon: <QualityIcon />, admin: true },
 ];
 
 // The links to every page, the same in every sidebar. `compact` puts them in two columns, to leave room for the chats.

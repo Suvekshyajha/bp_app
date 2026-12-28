@@ -18,7 +18,9 @@ from sqlalchemy.orm import Session
 from auth import end_all_sessions, hash_password, is_admin, require_admin
 from database import get_db
 from models import AdminUser, BlockedUser, PasswordReset, User, UserSession
-from rate_limit import chat_daily_limiter, login_account_limiter
+from rate_limit import chat_daily_limiter, login_account_limiter, quality_limiter, too_many
+import quality_reviews
+import quality_runs
 import security_log
 import system_metrics
 
@@ -103,6 +105,53 @@ async def read_metrics(admin: User = Depends(require_admin)):
     """The numbers of all services together: counts and times only."""
 
     return {"services": await system_metrics.collect()}
+
+
+# ---------- Answer quality: test runs with invented questions, never a user's chat ----------
+
+def quality_admin(admin: User = Depends(require_admin)) -> User:
+    allowed, retry_after = quality_limiter.allow(admin.id)
+
+    if not allowed:
+        raise too_many(retry_after, "requests for the quality page")
+
+    return admin
+
+
+def _run(run_id: str) -> dict:
+    found = quality_runs.one(run_id)
+
+    if found is None:
+        raise HTTPException(status_code=404, detail="No such run.")
+
+    return found
+
+
+@router.get("/quality")
+def list_quality_runs(admin: User = Depends(quality_admin), db: Session = Depends(get_db)):
+    return {"runs": quality_reviews.summaries(db, admin.id, quality_runs.listed())}
+
+
+@router.get("/quality/{run_id}")
+def read_quality_run(run_id: str, admin: User = Depends(quality_admin), db: Session = Depends(get_db)):
+    return quality_reviews.detail(db, admin.id, _run(run_id))
+
+
+@router.put("/quality/{run_id}/questions/{question_id}/review")
+def review_answer(
+    run_id: str, question_id: str, review: quality_reviews.Review,
+    admin: User = Depends(quality_admin), db: Session = Depends(get_db),
+):
+    """Save this administrator's judgement; the answer comes back with the AI judge's scores."""
+
+    run = _run(run_id)
+
+    if all(one["id"] != question_id for one in run["questions"]):
+        raise HTTPException(status_code=404, detail="No such question.")
+
+    quality_reviews.save(db, admin.id, run_id, question_id, review)
+
+    return next(one for one in quality_reviews.detail(db, admin.id, run)["questions"] if one["id"] == question_id)
 
 
 @router.post("/users/{user_id}/block")

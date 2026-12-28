@@ -344,6 +344,9 @@ verify_mail_limiter = SlidingWindowRateLimiter(
 # The devices and the security history on the account page, per user
 account_limiter = SlidingWindowRateLimiter(max_events=int(os.getenv("ACCOUNT_RATE_LIMIT", "60")), window_seconds=60)
 
+# The administrator's Quality page, per administrator
+quality_limiter = SlidingWindowRateLimiter(max_events=int(os.getenv("QUALITY_RATE_LIMIT", "60")), window_seconds=60)
+
 
 def use_shared_ai() -> None:
     """Count one request that asks the language model towards the app's day, or refuse it with a 429.

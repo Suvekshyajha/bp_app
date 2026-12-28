@@ -1,0 +1,200 @@
+"""The saved quality runs and judging them by hand: who may, what is read from the files, and what stays hidden."""
+
+import json
+
+import pytest
+
+import quality_runs
+import rate_limit
+from quality_reviews import agreement
+from tests.test_admin import (  # noqa: F401 (fixtures)
+    ADMIN, ORIGIN, OTHER_ADMIN, USER, api, clean_limiters, db, login, make, plain_cookies,
+)
+
+RUN = "20261228-100000"
+REVIEW = {"correct": "yes", "grounded": "partly", "relevant": "yes", "found": "no"}
+SCORES = {
+    "faithfulness": 0.9, "answer_relevancy": 0.8, "context_precision": 1.0,
+    "context_recall": 0.1, "noise_relevant": 0.2, "noise_irrelevant": None,
+}
+
+
+def question(name, **scores):
+    return {
+        "id": name, "question": f"{name}?", "answer": f"SECRET answer {name}", "reference": "right",
+        "contexts": [{"document": "leave.md", "text": "SECRET passage"}], "scores": {**SCORES, **scores},
+    }
+
+
+def run(**changes):
+    return {
+        "version": 1, "started": "2026-12-28T10:00:00Z", "finished": True, "note": "", "judge": "judge-a",
+        "question_set": "abc", "total": 2, "questions": [question("one"), question("two", faithfulness=None)], **changes,
+    }
+
+
+@pytest.fixture(autouse=True)
+def folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("QUALITY_RUNS_DIR", str(tmp_path))
+    rate_limit.quality_limiter._events.clear()
+    return tmp_path
+
+
+def put(folder, name=RUN, content=None):
+    (folder / f"{name}.json").write_text(content if isinstance(content, str) else json.dumps(content or run()), encoding="utf-8")
+
+
+def judge(api, body=REVIEW, run_id=RUN, name="one"):  # noqa: F811
+    return api.put(f"/api/admin/quality/{run_id}/questions/{name}/review", json=body, headers={"Origin": ORIGIN})
+
+
+# ---------- Who ----------
+
+def test_only_an_administrator_reads_or_judges(api, db, folder):  # noqa: F811
+    put(folder)
+    make(db, USER)
+
+    for expected in (401, 404):
+        assert api.get("/api/admin/quality").status_code == expected
+        assert api.get(f"/api/admin/quality/{RUN}").status_code == expected
+        assert judge(api).status_code == expected
+        login(api, USER)
+
+
+@pytest.fixture
+def boss(api, db):  # noqa: F811
+    make(db, ADMIN)
+    login(api, ADMIN)
+    return api
+
+
+# ---------- The files ----------
+
+def test_newest_first_and_at_most_twenty(boss, folder):
+    for day in range(1, 26):
+        put(folder, f"202612{day:02}-100000")
+
+    ids = [one["id"] for one in boss.get("/api/admin/quality").json()["runs"]]
+
+    assert len(ids) == 20 and ids[0] == "20261225-100000" and ids == sorted(ids, reverse=True)
+
+
+@pytest.mark.parametrize("content", [
+    "{half", "[]", "null", run(version=2), run(questions=[question("a", faithfulness=7)]), run(questions=[question("a", faithfulness="high")]),
+    run(questions=[question("a", faithfulness=True)]), run(questions=[question("a"), question("a")]), run(questions="x"), run(started="soon"),
+    run(note=5), run(total="many"), "[" * 100_000, run(note="x" * 3_000_000),
+])
+def test_a_broken_or_foreign_file_is_skipped(boss, folder, content):
+    put(folder)
+    put(folder, "20261229-100000", content)
+    put(folder, "notes")
+
+    assert [one["id"] for one in boss.get("/api/admin/quality").json()["runs"]] == [RUN]
+    assert boss.get("/api/admin/quality/20261229-100000").status_code == 404
+
+
+def test_no_folder_is_an_empty_list(boss, monkeypatch, tmp_path):
+    monkeypatch.setenv("QUALITY_RUNS_DIR", str(tmp_path / "missing"))
+
+    assert boss.get("/api/admin/quality").json() == {"runs": []}
+
+
+def test_the_list_holds_means_and_no_answers(boss, folder):
+    put(folder)
+    reply = boss.get("/api/admin/quality")
+    found = reply.json()["runs"][0]
+
+    assert "SECRET" not in reply.text and "questions" not in found
+    assert found["means"]["faithfulness"] == {"mean": 0.9, "scored": 1}
+    assert found["means"]["noise_irrelevant"] == {"mean": None, "scored": 0}
+    assert (found["done"], found["total"], found["reviewed"]) == (2, 2, 0)
+    assert reply.headers["cache-control"] == "no-store"
+
+
+# ---------- Judging ----------
+
+def test_scores_are_hidden_until_judged(boss, folder):
+    put(folder)
+    before = boss.get(f"/api/admin/quality/{RUN}").json()["questions"]
+
+    assert [(one["scores"], one["review"]) for one in before] == [(None, None), (None, None)]
+    assert before[0]["answer"] == "SECRET answer one" and before[0]["contexts"][0]["text"] == "SECRET passage"
+
+    saved = judge(boss)
+
+    assert saved.status_code == 200 and saved.json()["scores"] == SCORES and saved.json()["review"] == REVIEW
+    after = boss.get(f"/api/admin/quality/{RUN}").json()["questions"]
+    assert after[0]["scores"] == SCORES and after[1]["scores"] is None
+
+
+def test_judging_again_replaces_the_first(boss, folder):
+    put(folder)
+    judge(boss)
+    judge(boss, {**REVIEW, "correct": "no"})
+    found = boss.get("/api/admin/quality").json()["runs"][0]
+
+    assert found["reviewed"] == 1
+    assert found["reviews"]["correct"] == {"yes": 0, "partly": 0, "no": 1}
+
+
+def test_two_administrators_keep_their_own(boss, db, folder):  # noqa: F811
+    put(folder)
+    judge(boss)
+    make(db, OTHER_ADMIN)
+    login(boss, OTHER_ADMIN)
+
+    assert boss.get(f"/api/admin/quality/{RUN}").json()["questions"][0]["scores"] is None
+    judge(boss, {**REVIEW, "correct": "no"})
+    found = boss.get("/api/admin/quality").json()["runs"][0]
+
+    assert found["reviewed"] == 1
+    assert found["reviews"]["correct"] == {"yes": 1, "partly": 0, "no": 1}
+
+
+@pytest.mark.parametrize("run_id, name, body, status", [
+    ("20260101-000000", "one", REVIEW, 404), (RUN, "three", REVIEW, 404), ("..%2F..%2F.env", "one", REVIEW, 404), ("notes", "one", REVIEW, 404),
+    (RUN, "one", {**REVIEW, "correct": "maybe"}, 422), (RUN, "one", {"correct": "yes"}, 422),
+])
+def test_an_unknown_run_question_or_answer_is_refused(boss, folder, run_id, name, body, status):
+    put(folder)
+    put(folder, "notes")
+
+    assert judge(boss, body, run_id, name).status_code == status
+
+
+def test_a_run_file_that_is_gone_or_shorter_does_not_break_the_page(boss, folder):
+    put(folder)
+    judge(boss)
+    put(folder, content=run(questions=[question("two")]))
+    found = boss.get("/api/admin/quality").json()["runs"][0]
+    assert found["reviewed"] == 0 and found["reviews"]["correct"]["yes"] == 0
+
+    (folder / f"{RUN}.json").unlink()
+    assert boss.get("/api/admin/quality").json() == {"runs": []}
+
+
+def test_agreement_counts_only_answers_with_both(boss, folder):
+    assert agreement([("yes", 0.9), ("yes", 0.5), ("partly", 0.5), ("no", 0.2), ("no", None)]) == {"compared": 4, "agree": 3}
+
+    put(folder)
+    judge(boss)
+    judge(boss, name="two")
+    found = boss.get("/api/admin/quality").json()["runs"][0]["agreement"]
+
+    # one: partly against 0.9; two has no faithfulness score
+    assert found == {
+        "grounded": {"compared": 1, "agree": 0}, "relevant": {"compared": 2, "agree": 2}, "found": {"compared": 2, "agree": 2},
+    }
+
+
+def test_too_many_requests_are_refused(boss, monkeypatch):
+    monkeypatch.setattr(rate_limit.quality_limiter, "max_events", 1)
+
+    assert boss.get("/api/admin/quality").status_code == 200
+    assert boss.get("/api/admin/quality").status_code == 429
+
+
+def test_the_page_reads_the_folder_the_command_writes_to(monkeypatch):
+    monkeypatch.delenv("QUALITY_RUNS_DIR")
+
+    assert quality_runs.folder().parts[-3:] == ("backend", "evals", "runs")

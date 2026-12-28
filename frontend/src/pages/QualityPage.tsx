@@ -1,0 +1,132 @@
+import { useState } from "react";
+import { getQualityRun, getQualityRuns } from "../api";
+import { PageHead } from "../components/PageHead";
+import { WorkspaceShell } from "../components/WorkspaceShell";
+import { Evidence, JudgePanel } from "../components/quality/JudgePanel";
+import { AnswerScores, MeasureTiles, PersonAndAi } from "../components/quality/Scores";
+import { useLoad } from "../hooks/useLoad";
+import { ASKS, MEASURES, comparable, inOrder, scoreText, whenText, type QualityRunDetail } from "../services/quality";
+
+function Questions({ run, onJudge }: { run: QualityRunDetail; onJudge: (id: string) => void }) {
+  return (
+    <section className="system-card" aria-labelledby="quality-questions">
+      <h2 id="quality-questions">Questions</h2>
+      <p className="system-quiet">The weakest answers you have judged come first.</p>
+      <div className="quality-questions">
+        {inOrder(run.questions).map((one) => (
+          <details key={one.id}>
+            <summary>{one.question}<small>{one.review ? `You said it is correct: ${one.review.correct}` : "Not judged yet"}</small></summary>
+            <Evidence item={one} />
+            {one.review ? (
+              <>
+                <h4>Your answers</h4>
+                <p className="system-quiet">{ASKS.map(({ key, text }) => `${text} ${one.review![key]}`).join(" · ")}</p>
+                {one.scores && <><h4>What the AI judge said</h4><AnswerScores scores={one.scores} review={one.review} /></>}
+              </>
+            ) : run.judge && <p className="system-quiet">The AI scores are hidden until you judge it.</p>}
+            <div><button type="button" className="study-button" onClick={() => onJudge(one.id)}>{one.review ? "Judge again" : "Judge this answer"}</button></div>
+          </details>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// How good the answers about documents are: the AI judge's scores and a person's own, for an administrator. Every
+// question and document is invented; nothing a user wrote is on this page.
+export function QualityPage({ onLogout, displayName = "" }: { onLogout: () => void; displayName?: string }) {
+  const [version, setVersion] = useState(0);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [judging, setJudging] = useState<{ startAt: string | null } | null>(null);
+  const list = useLoad("runs", getQualityRuns, onLogout, version);
+  const runs = list.status === "ready" ? list.data : [];
+  const at = Math.max(runs.findIndex(({ id }) => id === picked), 0);
+  const run = runs[at];
+  const before = runs[at + 1];
+  const detail = useLoad(run?.id ?? null, () => getQualityRun(run.id), onLogout, version);
+  const questions = detail.status === "ready" ? detail.data : null;
+
+  return (
+    <WorkspaceShell current="quality" title="Quality" displayName={displayName} onLogout={onLogout}>
+      <main className="library-page system-page quality-page">
+        <div className="system-inner">
+          <PageHead title="Quality" text="How good the answers about documents are. Tested with invented questions: no one's chats are used." />
+
+          {list.status === "loading" && <p className="system-quiet" role="status">Loading the runs…</p>}
+          {list.status === "error" && (
+            <div className="quality-row">
+              <p className="error-message" role="alert">The runs could not be loaded.</p>
+              <button type="button" className="study-button" onClick={() => setVersion((now) => now + 1)}>Try again</button>
+            </div>
+          )}
+          {list.status === "ready" && !run && (
+            <section className="system-card">
+              <h2>No runs yet</h2>
+              <p className="system-quiet">Start the app, then run this in backend/evals. The answers appear here.</p>
+              <code className="quality-command">.venv\Scripts\python evaluate_rag.py</code>
+            </section>
+          )}
+
+          {run && judging && questions && (
+            <JudgePanel
+              run={questions} startAt={judging.startAt} onLogout={onLogout}
+              onSaved={() => setVersion((now) => now + 1)} onClose={() => setJudging(null)}
+            />
+          )}
+
+          {run && !judging && (
+            <>
+              <section aria-labelledby="quality-scores">
+                <h2 id="quality-scores">{run.judge ? "AI judge" : "Answers"}</h2>
+                <p className="system-quiet">
+                  Run of {whenText(run.started)}{run.note && `: ${run.note}`}.{" "}
+                  {run.judge ? `Judged by ${run.judge}.` : "Collected without the AI judge, so only your own judgement is shown."}
+                  {!run.finished && ` It stopped after ${run.done} of ${run.total} questions.`}
+                  {run.judge && before && !comparable(run, before) && " Not compared with the run before: the judge or the test set is different, or one of them did not finish."}
+                </p>
+                {run.judge && <MeasureTiles run={run} before={before} />}
+              </section>
+
+              <section className="system-card" aria-labelledby="quality-person">
+                <h2 id="quality-person">You and the AI judge</h2>
+                <div className="quality-row">
+                  <p className="system-quiet">
+                    You have judged {run.reviewed} of {run.done} answers.{run.judge && " Judging some by hand shows whether the AI judge can be trusted."}
+                  </p>
+                  {run.reviewed < run.done && (
+                    <button type="button" className="study-button study-button--main" disabled={!questions} onClick={() => setJudging({ startAt: null })}>Judge by hand</button>
+                  )}
+                </div>
+                <PersonAndAi run={run} />
+              </section>
+
+              {detail.status === "loading" && <p className="system-quiet" role="status">Loading the answers…</p>}
+              {detail.status === "error" && <p className="error-message" role="alert">The answers of this run could not be loaded.</p>}
+              {questions && <Questions run={questions} onJudge={(id) => setJudging({ startAt: id })} />}
+
+              <section className="system-card" aria-labelledby="quality-runs">
+                <h2 id="quality-runs">All runs</h2>
+                <div className="system-scroll" tabIndex={0} role="group" aria-label="All runs">
+                  <table>
+                    <thead><tr><th scope="col">Run</th>{MEASURES.map(({ key, name }) => <th key={key} scope="col">{name}</th>)}</tr></thead>
+                    <tbody>
+                      {runs.map((one) => (
+                        <tr key={one.id}>
+                          <th scope="row">
+                            <button type="button" className="quality-pick" aria-pressed={one.id === run.id} onClick={() => setPicked(one.id)}>{whenText(one.started)}</button>
+                            {one.note && <small>{one.note}</small>}
+                          </th>
+                          {MEASURES.map(({ key, name }) => <td key={key} data-label={name}>{scoreText(one.means[key].mean)}</td>)}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          )}
+        </div>
+      </main>
+    </WorkspaceShell>
+  );
+}

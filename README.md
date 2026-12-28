@@ -1184,11 +1184,40 @@ python tune_similarity.py                # which RETRIEVAL_MIN_SIMILARITY fits t
 
 The reply checks are simple text rules, so read the replies too. A missed risk message makes `evaluate_replies.py` exit with an error. `tune_similarity.py` only prints a suggestion; the same setting also affects document search when no document is ticked.
 
+### Checking answer quality (Ragas)
+
+`backend/evals` scores the answers about documents, and the administrator's **Quality** page (`/quality`) shows the result. It logs in to the running app as an ordinary test account, uploads five invented documents, asks the questions of `questions.json` in new chats (deleted afterwards) and lets another AI model judge the answers with [Ragas](https://docs.ragas.io). No user's chat is ever read.
+
+Once: sign up an account only for this, then
+
+```powershell
+cd backend/evals
+py -m venv .venv
+.venv\Scripts\python -m pip install --only-binary=:all: -r requirements.txt   # its own environment, never the app's
+copy .env.example .env                       # fill in the account, the judge's key and model
+.venv\Scripts\python judge.py --check        # can this judge tell a right answer from a wrong one?
+```
+
+Then, with the app running:
+
+```powershell
+.venv\Scripts\python evaluate_rag.py --note "new reranking"
+.venv\Scripts\python evaluate_rag.py --no-judge   # only collect the answers: needs no judge key
+.venv\Scripts\python evaluate_rag.py --resume     # go on after a stop, or score a --no-judge run
+```
+
+- **Scores of the AI judge** (0 to 1): faithfulness, answer relevancy, context precision and context recall (higher is better), and noise sensitivity for useful and for unrelated passages (**lower** is better). About 9 calls for each question and 3 more for each passage found.
+- **Judging by hand**: on the page, an administrator answers four questions about each answer with yes, partly or no. The AI's scores of that answer are sent only afterwards. The page then shows how often the two agree; they are never averaged.
+- Runs are files in `backend/evals/runs` (not in git), so the page works where the backend and the files are on one machine (`QUALITY_RUNS_DIR` for another folder). Runs are compared only with the same judge and the same questions and documents.
+- The passages are what the search found. The prompt may leave out the weakest when `DOC_BUDGET_CHARS` is full: a high context recall with an incomplete answer points there.
+
 ### Continuous integration
 
 `.github/workflows/ci.yml` runs on every pull request and on every push to `dev`, `main` or `langraph-implement`:
 
 - **Frontend:** `npm ci`, `npm run lint`, `npm test`, `npm run build` (Node 22).
+
+- **Answer quality:** the plain tests of `backend/evals` (no Ragas, no key, no scoring).
 
 - **Shared package:** runs the `shared_common` tests.
 

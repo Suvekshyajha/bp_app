@@ -133,3 +133,19 @@ class SecurityEvent(Base):
     kind = Column(String, nullable=False)
     device = Column(String, nullable=False)
     at = Column(UTCDateTime, nullable=False)
+
+
+class QualityReview(Base):
+    """An administrator's own judgement of one answer of a quality run (quality_reviews.py). The run itself is a
+    file, and every question in it is invented; each answer here is yes, partly or no, never free text."""
+
+    __tablename__ = "quality_reviews"
+
+    run_id = Column(String, primary_key=True)
+    question_id = Column(String, primary_key=True)
+    admin_id = Column(String, ForeignKey("users.id"), primary_key=True)
+    correct = Column(String, nullable=False)
+    grounded = Column(String, nullable=False)
+    relevant = Column(String, nullable=False)
+    found = Column(String, nullable=False)
+    at = Column(UTCDateTime, nullable=False)
