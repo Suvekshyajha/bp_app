@@ -195,8 +195,27 @@ jobs:
       # set their own test token and temp database in tests/conftest.py.
       # "python -m pytest" adds the service folder to the import path.
       # The service's pytest.ini already sets testpaths = tests.
+      # The help answers are tested against the Redis of docker-compose.yml itself, so its rule that the chat
+      # service may only search is tested too. These passwords exist only inside this job.
+      - name: Start Redis
+        if: matrix.service == 'retriever'
+        working-directory: ${{ github.workspace }}
+        env:
+          REDIS_PASSWORD: ci-admin
+          REDIS_HELP_PASSWORD: ci-help
+        run: |
+          docker compose --profile redis up -d redis
+          for _ in $(seq 30); do
+            docker exec -e REDISCLI_AUTH=ci-admin day2-redis redis-cli ping | grep -q PONG && exit 0
+            sleep 1
+          done
+          docker logs day2-redis
+          exit 1
+
       - name: Test
         env:
+          HELP_CACHE_TEST_URL: ${{ matrix.service == 'retriever' && 'redis://help:ci-help@127.0.0.1:6379/0' || '' }}
+          HELP_CACHE_TEST_ADMIN_URL: ${{ matrix.service == 'retriever' && 'redis://default:ci-admin@127.0.0.1:6379/0' || '' }}
           GROQ_API_KEY: dummy-key-for-tests
           INGEST_SERVICE_TOKEN: dummy-token-for-tests
         # The retriever has the most tests (1,800+). It runs as two jobs: pytest-split gives each job half of

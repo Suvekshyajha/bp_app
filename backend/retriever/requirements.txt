@@ -74,3 +74,5 @@ websockets==17.4
 cryptography==50.0.2
 langgraph==1.2.24
 langchain-core==1.8.5
+redis==8.2.1
+redisvl==0.35.0

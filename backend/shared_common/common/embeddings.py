@@ -274,6 +274,12 @@ def embed_query(text: str) -> dict:
     return made
 
 
+def embed_questions(texts: list[str]) -> list[list[float]]:
+    """Dense vectors of many questions at once, comparable with what embed_query gives for one."""
+
+    return _dense_vectors([QUERY_FORMAT.format(text[:DENSE_MAX_CHARS]) for text in texts], PASSAGE_POLICY)
+
+
 def count_tokens(text: str) -> int:
     """An estimate of the tokens in a text, used for chunk sizes.
 

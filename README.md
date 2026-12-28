@@ -540,9 +540,26 @@ When a password is chosen (sign-up, change, reset by mail), very common ones are
 
 Off by default. With `EMAIL_VERIFICATION=true` (`backend/orchestrator/.env`) a new account gets a mail with a link that works once, for 24 hours. Until it is opened the account can log in and read, but whatever asks an AI provider is refused with `403`: chat questions, uploads, the study tools, journal summaries, spending types, memory search, facts written by hand, saved journal entries and continued chats. A banner on every page says so and sends a new link. Accounts made before the setting was turned on are not asked. The link is spent by a button on `/verify-email`, not by opening the page, so a mail scanner cannot use it up, and only its hash is stored. Resetting the password by mail confirms the address too. It uses the same SMTP settings as "Forgot password"; without them the link is printed in the terminal in development, and with `APP_ENV=production` the app refuses to start.
 
+## Help answers from Redis (RedisVL)
+
+Questions about using the app itself ("How do I upload a document?") can be answered with text written by us, found by meaning in Redis, with no call to the language model. It is off unless `HELP_CACHE_URL` is set.
+
+**What is in Redis:** the counts of the rate limits (keyed hashes) and the help questions from `backend/retriever/help_answers.py`. Nothing else, and never anything personal: no question of a user, no answer of the AI, no embedding of either (a text can partly be worked out from its embedding), no document, journal entry, record, fact, name, email or session.
+
+**How that is enforced**
+
+- The chat service signs in as the Redis user `help`, which may search the keys `help:*` and nothing else. Redis itself refuses it every write and every other read, so a mistake in the code cannot store a user's text.
+- Redis gives back only the name of an answer; the text comes from the code. Whoever changes Redis cannot put words into the app.
+- `HELP_CACHE_URL` is refused when it names the main user, has no password, or is an unencrypted address on another machine.
+- Redis listens on this computer only, runs as an ordinary user without privileges on a read-only file system, and keeps no slow log (it would hold what was searched).
+- Only a short how-to question that names a part of the app is looked up; one with a number, an address or words about loss or health never is. Chosen documents, web search and **Regenerate** skip it.
+- `tests/test_help_cache_redis.py` checks all this against a real Redis started from `docker-compose.yml`, also in CI.
+
+**Turning it on:** set `REDIS_PASSWORD` and `REDIS_HELP_PASSWORD` (another one, letters and digits only) in the `.env` of the project root, and `HELP_CACHE_URL=redis://help:<REDIS_HELP_PASSWORD>@127.0.0.1:6379/0` in `backend/retriever/.env`. `run-all.ps1` then loads the answers; by hand it is `python help_cache.py` in `backend/retriever`, needed again after `help_answers.py` changes. `tune_help.py` measures `HELP_CACHE_MAX_DISTANCE`.
+
 ## Rate limits
 
-All limits are sliding windows kept in the orchestrator's memory. With `REDIS_URL` set, the ones longer than a minute are counted in Redis too, so a restart does not give them back; a limit is reached when either count says so, and when Redis is down the count in memory goes on alone. Redis holds only these counts: every key is a keyed hash (no address, email or user id) and expires with its window. Changing `REDIS_URL` starts the counts again. To run Redis locally, set `REDIS_PASSWORD` in the `.env` of the project root and the same password in `REDIS_URL` (`backend/orchestrator/.env`); `run-all.ps1` then starts it. Over a limit the answer is `429` with a `Retry-After` header and a readable message (the login page shows it).
+All limits are sliding windows kept in the orchestrator's memory. With `REDIS_URL` set, the ones longer than a minute are counted in Redis too, so a restart does not give them back; a limit is reached when either count says so, and when Redis is down the count in memory goes on alone. Of the limits Redis holds only these counts: every key is a keyed hash (no address, email or user id) and expires with its window. Changing `REDIS_URL` starts the counts again. To run Redis locally, set `REDIS_PASSWORD` in the `.env` of the project root and the same password in `REDIS_URL` (`backend/orchestrator/.env`); `run-all.ps1` then starts it. Over a limit the answer is `429` with a `Retry-After` header and a readable message (the login page shows it).
 
 | Limit | Default | Setting |
 |---|---|---|

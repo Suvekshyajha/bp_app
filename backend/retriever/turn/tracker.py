@@ -31,6 +31,7 @@ import chat_title
 import memory_chat
 import facts
 import facts_repo
+import help_cache
 import journal_dates
 import journal_update
 import llm
@@ -325,6 +326,18 @@ async def _budget_first(state: TurnState) -> dict | None:
     return {"tracker": {"kind": "say", "text": said["text"], "card_list_ids": said["list_ids"]}}
 
 
+async def _help(state: TurnState) -> dict | None:
+    """A question about using the app gets our own text (help_cache), with no model call. Not when documents are
+    chosen or the web was asked for, and not for a new answer: whoever regenerates wants the model's."""
+
+    if state.get("document_ids") or state.get("regenerate") or state.get("web_mode") or care.looks_at_risk(state["query"]):
+        return None
+
+    text = await asyncio.to_thread(help_cache.answer, state["query"])
+
+    return {"tracker": {"kind": "say", "text": text}} if text else None
+
+
 # Words that say a message is about the user's records, so it must not be answered by the model alone
 _ABOUT_RECORDS = re.compile(
     r"\b(?:journal|tracker|budget|expenses?|checklist|list|spend|spending|spent|paid|bought|tick|untick|workout|diary)\b", re.IGNORECASE,
@@ -341,7 +354,7 @@ async def node_read_tracker(state: TurnState) -> dict:
     a message that is about records gets this fixed text (nothing saved), every other one is ordinary chat."""
 
     try:
-        return await _budget_first(state) or await _delete_and_more(state) or await _read_with_side(state)
+        return await _budget_first(state) or await _delete_and_more(state) or await _help(state) or await _read_with_side(state)
     except records_client.RecordsUnavailable:
         message = state["query"]
 

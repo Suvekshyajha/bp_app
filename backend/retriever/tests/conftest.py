@@ -26,6 +26,7 @@ os.environ["FACTS_ENABLED"] = "false"
 os.environ["CHAT_TITLES_ENABLED"] = "false"  # another model call: off unless a test turns it on
 # The cross-encoder downloads a model: off unless a test turns it on
 os.environ["RERANK_ENABLED"] = "false"
+os.environ["HELP_CACHE_URL"] = ""  # the developer's own Redis must not reach the tests
 os.environ["UNDERSTAND_ENABLED"] = "false"  # another model call: off unless a test turns it on
 os.environ["GROQ_FALLBACK_API_KEY"] = ""  # never a real second client
 os.environ["CARE_GROQ_API_KEY"] = ""  # the care step uses the faked main client

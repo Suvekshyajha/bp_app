@@ -168,6 +168,14 @@ if ($composeExit -ne 0) { Fail "docker compose failed. Check docker-compose.yml 
 Wait-ForPort 6333 "Qdrant" 60
 if ($UseRedis) { Wait-ForPort 6379 "Redis" 60 }
 
+# The help answers (help_cache.py) go into Redis when .env also sets REDIS_HELP_PASSWORD. Without them chat works as before
+if ($UseRedis -and (Select-String -Path $RootEnv -Pattern '^\s*REDIS_HELP_PASSWORD\s*=\s*\S' -Quiet)) {
+    Push-Location $Retriever
+    & $RetrieverPython help_cache.py
+    if ($LASTEXITCODE -ne 0) { Write-Host "    Chat goes on without the help answers" -ForegroundColor Yellow }
+    Pop-Location
+}
+
 
 # ---------- 2. Records service ----------
 Write-Step "Starting Records service (gRPC)"
