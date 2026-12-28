@@ -29,7 +29,7 @@ def question(name, **scores):
 def run(**changes):
     return {
         "version": 1, "started": "2026-12-28T10:00:00Z", "finished": True, "note": "", "judge": "judge-a",
-        "question_set": "abc", "total": 2, "questions": [question("one"), question("two", faithfulness=None)], **changes,
+        "question_set": "abc", "total": 4, "questions": [question("one"), question("two", faithfulness=None), question("three"), question("four")], **changes,
     }
 
 
@@ -83,6 +83,7 @@ def test_newest_first_and_at_most_twenty(boss, folder):
     "{half", "[]", "null", run(version=2), run(questions=[question("a", faithfulness=7)]), run(questions=[question("a", faithfulness="high")]),
     run(questions=[question("a", faithfulness=True)]), run(questions=[question("a"), question("a")]), run(questions="x"), run(started="soon"),
     run(note=5), run(total="many"), "[" * 100_000, run(note="x" * 3_000_000),
+    json.dumps(run(note="N")).replace('"N"', r'"\ud800"'),
 ])
 def test_a_broken_or_foreign_file_is_skipped(boss, folder, content):
     put(folder)
@@ -105,9 +106,9 @@ def test_the_list_holds_means_and_no_answers(boss, folder):
     found = reply.json()["runs"][0]
 
     assert "SECRET" not in reply.text and "questions" not in found
-    assert found["means"]["faithfulness"] == {"mean": 0.9, "scored": 1}
+    assert found["means"]["faithfulness"] == {"mean": 0.9, "scored": 3}
     assert found["means"]["noise_irrelevant"] == {"mean": None, "scored": 0}
-    assert (found["done"], found["total"], found["reviewed"]) == (2, 2, 0)
+    assert (found["done"], found["total"], found["reviewed"]) == (4, 4, 0)
     assert reply.headers["cache-control"] == "no-store"
 
 
@@ -117,7 +118,7 @@ def test_scores_are_hidden_until_judged(boss, folder):
     put(folder)
     before = boss.get(f"/api/admin/quality/{RUN}").json()["questions"]
 
-    assert [(one["scores"], one["review"]) for one in before] == [(None, None), (None, None)]
+    assert [(one["scores"], one["review"]) for one in before] == [(None, None)] * 4
     assert before[0]["answer"] == "SECRET answer one" and before[0]["contexts"][0]["text"] == "SECRET passage"
 
     saved = judge(boss)
@@ -148,11 +149,11 @@ def test_two_administrators_keep_their_own(boss, db, folder):  # noqa: F811
     found = boss.get("/api/admin/quality").json()["runs"][0]
 
     assert found["reviewed"] == 1
-    assert found["reviews"]["correct"] == {"yes": 1, "partly": 0, "no": 1}
+    assert found["reviews"]["correct"] == {"yes": 0, "partly": 0, "no": 1}  # another's opinion would influence this one
 
 
 @pytest.mark.parametrize("run_id, name, body, status", [
-    ("20260101-000000", "one", REVIEW, 404), (RUN, "three", REVIEW, 404), ("..%2F..%2F.env", "one", REVIEW, 404), ("notes", "one", REVIEW, 404),
+    ("20260101-000000", "one", REVIEW, 404), (RUN, "nine", REVIEW, 404), ("..%2F..%2F.env", "one", REVIEW, 404), ("notes", "one", REVIEW, 404),
     (RUN, "one", {**REVIEW, "correct": "maybe"}, 422), (RUN, "one", {"correct": "yes"}, 422),
 ])
 def test_an_unknown_run_question_or_answer_is_refused(boss, folder, run_id, name, body, status):
@@ -198,3 +199,20 @@ def test_the_page_reads_the_folder_the_command_writes_to(monkeypatch):
     monkeypatch.delenv("QUALITY_RUNS_DIR")
 
     assert quality_runs.folder().parts[-3:] == ("backend", "evals", "runs")
+
+
+def test_the_averages_of_a_very_small_run_are_hidden_until_it_is_judged(boss, folder):
+    """The average of one answer is that answer's score."""
+
+    put(folder, content=run(questions=[question("one"), question("two")]))
+    found = boss.get("/api/admin/quality").json()["runs"][0]
+    assert found["hidden"] and all(one["mean"] is None for one in found["means"].values())
+    assert boss.get(f"/api/admin/quality/{RUN}").json()["hidden"]
+
+    judge(boss)
+    judge(boss, name="two")
+    found = boss.get("/api/admin/quality").json()["runs"][0]
+    assert not found["hidden"] and found["means"]["faithfulness"]["mean"] == 0.9
+
+    put(folder)
+    assert not boss.get("/api/admin/quality").json()["runs"][0]["hidden"]

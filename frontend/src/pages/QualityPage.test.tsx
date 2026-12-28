@@ -17,7 +17,7 @@ const RUN: QualityRun = {
     faithfulness: { mean: 0.9, scored: 2 }, answer_relevancy: { mean: 0.8, scored: 2 }, context_precision: { mean: 0.7, scored: 2 },
     context_recall: { mean: 0.6, scored: 2 }, noise_relevant: { mean: 0.3, scored: 1 }, noise_irrelevant: { mean: null, scored: 0 },
   },
-  reviewed: 0, reviews: { correct: NONE, grounded: NONE, relevant: NONE, found: NONE },
+  hidden: false, reviewed: 0, reviews: { correct: NONE, grounded: NONE, relevant: NONE, found: NONE },
   agreement: { grounded: { compared: 0, agree: 0 }, relevant: { compared: 0, agree: 0 }, found: { compared: 0, agree: 0 } },
 };
 const ask = (id: string): QualityQuestion => ({
@@ -72,7 +72,7 @@ it("says for every score which way is good, and says when one is missing", async
 });
 
 it("calls more noise worse, and says why another test set is not compared", async () => {
-  const before = { ...RUN, id: "20261227-100000", means: { ...RUN.means, noise_relevant: { mean: 0.1, scored: 2 } } };
+  const before = { ...RUN, id: "20261227-100000", means: { ...RUN.means, noise_relevant: { mean: 0.1, scored: 1 } } };
   runs = [RUN, before];
   await open();
   expect(within(await screen.findByRole("list", { name: "Scores of this run" })).getByText("Noise, useful passages").closest("li")!.textContent).toMatch(/0\.20 worse/);
@@ -88,7 +88,7 @@ it("says how far an unfinished run came", async () => {
   runs = [{ ...RUN, finished: false, done: 1 }];
   await open();
 
-  expect(await screen.findByText(/stopped after 1 of 2 questions/)).toBeTruthy();
+  expect(await screen.findByText(/Not finished: 1 of 2 questions answered/)).toBeTruthy();
 });
 
 it("AI scores appear only after the answer is judged", async () => {
@@ -154,4 +154,28 @@ it("a run without the AI judge shows no empty scores", async () => {
   expect(await screen.findByText(/without the AI judge/)).toBeTruthy();
   expect(screen.queryByRole("list", { name: "Scores of this run" })).toBeNull();
   expect(screen.getByRole("button", { name: "Judge by hand" })).toBeTruthy();
+});
+
+it("a new run that appears while judging does not take the place of the one being judged", async () => {
+  await open();
+  await judge();
+  chooseAll();
+  const fresh = { ...RUN, id: "20261229-100000" };
+  vi.mocked(api.getQualityRun).mockImplementation(async (id) => ({ ...runs.find((one) => one.id === id)!, questions: id === RUN.id ? questions : [ask("other")] }));
+  runs = [fresh, RUN];
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+  expect(await screen.findByText("0.91")).toBeTruthy();
+  await vi.waitFor(() => expect(api.getQualityRuns).toHaveBeenCalledTimes(2));
+  await new Promise((done) => setTimeout(done, 20));
+  expect(screen.getByText("0.91")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Next answer" })).toBeTruthy();
+});
+
+it("says why the scores of a very small run are not shown yet", async () => {
+  runs = [{ ...RUN, hidden: true }];
+  await open();
+
+  expect(await screen.findByText(/hidden until you have judged/)).toBeTruthy();
+  expect(screen.queryByRole("list", { name: "Scores of this run" })).toBeNull();
 });

@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import re
 import time
 import uuid
 from dataclasses import dataclass
@@ -72,7 +73,7 @@ class AppClient:
         stored = await self._documents()
 
         for name, one in stored.items():
-            if name not in wanted and any(name.startswith(path.stem + "-") and len(name) == len(path.stem) + 12 for path in files):
+            if name not in wanted and any(re.fullmatch(re.escape(path.stem) + r"-[0-9a-f]{8}\.md", name) for path in files):
                 await self._send("DELETE", f"/api/documents/{one['id']}")
 
         for name, path in wanted.items():
@@ -115,14 +116,25 @@ class AppClient:
         except TimeoutError:
             raise AppError("The app took too long to answer.") from None
         finally:
-            await self._send("DELETE", f"/api/conversations/{chat}")
+            await self._forget(chat)
+
+    async def _forget(self, chat: str) -> None:
+        """Never an error: the answer is there, and a chat left behind harms no later question."""
+
+        try:
+            deleted = (await self._send("DELETE", f"/api/conversations/{chat}")).status_code in (204, 404)
+        except AppError:
+            deleted = False
+
+        if not deleted:
+            print("    The test chat could not be deleted: delete it in the test account.")
 
     async def _ask(self, chat: str, question: str, document_ids: list[str]) -> Answer:
         message = json.dumps({"conversation_id": chat, "user_message_id": str(uuid.uuid4()), "query": question, "document_ids": document_ids})
         address = "ws" + self.base.removeprefix("http") + "/ws/chat"
 
         try:
-            async with connect(address, origin=self.origin, additional_headers={"Cookie": self.cookie}, max_size=None) as socket:
+            async with connect(address, origin=self.origin, additional_headers={"Cookie": self.cookie}, max_size=None, proxy=None) as socket:
                 await socket.send(message)
                 waited = False
 

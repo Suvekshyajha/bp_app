@@ -68,6 +68,8 @@ def _read(path: Path) -> dict | None:
 
         if len({one["id"] for one in questions}) != len(questions):
             raise ValueError("ids")
+
+        json.dumps([run, questions], ensure_ascii=False).encode()  # half a character could not be sent to the page
     except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
         logger.warning("A quality run was left out: run=%s reason=%s", path.stem, type(error).__name__)
         return None

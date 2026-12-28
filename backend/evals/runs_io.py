@@ -9,6 +9,7 @@ import json
 import math
 import os
 import re
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -76,7 +77,15 @@ def save(run: dict, folder: Path | None = None) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     unfinished = path.with_suffix(".tmp")
     unfinished.write_text(text, encoding="utf-8")
-    os.replace(unfinished, path)
+
+    for tries_left in reversed(range(10)):
+        try:
+            os.replace(unfinished, path)
+            break
+        except PermissionError:  # Windows, while the Quality page is reading the file
+            if not tries_left:
+                raise
+            time.sleep(0.2)
 
     return path
 

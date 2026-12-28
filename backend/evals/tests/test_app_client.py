@@ -79,6 +79,7 @@ def test_a_secure_cookie_still_reaches_the_app_on_this_machine(app):
     app.replies = [{"type": "done", "answer": "x", "results": []}]
     ask(app)
 
+    assert app.sockets[0][1]["proxy"] is None  # a proxy would read the cookie
     assert app.sockets[0][1]["additional_headers"]["Cookie"] == "session_id=abc"
     assert app.calls[-1][2:] == ("session_id=abc", "http://localhost:5173")
 
@@ -113,10 +114,14 @@ def test_another_host_is_refused_without_remote(url, allowed):
     assert app_client.is_this_machine(url) is allowed
 
 
+# Someone's own documents: only our own name with a hash may ever be deleted
+MINE = [{"id": f"mine{n}", "filename": name, "status": "ready"} for n, name in enumerate(("leave-2025-notes.md", "leave-2025-appendix.md", "leave-2025-draft1.docx"))]
+
+
 def test_missing_documents_are_uploaded_and_an_older_version_is_deleted(tmp_path, monkeypatch):
     path = tmp_path / "leave-2025.md"
     path.write_text("new text", encoding="utf-8")
-    stored = [{"id": "old", "filename": "leave-2025-00000000.md", "status": "ready"}, {"id": "mine", "filename": "leave-2025-notes.md", "status": "ready"}]
+    stored = [{"id": "old", "filename": "leave-2025-00000000.md", "status": "ready"}, *MINE]
 
     def answer(request):
         if request.method == "GET":
@@ -132,4 +137,22 @@ def test_missing_documents_are_uploaded_and_an_older_version_is_deleted(tmp_path
 
     assert asyncio.run(client.ensure_documents([path])) == ["new"]
     assert asyncio.run(client.ensure_documents([path])) == ["new"]  # nothing is uploaded twice
-    assert [one["id"] for one in stored] == ["mine", "new"]
+    assert [one["id"] for one in stored] == ["mine0", "mine1", "mine2", "new"]
+
+
+@pytest.mark.parametrize("reply", [httpx.Response(503), httpx.ConnectError("down")])
+def test_a_chat_that_cannot_be_deleted_is_said_and_keeps_the_answer(app, reply, capsys):
+    app.replies = [{"type": "done", "answer": "x", "results": []}]
+    normal = app.transport.handler
+
+    def answer(request):
+        if request.method != "DELETE":
+            return normal(request)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    app.transport = httpx.MockTransport(answer)
+
+    assert ask(app).text == "x"
+    assert "could not be deleted" in capsys.readouterr().out

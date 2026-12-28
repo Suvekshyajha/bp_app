@@ -34,7 +34,7 @@ class Judge:
 
     async def score(self, question, _answer, _reference, _contexts):
         if question == self.stop_at:
-            raise evaluate_rag.OutOfQuota("daily limit")
+            raise evaluate_rag.Unavailable("daily limit")
         self.scored.append(question)
         return {**{key: 0.5 for key in runs_io.MEASURES}, "faithfulness": None}
 
@@ -101,8 +101,30 @@ def test_without_a_judge_the_answers_are_kept_and_can_be_scored_later():
 
 
 def test_only_and_limit_make_a_short_run():
+    run(App(), None, limit=2)
+    assert [one["id"] for one in runs_io.latest()["questions"]] == ["a", "b"]
+
+    runs_io.RUNS.joinpath(runs_io.latest()["id"] + ".json").unlink()
     run(App(), None, only="b")
     assert [one["id"] for one in runs_io.latest()["questions"]] == ["b"]
 
     with pytest.raises(SystemExit):
         run(App(), None, only="nothing")
+
+
+@pytest.mark.parametrize("extra", [{"limit": 1}, {"only": "a"}, {"note": "x"}])
+def test_resume_refuses_options_it_would_ignore(extra):
+    run(App(), Judge(stop_at="b?"))
+
+    with pytest.raises(SystemExit, match="--resume"):
+        run(App(), Judge(), resume=True, **extra)
+
+
+def test_the_password_is_not_sent_to_another_machine(monkeypatch):
+    monkeypatch.setenv("EVAL_APP_URL", "https://infomate.example")
+    monkeypatch.setenv("EVAL_EMAIL", "a@example.com")
+    monkeypatch.setenv("EVAL_PASSWORD", "pw")
+    monkeypatch.setattr(evaluate_rag, "AppClient", lambda *_: pytest.fail("contacted"))
+
+    with pytest.raises(SystemExit, match="not this machine"):
+        asyncio.run(evaluate_rag.main(argparse.Namespace(remote=False, no_judge=True)))

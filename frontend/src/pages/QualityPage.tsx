@@ -42,6 +42,11 @@ export function QualityPage({ onLogout, displayName = "" }: { onLogout: () => vo
   const runs = list.status === "ready" ? list.data : [];
   const at = Math.max(runs.findIndex(({ id }) => id === picked), 0);
   const run = runs[at];
+  // Stays on this run while judging, also when a newer one is written meanwhile
+  const judge = (startAt: string | null) => {
+    setPicked(run.id);
+    setJudging({ startAt });
+  };
   const before = runs[at + 1];
   const detail = useLoad(run?.id ?? null, () => getQualityRun(run.id), onLogout, version);
   const questions = detail.status === "ready" ? detail.data : null;
@@ -81,10 +86,11 @@ export function QualityPage({ onLogout, displayName = "" }: { onLogout: () => vo
                 <p className="system-quiet">
                   Run of {whenText(run.started)}{run.note && `: ${run.note}`}.{" "}
                   {run.judge ? `Judged by ${run.judge}.` : "Collected without the AI judge, so only your own judgement is shown."}
-                  {!run.finished && ` It stopped after ${run.done} of ${run.total} questions.`}
+                  {!run.finished && (run.done < run.total ? ` Not finished: ${run.done} of ${run.total} questions answered.` : " Not finished: some answers have no scores yet.")}
                   {run.judge && before && !comparable(run, before) && " Not compared with the run before: the judge or the test set is different, or one of them did not finish."}
                 </p>
-                {run.judge && <MeasureTiles run={run} before={before} />}
+                {run.judge && !run.hidden && <MeasureTiles run={run} before={before} />}
+                {run.judge && run.hidden && <p className="system-quiet">With so few answers, the averages would give the scores away: they are hidden until you have judged all of them.</p>}
               </section>
 
               <section className="system-card" aria-labelledby="quality-person">
@@ -94,7 +100,7 @@ export function QualityPage({ onLogout, displayName = "" }: { onLogout: () => vo
                     You have judged {run.reviewed} of {run.done} answers.{run.judge && " Judging some by hand shows whether the AI judge can be trusted."}
                   </p>
                   {run.reviewed < run.done && (
-                    <button type="button" className="study-button study-button--main" disabled={!questions} onClick={() => setJudging({ startAt: null })}>Judge by hand</button>
+                    <button type="button" className="study-button study-button--main" disabled={!questions} onClick={() => judge(null)}>Judge by hand</button>
                   )}
                 </div>
                 <PersonAndAi run={run} />
@@ -102,7 +108,7 @@ export function QualityPage({ onLogout, displayName = "" }: { onLogout: () => vo
 
               {detail.status === "loading" && <p className="system-quiet" role="status">Loading the answers…</p>}
               {detail.status === "error" && <p className="error-message" role="alert">The answers of this run could not be loaded.</p>}
-              {questions && <Questions run={questions} onJudge={(id) => setJudging({ startAt: id })} />}
+              {questions && <Questions run={questions} onJudge={judge} />}
 
               <section className="system-card" aria-labelledby="quality-runs">
                 <h2 id="quality-runs">All runs</h2>
@@ -116,7 +122,7 @@ export function QualityPage({ onLogout, displayName = "" }: { onLogout: () => vo
                             <button type="button" className="quality-pick" aria-pressed={one.id === run.id} onClick={() => setPicked(one.id)}>{whenText(one.started)}</button>
                             {one.note && <small>{one.note}</small>}
                           </th>
-                          {MEASURES.map(({ key, name }) => <td key={key} data-label={name}>{scoreText(one.means[key].mean)}</td>)}
+                          {MEASURES.map(({ key, name }) => <td key={key} data-label={name}>{one.hidden ? "Hidden" : scoreText(one.means[key].mean)}</td>)}
                         </tr>
                       ))}
                     </tbody>

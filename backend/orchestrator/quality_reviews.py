@@ -17,6 +17,9 @@ VERDICTS = {"yes": 1.0, "partly": 0.5, "no": 0.0}
 # What the person is asked, and the AI score that asks nearly the same. "correct" has none: no Ragas score is that
 ASKED = {"correct": None, "grounded": "faithfulness", "relevant": "answer_relevancy", "found": "context_recall"}
 
+# With fewer scored answers than this, an average gives the single scores away
+FEW = 3
+
 # How far an AI score may be from the person's answer and still count as the same opinion
 CLOSE = 0.35
 
@@ -55,11 +58,15 @@ def summaries(db: Session, admin_id: str, runs: list[dict]) -> list[dict]:
 
 def _summary(admin_id: str, run: dict, rows: list[QualityReview]) -> dict:
     scores = {one["id"]: one["scores"] for one in run["questions"]}
-    rows = [row for row in rows if row.question_id in scores]  # the file may have changed since
+    # Only this administrator's own: another's opinion would influence them too. The file may have changed since
+    rows = [row for row in rows if row.admin_id == admin_id and row.question_id in scores]
+    hidden = len(rows) < len(scores) and any(0 < one["scored"] < FEW for one in run["means"].values())
 
     return {
         **{key: value for key, value in run.items() if key != "questions"},
-        "reviewed": sum(row.admin_id == admin_id for row in rows),
+        "means": {key: {**one, "mean": None if hidden else one["mean"]} for key, one in run["means"].items()},
+        "hidden": hidden,
+        "reviewed": len(rows),
         "reviews": {key: {verdict: sum(getattr(row, key) == verdict for row in rows) for verdict in VERDICTS} for key in ASKED},
         "agreement": {
             key: agreement([(getattr(row, key), scores[row.question_id][measure]) for row in rows])

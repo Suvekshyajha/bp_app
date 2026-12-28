@@ -14,25 +14,45 @@ import time
 GROQ_URL = "https://api.groq.com/openai/v1"  # Groq's OpenAI-compatible address: this ragas takes no Groq client
 
 
-class OutOfQuota(Exception):
-    """The judge's limit is used up: going on would only give missing scores."""
+class Unavailable(Exception):
+    """The judge's limit is used up or its service is away: going on would only give missing scores."""
 
 
 class SetupError(Exception):
     """A setting is missing or wrong. The text says which."""
 
 
-def _status(error: BaseException | None) -> int | None:
-    """The HTTP status behind an error that ragas has wrapped, or None."""
+# The clients' own error for "no connection" or "no answer in time", which has no HTTP status
+NO_ANSWER = ("APIConnectionError", "TransportError")
+
+
+def _stops(error: BaseException, measure: str) -> Exception | None:
+    """What to stop the run with, or None when only this one score is lost (an unusable or too long reply).
+    Ragas wraps the errors of both services, so the cause is looked for behind them."""
+
+    current: BaseException | None = error
 
     for _ in range(10):
-        if error is None:
+        if current is None:
             return None
 
-        if isinstance(getattr(error, "status_code", None), int):
-            return error.status_code
+        status = getattr(current, "status_code", None)
+        gemini = not isinstance(status, int)
+        status = getattr(current, "code", None) if gemini else status
 
-        error = error.__cause__ or error.__context__
+        if any(kind.__name__ in NO_ANSWER for kind in type(current).__mro__):
+            return Unavailable(f"The AI judge could not be reached (scoring {measure}).")
+
+        if isinstance(status, int):
+            if status == 429:
+                return Unavailable(f"A limit of the AI judge is used up (scoring {measure}).")
+            if status >= 500:
+                return Unavailable(f"The AI judge's service has a problem (HTTP {status}, scoring {measure}).")
+            if status in (401, 403, 404) or (gemini and status == 400):  # Gemini says 400 for a wrong key
+                return SetupError(f"The service refused the request (HTTP {status}, scoring {measure}): check the key and the model in backend/evals/.env.")
+            return None
+
+        current = current.__cause__ or current.__context__
 
     return None
 
@@ -54,17 +74,19 @@ class Judge:
         scores: dict[str, float | None] = {}
 
         for key, metric in self.metrics.items():
+            if not contexts and key != "answer_relevancy":
+                # The search found nothing: that is the worst search, not a missing score. The others need passages
+                scores[key] = 0.0 if key in ("context_precision", "context_recall") else None
+                continue
+
             try:
                 found = await metric.ascore(**{name: everything[name] for name in needs.get(key, everything)})
                 scores[key] = float(found.value)
             except Exception as error:
-                status = _status(error)
+                stop = _stops(error, key)
 
-                if status == 429:
-                    raise OutOfQuota("The AI judge's limit is used up.") from None
-
-                if status in (401, 403, 404):  # every score would be missing, and the run would still look finished
-                    raise SetupError(f"Groq refused the judge (HTTP {status}): check EVAL_GROQ_API_KEY and EVAL_JUDGE_MODEL.") from None
+                if stop:
+                    raise stop from None
 
                 print(f"    {key}: not scored ({type(error).__name__})")
                 scores[key] = None
@@ -146,7 +168,13 @@ QUESTION = "What warranty does the Aurora 3 have?"
 REFERENCE = "The Aurora 3 has a warranty of 3 years. Its battery is covered for 1 year."
 
 
+SETTINGS = ("EVAL_EMAIL", "EVAL_PASSWORD", "EVAL_GROQ_API_KEY", "EVAL_JUDGE_MODEL", "EVAL_GEMINI_API_KEY")
+
+
 async def check() -> int:
+    for name in SETTINGS:  # only whether it is there, never what it is
+        print(f"{name:20} {'set' if os.getenv(name, '').strip() else 'MISSING'}")
+
     judge = build()
     found = []
 
@@ -175,5 +203,5 @@ if __name__ == "__main__":
 
     try:
         sys.exit(asyncio.run(check()))
-    except (SetupError, OutOfQuota) as problem:
+    except (SetupError, Unavailable) as problem:
         sys.exit(str(problem))

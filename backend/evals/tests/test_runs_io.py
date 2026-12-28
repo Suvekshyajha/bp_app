@@ -72,3 +72,20 @@ def test_the_page_accepts_what_is_saved_here(tmp_path, monkeypatch):
 
     assert tuple(reader.MEASURES) == tuple(runs_io.MEASURES)
     assert [one["done"] for one in reader.listed()] == [1]
+
+
+def test_a_file_that_is_being_read_is_tried_again(tmp_path, monkeypatch):
+    """Windows refuses to replace a file while the Quality page reads it."""
+
+    replace, tries = runs_io.os.replace, []
+
+    def busy(*paths):
+        tries.append(paths)
+        if len(tries) < 3:
+            raise PermissionError("in use")
+        replace(*paths)
+
+    monkeypatch.setattr(runs_io.os, "replace", busy)
+    monkeypatch.setattr(runs_io.time, "sleep", lambda _s: None)
+
+    assert runs_io.save(runs_io.new_run("", None, 1), tmp_path).exists()

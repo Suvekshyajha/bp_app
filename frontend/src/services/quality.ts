@@ -16,8 +16,9 @@ export interface QualityRun {
   total: number;
   done: number;
   means: Record<MeasureKey, { mean: number | null; scored: number }>;
+  hidden: boolean; // so few answers that the averages would give their scores away before they are judged
   reviewed: number; // answers this administrator has judged
-  reviews: Record<AskKey, Record<Verdict, number>>; // all administrators together
+  reviews: Record<AskKey, Record<Verdict, number>>; // this administrator's own
   agreement: Record<Exclude<AskKey, "correct">, { compared: number; agree: number }>;
 }
 
@@ -77,6 +78,7 @@ export function changeOf({ key, lowerIsBetter }: Measure, now: QualityRun, befor
   const [a, b] = [now.means[key].mean, before.means[key].mean];
 
   if (a === null || b === null) return null;
+  if (now.means[key].scored !== before.means[key].scored) return null; // averages over different questions
   if (Math.abs(a - b) < CLEAR) return "same";
 
   return a > b === lowerIsBetter ? "worse" : "better";

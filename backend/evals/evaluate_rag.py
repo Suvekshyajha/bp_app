@@ -17,7 +17,7 @@ import sys
 
 import runs_io
 from app_client import AppClient, AppError, is_this_machine
-from judge import OutOfQuota, SetupError, build
+from judge import SetupError, Unavailable, build
 
 
 def _chosen(options) -> list[dict]:
@@ -43,6 +43,9 @@ def _start(options, model: str | None) -> tuple[dict, list[dict]]:
             run["question_set"] += "/" + ",".join(one["id"] for one in chosen)
 
         return run, chosen
+
+    if options.limit or options.only or options.note:
+        sys.exit("--resume goes on with the newest run as it was: leave out --limit, --only and --note.")
 
     run = runs_io.latest()
 
@@ -87,7 +90,7 @@ async def evaluate(options, app, judge) -> int:
             one["scores"] = runs_io.clean(await judge.score(one["question"], one["answer"], one["reference"], [part["text"] for part in one["contexts"]]))
             one["scored"] = True
             runs_io.save(run)
-    except (AppError, OutOfQuota) as problem:
+    except (AppError, Unavailable) as problem:
         print(f"\nStopped: {problem} What is done is saved; go on later with --resume.")
         return 1
 

@@ -5,7 +5,7 @@ const NONE = { yes: 0, partly: 0, no: 0 };
 const run = (mean: Partial<Record<string, number | null>>, more: Partial<QualityRun> = {}): QualityRun => ({
   id: "20261228-100000", started: "2026-12-28T10:00:00Z", finished: true, note: "", judge: "judge-a", question_set: "abc", total: 10, done: 10,
   means: Object.fromEntries(MEASURES.map(({ key }) => [key, { mean: mean[key] ?? null, scored: mean[key] == null ? 0 : 10 }])) as QualityRun["means"],
-  reviewed: 0, reviews: { correct: NONE, grounded: NONE, relevant: NONE, found: NONE },
+  hidden: false, reviewed: 0, reviews: { correct: NONE, grounded: NONE, relevant: NONE, found: NONE },
   agreement: { grounded: { compared: 0, agree: 0 }, relevant: { compared: 0, agree: 0 }, found: { compared: 0, agree: 0 } }, ...more,
 });
 const measure = (key: string) => MEASURES.find((one) => one.key === key)!;
@@ -33,6 +33,10 @@ describe("the change since the run before", () => {
     expect(changeOf(measure("faithfulness"), now, run({ faithfulness: 0.5 }, { question_set: "xyz" }))).toBeNull();
     expect(changeOf(measure("faithfulness"), now, run({ faithfulness: 0.5 }, { finished: false, done: 2 }))).toBeNull();
     expect(changeOf(measure("faithfulness"), now, undefined)).toBeNull();
+
+    const fewer = run({ faithfulness: 0.5 });
+    fewer.means.faithfulness.scored = 5; // an average over other questions
+    expect(changeOf(measure("faithfulness"), now, fewer)).toBeNull();
   });
 });
 
