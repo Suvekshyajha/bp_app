@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import type { BudgetCardData, FactProposal, ProposedFact, TrackerList } from "../types";
+import type { BudgetCardData, FactProposal, ProposedFact, ReminderResult, TrackerList } from "../types";
 import { UnauthorizedError, getTrackerLists, resolveFactProposal } from "../api";
 import { NO_UNIT, MAX_CATEGORY_CHARS, MAX_UNIT_CHARS, cleanCategory, cleanUnit, parseAmount } from "../services/expenseText";
 import { localDate, readableDate } from "../services/journalText";
+import { repeatText, type Repeat } from "../services/reminders";
 
 const MAX_FACT_CHARS = 300;
 const MAX_ENTRY_CHARS = 2000;
@@ -22,6 +23,7 @@ interface Choice {
   weight: string;
   weight_unit: string;
   minutes: string;
+  time: string; // reminders only
 }
 
 // The workout boxes: what is typed, and what counts as valid (empty clears it)
@@ -39,6 +41,7 @@ const proposed = (item: ProposedFact, key: WorkoutKey) => String(item[key] || ""
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const isJournal = (item: ProposedFact) => item.kind === "journal";
+const isReminder = (item: ProposedFact) => item.kind === "reminder";
 const isRecord = (item: ProposedFact) => item.kind === "record";
 
 // What one question suggests keeping, in separate groups: number records
@@ -51,7 +54,7 @@ export function FactApproval({
   onAuthError,
 }: {
   proposal: FactProposal;
-  onResolved: (remembered: string[], journaled: number, recorded: number, listId?: string, cards?: BudgetCardData[]) => void;
+  onResolved: (remembered: string[], journaled: number, recorded: number, listId?: string, cards?: BudgetCardData[], reminder?: ReminderResult) => void;
   onAuthError?: () => void;
 }) {
   const [choices, setChoices] = useState<Choice[]>(() =>
@@ -60,7 +63,7 @@ export function FactApproval({
       amount: item.detail_text && Number(item.amount) === 0 ? "" : (item.amount ?? ""), // a workout may have none
       unit: item.unit ?? "", category: item.category ?? "", listId: item.list_id ?? "",
       sets: proposed(item, "sets"), reps: proposed(item, "reps"), weight: proposed(item, "weight"),
-      weight_unit: proposed(item, "weight_unit"), minutes: proposed(item, "minutes"),
+      weight_unit: proposed(item, "weight_unit"), minutes: proposed(item, "minutes"), time: item.time ?? "",
     })),
   );
   const [editing, setEditing] = useState<number | null>(null);
@@ -91,7 +94,8 @@ export function FactApproval({
       return detailOk && amountOk(item, choice) && cleanCategory(choice.category) !== "" && DAY.test(choice.date);
     }
 
-    return choice.text.trim().length > 0 && (!isJournal(item) || DAY.test(choice.date));
+    return choice.text.trim().length > 0 && (!isJournal(item) || DAY.test(choice.date)) &&
+      (!isReminder(item) || (DAY.test(choice.date) && choice.time !== ""));
   };
 
   // A workout may have no amount (the details are what is logged); any other record needs one
@@ -139,7 +143,8 @@ export function FactApproval({
         approve,
         ...(isJournal(item) && title !== (item.title ?? "") ? { title } : {}),
         ...(text !== item.text ? { text } : {}),
-        ...(isJournal(item) && choice.date !== item.date ? { date: choice.date } : {}),
+        ...((isJournal(item) || isReminder(item)) && choice.date !== item.date ? { date: choice.date } : {}),
+        ...(isReminder(item) && choice.time !== item.time ? { time: choice.time } : {}),
       };
     });
 
@@ -155,7 +160,8 @@ export function FactApproval({
         // The budgets of the lists the records went into come last, and only when there are some
         const cards = result.cards ?? [];
 
-        if (cards.length > 0) onResolved(result.remembered, result.journaled, result.recorded, listId, cards);
+        if (result.reminder) onResolved(result.remembered, result.journaled, result.recorded, listId, cards, result.reminder);
+        else if (cards.length > 0) onResolved(result.remembered, result.journaled, result.recorded, listId, cards);
         else if (listId) onResolved(result.remembered, result.journaled, result.recorded, listId);
         else onResolved(result.remembered, result.journaled, result.recorded);
       })
@@ -169,7 +175,8 @@ export function FactApproval({
   const positions = proposal.items.map((item, position) => ({ item, position }));
   const records = positions.filter(({ item }) => isRecord(item));
   const entries = positions.filter(({ item }) => isJournal(item));
-  const facts = positions.filter(({ item }) => !isJournal(item) && !isRecord(item));
+  const reminders = positions.filter(({ item }) => isReminder(item)); // always alone on its card
+  const facts = positions.filter(({ item }) => !isJournal(item) && !isRecord(item) && !isReminder(item));
   const chosen = positions.filter(({ item, position }) => keepable(item, choices[position])).length;
   const all = chosen === proposal.items.length;
 
@@ -178,13 +185,15 @@ export function FactApproval({
   const onlyEntries = entries.length > 0 && facts.length === 0 && records.length === 0;
 
   let saveLabel: string;
-  if (onlyRecords) saveLabel = chosen <= 1 ? "Save record" : `Save ${chosen} records`;
+  if (reminders.length) saveLabel = "Set reminder";
+  else if (onlyRecords) saveLabel = chosen <= 1 ? "Save record" : `Save ${chosen} records`;
   else if (onlyFacts) saveLabel = all ? "Remember" : `Remember ${chosen}`;
   else if (onlyEntries) saveLabel = all ? "Save to journal" : `Save ${chosen} to journal`;
   else saveLabel = all ? "Save" : `Save ${chosen}`;
 
   let sectionLabel = "Records to save";
-  if (facts.length) sectionLabel = "Facts to remember";
+  if (reminders.length) sectionLabel = "Reminder to set";
+  else if (facts.length) sectionLabel = "Facts to remember";
   else if (entries.length) sectionLabel = "Journal entries to save";
 
   return (
@@ -371,6 +380,39 @@ export function FactApproval({
         </div>
       )}
 
+      {reminders.map(({ item, position }) => {
+        const choice = choices[position];
+
+        return (
+          <div key={item.index} role="group" aria-labelledby={proposal.thread_id + "-reminder"} className="fact-approval-group">
+            <p className="fact-approval-title" id={proposal.thread_id + "-reminder"}>Set this reminder?</p>
+            <div className="fact-approval-body reminder-proposal">
+              <label className="record-field">
+                <span>Remind me to</span>
+                <input name="reminder-text" className="fact-approval-input" type="text" value={choice.text} maxLength={200}
+                  disabled={busy} onChange={(event) => change(position, { text: event.target.value })} />
+              </label>
+              <span className="record-proposal-fields">
+                <label className="record-field">
+                  <span>{item.repeat === "none" ? "Day" : "From"}</span>
+                  <input name="reminder-day" className="fact-approval-input" type="date" min={today} value={choice.date}
+                    disabled={busy} onChange={(event) => change(position, { date: event.target.value })} />
+                </label>
+                <label className="record-field">
+                  <span>Time</span>
+                  <input name="reminder-time" className="fact-approval-input" type="time" value={choice.time}
+                    disabled={busy} onChange={(event) => change(position, { time: event.target.value })} />
+                </label>
+              </span>
+              <span className="fact-approval-previous">
+                {choice.date && readableDate(choice.date)}
+                {item.repeat !== "none" && ", " + repeatText(item.repeat as Repeat).toLowerCase()}
+              </span>
+            </div>
+          </div>
+        );
+      })}
+
       {facts.length > 0 && (
         <div role="group" aria-labelledby={proposal.thread_id + "-facts"} className="fact-approval-group">
           <p className="fact-approval-title" id={proposal.thread_id + "-facts"}>Remember this about you?</p>
@@ -443,7 +485,7 @@ export function FactApproval({
           {saveLabel}
         </button>
         <button type="button" disabled={busy} onClick={() => finish(false)}>
-          {entries.length === 0 && records.length === 0 ? "Don't remember" : "Not now"}
+          {facts.length === proposal.items.length ? "Don't remember" : "Not now"}
         </button>
       </div>
     </section>

@@ -16,6 +16,7 @@ import { ExpenseMonths } from "../components/ExpenseMonths";
 import { ExpenseTotals } from "../components/ExpenseTotals";
 import { KindForm } from "../components/KindForm";
 import { KindOverview } from "../components/KindOverview";
+import { RemindersCard } from "../components/RemindersCard";
 import { RecordTable } from "../components/RecordTable";
 import { TrackerFigures } from "../components/TrackerFigures";
 import { TrackerFilters } from "../components/TrackerFilters";
@@ -449,6 +450,8 @@ export function ExpensePage({ displayName, onLogout }: { displayName: string; on
           </section>
           </>
           )}
+
+          <RemindersCard onLogout={onLogout} />
         </div>
       </main>
     </WorkspaceShell>

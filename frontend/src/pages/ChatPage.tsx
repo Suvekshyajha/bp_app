@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ask } from "../services/confirm";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import type { BudgetCardData, BudgetTickResult, FactProposal, Identity } from "../types";
+import type { BudgetCardData, ReminderResult, BudgetTickResult, FactProposal, Identity } from "../types";
 import {
   UnauthorizedError,
   continueConversation,
@@ -36,6 +36,7 @@ import { usePageTitle } from "../hooks/usePageTitle";
 import { Toasts } from "../components/toasts";
 import { PrivacyNote } from "../components/PrivacyNote";
 import { MemoryPanel } from "../components/MemoryPanel";
+import { ReminderBell } from "../components/ReminderBell";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { MenuIcon } from "../components/Icons";
 
@@ -136,7 +137,7 @@ export function ChatPage({
   const handleProposalResolved = useCallback(
     (
       messageId: string, remembered: string[], journaled: number, recorded: number, listId?: string,
-      cards?: BudgetCardData[],
+      cards?: BudgetCardData[], reminder?: ReminderResult,
     ) => {
       updateMessage(selectedId, messageId, (message) => ({
         ...message,
@@ -145,6 +146,7 @@ export function ChatPage({
         journaled: journaled > 0 ? journaled : undefined,
         recorded: recorded > 0 ? recorded : undefined,
         recordedList: listId,
+        reminder,
         // The budgets of the lists the records went into
         cards: cards?.length ? mergeCards(message.cards, cards) : message.cards,
       }));
@@ -369,6 +371,7 @@ export function ChatPage({
 
           <div className="topbar-actions">
             <ConnectionStatus status={status} />
+            <ReminderBell onLogout={onLogout} />
             <ThemeToggle />
           </div>
         </header>

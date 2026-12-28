@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import type { BudgetCardData, BudgetTickResult, ChatMessage } from "../types";
+import type { BudgetCardData, ReminderResult, BudgetTickResult, ChatMessage } from "../types";
 import { ContextPanel } from "./ContextPanel";
 import { BudgetCard } from "./BudgetCard";
 import { FactApproval } from "./FactApproval";
@@ -137,7 +137,7 @@ export function MessageBubble({
   canRegenerate: boolean;
   isLast?: boolean; // the newest message in the chat
   onForget?: (id: string, forgotten: boolean) => void;
-  onProposalResolved?: (id: string, remembered: string[], journaled: number, recorded: number, listId?: string, cards?: BudgetCardData[]) => void;
+  onProposalResolved?: (id: string, remembered: string[], journaled: number, recorded: number, listId?: string, cards?: BudgetCardData[], reminder?: ReminderResult) => void;
   onAuthError?: () => void;
   liveLists?: ReadonlySet<string>; // lists whose newest budget card in the chat is on this message
   onBudgetTick?: (recordId: string, done: boolean, amount?: string) => Promise<BudgetTickResult>;
@@ -266,6 +266,12 @@ export function MessageBubble({
                 {" · "}<Link to="/journal">Open journal</Link>
               </p>
             )}
+            {!isUser && message.reminder && (
+              <p className="remembered-note" role="status">
+                {message.reminder.problem ? "The reminder was not set. " + message.reminder.problem : "Reminder set"}
+                {" · "}<Link to="/expenses#reminders">See reminders</Link>
+              </p>
+            )}
             {!isUser && !!message.recorded && (
               <p className="remembered-note">
                 {message.recorded === 1 ? "Record saved" : `${message.recorded} records saved`}
@@ -349,8 +355,8 @@ export function MessageBubble({
         {!isUser && message.proposal && onProposalResolved && (
           <FactApproval
             proposal={message.proposal}
-            onResolved={(remembered, journaled, recorded, listId, cards) =>
-              onProposalResolved(message.id, remembered, journaled, recorded, listId, ...(cards ? [cards] as const : []))}
+            onResolved={(remembered, journaled, recorded, listId, ...more) =>
+              onProposalResolved(message.id, remembered, journaled, recorded, listId, ...more)}
             onAuthError={onAuthError}
           />
         )}

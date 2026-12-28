@@ -553,6 +553,9 @@ def _proposed_item(f) -> dict:
     if item["kind"] == "journal":
         item.update(title=f.title, date=f.date, date_unsure=f.date_unsure)
 
+    if item["kind"] == "reminder":
+        item.update(date=f.date, time=f.time, repeat=f.repeat)
+
     if item["kind"] == "record":
         item.update(
             amount=f.amount, unit=f.unit, category=f.category, date=f.date, date_assumed=f.date_assumed,
@@ -606,7 +609,7 @@ async def resolve_fact_proposal(user_id: str, thread_id: str, decisions: list[di
                     title=d.get("title") or "", date=d.get("date") or "",
                     amount=d.get("amount") or "", unit=d.get("unit") or "", category=d.get("category") or "",
                     list_id=d.get("list_id") or "",
-                    **{key: d.get(key) or "" for key in ("sets", "reps", "weight", "weight_unit", "minutes")},
+                    **{key: d.get(key) or "" for key in ("sets", "reps", "weight", "weight_unit", "minutes", "time")},
                 )
                 for d in decisions
             ],
@@ -615,6 +618,9 @@ async def resolve_fact_proposal(user_id: str, thread_id: str, decisions: list[di
     return {
         "remembered": list(response.remembered), "journaled": response.journaled, "recorded": response.recorded,
         "cards": [_budget_card(card) for card in response.cards],
+        # Only when the card held a reminder
+        **({"reminded": response.reminded, "reminder_problem": response.reminder_problem}
+           if response.reminded or response.reminder_problem else {}),
     }
 
 

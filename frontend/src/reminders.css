@@ -1,0 +1,33 @@
+/* The bell of every page, and the Reminders card of the Tracker */
+.reminder-bell { position: relative; flex: 0 0 auto; }
+.reminder-bell summary { position: relative; display: grid; width: 36px; height: 36px; place-items: center; border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text); list-style: none; cursor: pointer; }
+.reminder-bell summary::-webkit-details-marker { display: none; }
+.reminder-bell summary:hover, .reminder-bell[open] summary { background: var(--lavender); }
+.reminder-bell summary .icon { width: 18px; height: 18px; }
+.reminder-count { position: absolute; top: -7px; right: -7px; min-width: 18px; padding: 0 4px; border-radius: var(--radius-pill); background: var(--action); color: var(--on-action); font-size: var(--text-xs); font-weight: 700; line-height: 18px; text-align: center; }
+.reminder-panel { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; display: grid; width: min(320px, calc(100vw - 24px)); gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-lg); font-size: var(--text-base); }
+.reminder-panel p { margin: 0; color: var(--text-muted); }
+.reminder-panel ul, .reminder-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.reminder-panel ul { overflow-y: auto; max-height: 50vh; }
+.reminder-panel li, .reminder-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border-soft); }
+.reminder-list li:last-child { border-bottom: 0; }
+:is(.reminder-panel, .reminder-list) li > div { min-width: 0; flex: 1; }
+:is(.reminder-panel, .reminder-list) :is(strong, small) { display: block; overflow-wrap: anywhere; }
+:is(.reminder-panel, .reminder-list) small { color: var(--text-muted); font-size: var(--text-sm); }
+.reminder-panel li button { min-height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius-sm); background: var(--lavender); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.reminder-panel a { color: var(--primary); font-weight: 600; }
+.reminder-now { position: fixed; z-index: 30; right: 20px; bottom: 20px; display: grid; max-width: min(360px, calc(100vw - 40px)); gap: 8px; pointer-events: none; }
+.reminder-now p { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-lg); font-weight: 600; overflow-wrap: anywhere; }
+.reminder-now .icon { flex: 0 0 auto; }
+.reminder-form { display: grid; grid-template-columns: minmax(0, 2.4fr) repeat(3, minmax(0, 1fr)) auto; gap: 14px 12px; align-items: end; }
+.reminder-form :is(input:not([type="checkbox"]), select) { width: 100%; }
+.reminder-actions { display: flex; gap: 8px; }
+.reminder-form :is(.reminder-mail, .reminder-zone, .memory-error) { grid-column: 1 / -1; margin: 0; }
+.reminder-mail { display: flex; align-items: center; gap: 8px; font-size: var(--text-base); }
+.reminder-zone { color: var(--text-muted); font-size: var(--text-sm); }
+.reminder-list .is-over strong { color: var(--text-muted); font-weight: 400; }
+@media (max-width: 900px) { .reminder-form { grid-template-columns: repeat(3, minmax(0, 1fr)); } .reminder-what, .reminder-actions { grid-column: 1 / -1; } }
+/* Wider than the room beside the bell on a phone: it spans the screen under the top bar */
+@media (max-width: 480px) { .reminder-panel { position: fixed; top: 60px; right: 12px; left: 12px; width: auto; } }
+@media (max-width: 480px) { .reminder-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (pointer: coarse) { .reminder-bell summary { width: 44px; height: 44px; } .reminder-panel li button, .reminder-list button { min-height: 44px; } }

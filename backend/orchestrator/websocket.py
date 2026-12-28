@@ -106,6 +106,27 @@ def stop_answers(user_id: str) -> None:
                 turn.task.cancel()
 
 
+# How to reach each open connection of a user, and the sends that are still on their way
+_senders: dict[str, list] = {}
+_telling: set[asyncio.Task] = set()
+
+
+def tell_user(user_id: str, payload: dict) -> None:
+    """Send this to every open chat page of the user, without waiting. On the event loop. A page that has just gone
+    misses it, so it may only ever say "read again", never hold something that is nowhere else."""
+
+    async def quietly(send) -> None:
+        try:
+            await asyncio.wait_for(send(payload), 10)
+        except Exception:
+            pass  # the connection's own loop notices that it is gone
+
+    for send in _senders.get(user_id, []):
+        task = asyncio.get_running_loop().create_task(quietly(send))
+        _telling.add(task)
+        task.add_done_callback(_telling.discard)
+
+
 def _forget_connection(user_id: str, turns: dict) -> None:
     remaining = [t for t in _connections.get(user_id, []) if t is not turns]
 
@@ -432,6 +453,7 @@ async def chat(websocket: WebSocket):
             return
 
         _connections.setdefault(user_id, []).append(turns)
+        _senders.setdefault(user_id, []).append(send)
 
         # 4. Default conversation id (used only if the frontend sends none)
         default_conversation_id = str(uuid.uuid5(
@@ -711,5 +733,9 @@ async def chat(websocket: WebSocket):
 
         if user_id:
             _forget_connection(user_id, turns)
+            _senders[user_id] = [one for one in _senders.get(user_id, []) if one is not send]
+
+            if not _senders[user_id]:
+                del _senders[user_id]
 
         db.close()

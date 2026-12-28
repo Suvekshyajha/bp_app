@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { connectChatSocket, sendChatRequest } from "../services/chatSocket";
+import { remindersChanged } from "../services/reminders";
 import { trackerChanged } from "../services/trackerChanges";
 import type { BudgetCardData, ChatRequest, ChatResponse, ConnectionStatus, FactProposal } from "../types";
 
@@ -166,6 +167,12 @@ export function useChatSocket(
               }
 
               const value = parsed as Record<string, unknown>;
+
+              // About no chat at all: a reminder went off, or was changed on another page
+              if (value.type === "reminders_changed") {
+                remindersChanged();
+                return;
+              }
 
               // Which chat is this reply for?
               const conversationId =

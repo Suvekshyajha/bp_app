@@ -103,6 +103,27 @@ class TrackerRecord(Base):
     __table_args__ = (Index("ix_tracker_user_date", "user_id", "entry_date"),)
 
 
+class Reminder(Base):
+    """Something the user wants to be told at a time (see reminder_repo.py). The text is encrypted; the times are
+    not, because the database has to find what is due."""
+
+    __tablename__ = "reminders"
+
+    id = Column(String, primary_key=True)  # chosen by the browser, or worked out from a chat message
+    user_id = Column(String, nullable=False, index=True)
+    text = Column(EncryptedText, nullable=False)
+    start_on = Column(Date, nullable=False)  # a calendar day in the zone below
+    at_time = Column(String, nullable=False)  # "HH:MM" there
+    zone = Column(String, nullable=False)  # "Asia/Kathmandu"
+    repeat = Column(String, nullable=False)  # none | daily | weekly | monthly
+    email = Column(Boolean, nullable=False, default=False)
+    next_at = Column(UTCDateTime, nullable=True, index=True)  # NULL = it is over
+    due_at = Column(UTCDateTime, nullable=True)  # when it went off last
+    late = Column(Boolean, nullable=False, default=False)
+    seen = Column(Boolean, nullable=False, default=True)  # False = in the bell
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc))
+
+
 class StudyCard(Base):
     """A question the user can review, made from one passage of one of their documents (see study_repo.py).
 

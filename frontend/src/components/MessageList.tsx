@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { BudgetCardData, BudgetTickResult, ChatMessage } from "../types";
+import type { BudgetCardData, ReminderResult, BudgetTickResult, ChatMessage } from "../types";
 import type { HistoryStatus } from "../hooks/useChatMessages";
 import { newestCardMessages } from "./budgetCards";
 import { MessageBubble } from "./MessageBubble";
@@ -53,7 +53,7 @@ export function MessageList({
   onRegenerate: (id: string) => void;
   onSearchWeb?: (id: string) => void;
   onForget?: (id: string, forgotten: boolean) => void;
-  onProposalResolved?: (id: string, remembered: string[], journaled: number, recorded: number, listId?: string, cards?: BudgetCardData[]) => void;
+  onProposalResolved?: (id: string, remembered: string[], journaled: number, recorded: number, listId?: string, cards?: BudgetCardData[], reminder?: ReminderResult) => void;
   onAuthError?: () => void;
   onBudgetTick?: (recordId: string, done: boolean, amount?: string) => Promise<BudgetTickResult>;
   actionsDisabled: boolean;

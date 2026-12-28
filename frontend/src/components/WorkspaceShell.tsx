@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { LogoIcon, LogoutIcon, MenuIcon, PlusIcon } from "./Icons";
 import { Avatar } from "./Avatar";
 import { QuickJump } from "./QuickJump";
+import { ReminderBell } from "./ReminderBell";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { whenYes } from "../services/confirm";
 import { useSideMenu } from "../hooks/useSideMenu";
@@ -111,6 +112,7 @@ export function WorkspaceShell({
             <MenuIcon />
           </button>
           <p className="workspace-crumb">Workspace <span aria-hidden="true">/</span> <strong>{title}</strong></p>
+          <ReminderBell onLogout={onLogout} />
           <ThemeToggle />
         </header>
         <VerifyBanner />

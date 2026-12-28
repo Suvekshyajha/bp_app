@@ -29,7 +29,7 @@ ROWS = {
         {"id": "r2", "entry_date": "2026-12-02", "list_id": "l1", "category": "=HYPERLINK(1)", "amount": "60", "unit": "Rs", "done": True, "detail": None, "note": None},
         {"id": "r1", "entry_date": "2026-12-01", "list_id": None, "category": "squat", "amount": "1", "unit": "", "done": None, "detail": '{"sets": 3}', "note": "ok"},
     ],
-    "unit_rates": [], "study_cards": [{"id": "c1", "question": "Q?"}], "study_ratings": [],
+    "unit_rates": [], "reminders": [{"id": "m1", "text": "call the bank"}], "study_cards": [{"id": "c1", "question": "Q?"}], "study_ratings": [],
 }
 
 

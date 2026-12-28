@@ -464,6 +464,11 @@ spaces_limiter = SlidingWindowRateLimiter(
     max_events=int(os.getenv("SPACES_RATE_LIMIT", "60")), window_seconds=60
 )
 
+# Reminders, per user. Every open page asks once a minute.
+reminders_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("REMINDERS_RATE_LIMIT", "120")), window_seconds=60
+)
+
 # Study page reads and reviews, per user. Cards are decrypted on every read.
 study_limiter = SlidingWindowRateLimiter(
     max_events=int(os.getenv("STUDY_RATE_LIMIT", "120")), window_seconds=60

@@ -41,6 +41,7 @@ export interface ChatMessage {
   journaled?: number; // journal entries saved after approval
   recorded?: number; // number records saved after approval
   recordedList?: string; // the one list they went into
+  reminder?: ReminderResult; // after the card of a reminder was approved
   attachments?: Attachment[]; // documents sent with a question
   proposal?: FactProposal; // answers only: facts waiting for the user's approval
   cards?: BudgetCardData[]; // answers only: the budgets this answer showed
@@ -87,7 +88,7 @@ export interface ProposedFact {
   op: "add" | "update" | "replace" | string;
   text: string;
   previous: string; // update/replace: the fact it would change
-  kind?: "fact" | "journal" | "record" | string; // missing = fact
+  kind?: "fact" | "journal" | "record" | "reminder" | string; // missing = fact
   title?: string; // journal only
   date?: string; // journal only: YYYY-MM-DD, worked out by the server
   date_unsure?: boolean; // journal only: the message gave no clear day
@@ -103,6 +104,14 @@ export interface ProposedFact {
   weight_unit?: string;
   minutes?: number;
   detail_text?: string; // record only: the details as one line, "3 x 10 at 40 kg, 25 min"
+  time?: string; // reminder only: HH:MM (its day is in `date`)
+  repeat?: string; // reminder only: "none", "daily", "weekly" or "monthly"
+}
+
+// What became of the reminder on an approved card
+export interface ReminderResult {
+  saved: number;
+  problem: string; // why it was not set ("" = it was)
 }
 
 // The facts proposed from one question; thread_id resumes the paused turn

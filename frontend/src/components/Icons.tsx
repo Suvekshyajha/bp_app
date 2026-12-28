@@ -218,6 +218,10 @@ export const DropIcon = () => (
   <Icon><path d="M12 3.5s6 6.2 6 10.5a6 6 0 0 1-12 0c0-4.3 6-10.5 6-10.5z" /></Icon>
 );
 
+export const BellIcon = () => (
+  <Icon><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 21h4" /></Icon>
+);
+
 export const MoonIcon = () => (
   <Icon><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2z" /></Icon>
 );

@@ -7,6 +7,9 @@ from datetime import date, datetime, timedelta, timezone
 import facts
 import facts_repo
 import journal_repo
+import records_client
+import records_pb2
+import reminder_chat
 import tracker_lists
 import tracker_parse
 import tracker_workout
@@ -118,7 +121,36 @@ def _card_item(index: int, change: dict) -> dict:
             detail_text=tracker_workout.describe(detail),
         )
 
+    if item["kind"] == "reminder":
+        item.update(date=change["date"], time=change["time"], repeat=change["repeat"])
+
     return item
+
+
+async def _save_reminders(state: TurnState, approved: list[dict]) -> tuple[int, str]:
+    """Set the approved reminders, with the day and time on the card. Returns how many were set, and why one was
+    not: the user may have waited with the card until its time had passed."""
+
+    saved, problem = 0, ""
+
+    for entry in approved:
+        change, decision = entry["change"], entry["decision"]
+        text = " ".join(str(decision.get("text") or "").split())[: reminder_chat.MAX_TEXT_CHARS]
+        request = records_pb2.SaveReminderRequest(
+            user_id=state["user_id"],
+            # One id per message and item: approving again cannot add a second
+            id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"reminder:{state['user_message_id']}:{entry['index']}")),
+            text=text or change["text"], day=decision.get("date") or change["date"],
+            time=decision.get("time") or change["time"], zone=change["zone"], repeat=change["repeat"],
+        )
+
+        try:
+            await asyncio.to_thread(records_client.call, "SaveReminder", request)
+            saved += 1
+        except records_client.RecordsError as error:
+            problem = str(error)  # the records service's own fixed text
+
+    return saved, problem
 
 
 def _edited_day(value, proposed: str) -> date:
@@ -301,6 +333,7 @@ async def node_save_facts(state: TurnState) -> dict:
     approved_facts = []
     approved_entries = []
     approved_records = []
+    approved_reminders = []
 
     for decision in state.get("fact_decisions") or []:
         index = decision.get("index")
@@ -316,6 +349,10 @@ async def node_save_facts(state: TurnState) -> dict:
 
         if change.get("kind") == "record":
             approved_records.append({"index": index, "change": change, "decision": decision})
+            continue
+
+        if change.get("kind") == "reminder":
+            approved_reminders.append({"index": index, "change": change, "decision": decision})
             continue
 
         if (change.get("kind") or "fact") == "journal":
@@ -341,6 +378,7 @@ async def node_save_facts(state: TurnState) -> dict:
     lists_touched: list[str] = []
     recorded = await _save_records(state, approved_records, lists_touched) if approved_records else 0
     journaled = await _save_journal(state, approved_entries) if approved_entries else 0
+    reminded, problem = await _save_reminders(state, approved_reminders) if approved_reminders else (0, "")
     remembered = await facts.save_approved_facts(
         state["user_id"],
         state["conversation_id"],
@@ -350,5 +388,5 @@ async def node_save_facts(state: TurnState) -> dict:
 
     return {
         "remembered": remembered, "journaled": journaled, "recorded": recorded, "recorded_lists": lists_touched,
-        "fact_changes": [], "fact_decisions": [],
+        "reminded": reminded, "reminder_problem": problem, "fact_changes": [], "fact_decisions": [],
     }

@@ -7,3 +7,6 @@ const toLocaleDate = Date.prototype.toLocaleDateString;
 Date.prototype.toLocaleDateString = function (locales?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions) {
   return toLocaleDate.call(this, locales ?? "en-GB", options);
 };
+
+// No test may reach a real server: an app running on this computer would answer, and change what a test sees
+globalThis.fetch = () => Promise.reject(new TypeError("No network in tests"));

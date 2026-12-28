@@ -6,3 +6,4 @@ SQLAlchemy==2.1.9
 psycopg[binary]==3.3.9
 cryptography==50.0.2
 python-dotenv==1.2.4
+tzdata==2026.6

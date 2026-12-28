@@ -346,6 +346,7 @@ class FactDecision(BaseModel):
     unit: str | None = Field(default=None, max_length=20)
     category: str | None = Field(default=None, max_length=40)
     list_id: str | None = Field(default=None, max_length=36)
+    time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")  # reminders only
     # Workout records only ("-" = cleared)
     sets: str | None = Field(default=None, max_length=5)
     reps: str | None = Field(default=None, max_length=5)
@@ -354,15 +355,14 @@ class FactDecision(BaseModel):
     minutes: str | None = Field(default=None, max_length=5)
 
 
-_WORKOUT_FIELDS = {"sets", "reps", "weight", "weight_unit", "minutes"}
+# Passed on only when the user changed them
+_WHEN_CHANGED = {"time", "sets", "reps", "weight", "weight_unit", "minutes"}
 
 
 def _decision(d: FactDecision) -> dict:
-    """The workout values are passed on only when the user changed them."""
-
     return {
-        **d.model_dump(exclude=_WORKOUT_FIELDS),
-        **d.model_dump(include=_WORKOUT_FIELDS, exclude_none=True),
+        **d.model_dump(exclude=_WHEN_CHANGED),
+        **d.model_dump(include=_WHEN_CHANGED, exclude_none=True),
         "date": d.date.isoformat() if d.date else None,
     }
 

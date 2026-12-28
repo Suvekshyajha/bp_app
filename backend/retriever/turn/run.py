@@ -59,6 +59,8 @@ async def resolve_proposal(user_id: str, thread_id: str, decisions: list[dict]) 
         "remembered": list((result or {}).get("remembered") or []),
         "journaled": int((result or {}).get("journaled") or 0),
         "recorded": int((result or {}).get("recorded") or 0),
+        "reminded": int((result or {}).get("reminded") or 0),
+        "reminder_problem": str((result or {}).get("reminder_problem") or ""),
         # where the budget cards of the saved records belong: the answer to the question they came from
         "recorded_lists": list((result or {}).get("recorded_lists") or []),
         "assistant_message_id": replay.answer_id_for(proposal["message_id"]),

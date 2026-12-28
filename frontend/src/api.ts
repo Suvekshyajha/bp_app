@@ -1,3 +1,4 @@
+import { remindersChanged, type Reminder, type ReminderDraft, type Reminders } from "./services/reminders";
 import type { RatedKind, Rating, RatingReason } from "./services/studyRating";
 import type { QualityQuestion, QualityReport, QualityRun, QualityRunDetail, Review } from "./services/quality";
 import type { ServiceAnswer } from "./services/systemMetrics";
@@ -14,7 +15,7 @@ import type {
   ExpenseTotal,
   TrackerList,
   Fact,
-  FactProposal,
+  FactProposal, ReminderResult,
   Memory,
   Page,
   ServerConversation,
@@ -99,6 +100,24 @@ export async function getHealth(): Promise<HealthResponse> {
 // Asks the server who is logged in (uses the session cookie)
 export async function getMe(): Promise<MeResponse> {
   return getJson<MeResponse>("/api/me");
+}
+
+// ---- Reminders ----
+
+export const getReminders = () => getJson<Reminders>("/api/reminders");
+
+// The id is made by the caller, so a save that is sent again cannot add a second one
+export async function saveReminder(id: string, draft: ReminderDraft): Promise<Reminder> {
+  return (await sendJson<Reminder>("PUT", "/api/reminders/" + encodeURIComponent(id), draft))!;
+}
+
+export async function deleteReminder(id: string): Promise<void> {
+  await sendJson("DELETE", "/api/reminders/" + encodeURIComponent(id));
+}
+
+// The time that was seen goes along: if it went off again meanwhile, that one stays in the bell
+export async function seeReminder(id: string, dueAt: string): Promise<void> {
+  await sendJson("POST", "/api/reminders/" + encodeURIComponent(id) + "/seen", { due_at: dueAt });
 }
 
 // ---- Spaces ----
@@ -588,6 +607,7 @@ async function sendJson<T>(method: string, path: string, body?: unknown): Promis
   const answer = response.status === 204 ? null : ((await response.json()) as T);
   // Saved, ticked, moved or deleted in the Tracker, or approved in the chat: open pages read it again
   if (/^\/api\/(records|budgets|facts\/proposals)\//.test(path)) trackerChanged();
+  if (path.startsWith("/api/facts/proposals/")) remindersChanged();
 
   return answer;
 }
@@ -606,9 +626,10 @@ export async function resolveFactProposal(
     index: number; approve: boolean; text?: string; title?: string; date?: string;
     amount?: string; unit?: string; category?: string; // number records only
     sets?: string; reps?: string; weight?: string; weight_unit?: string; minutes?: string; // workouts only
+    time?: string; // reminders only
   }[],
-): Promise<{ remembered: string[]; journaled: number; recorded: number; cards: BudgetCardData[] }> {
-  const body = await sendJson<{ remembered: string[]; journaled?: number; recorded?: number; cards?: BudgetCardData[] }>(
+): Promise<{ remembered: string[]; journaled: number; recorded: number; cards: BudgetCardData[]; reminder?: ReminderResult }> {
+  const body = await sendJson<{ remembered: string[]; journaled?: number; recorded?: number; cards?: BudgetCardData[]; reminded?: number; reminder_problem?: string }>(
     "POST",
     "/api/facts/proposals/" + encodeURIComponent(threadId),
     { decisions },
@@ -616,6 +637,8 @@ export async function resolveFactProposal(
   return {
     remembered: body?.remembered ?? [], journaled: body?.journaled ?? 0, recorded: body?.recorded ?? 0,
     cards: body?.cards ?? [],
+    ...(body?.reminded || body?.reminder_problem
+      ? { reminder: { saved: body.reminded ?? 0, problem: body.reminder_problem ?? "" } } : {}),
   };
 }
 

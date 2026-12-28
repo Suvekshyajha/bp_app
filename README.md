@@ -585,6 +585,7 @@ All limits are sliding windows kept in the orchestrator's memory. With `REDIS_UR
 | Fact changes, forget / remember, per user | 30 per 60 s | `AI_WRITE_LIMIT` |
 | Tracker requests, per user | 120 per 60 s | `RECORDS_RATE_LIMIT` |
 | Space requests, per user | 60 per 60 s | `SPACES_RATE_LIMIT` |
+| Reminder requests, per user | 120 per 60 s | `REMINDERS_RATE_LIMIT` |
 | Study page requests, per user | 120 per 60 s | `STUDY_RATE_LIMIT` |
 | Making flashcards, quizzes and study guides (together), per user | 10 per hour | `STUDY_GENERATE_RATE_LIMIT` |
 | Questions on the Study page, per user | 20 per 60 s | `STUDY_ASK_RATE_LIMIT` |
@@ -1081,6 +1082,7 @@ The ingestion worker will not start without `GEMINI_API_KEY`, the ingestion serv
 | `HISTORY_TIMEOUT_SECONDS` (orchestrator) | How long loading a chat may take. Default 25. |
 | `JOURNAL_SUMMARY_RATE_LIMIT`, `JOURNAL_SUMMARY_TIMEOUT_SECONDS` (orchestrator) | Journal summaries ask the model: per user per minute (default 6), and how long one may take (default 60 s). |
 | `RECORDS_RATE_LIMIT` (orchestrator) | Tracker requests per user per 60 seconds. Default 120. |
+| `REMINDERS_RATE_LIMIT` (orchestrator) | Requests to list, save, delete and tick off reminders, per user per 60 seconds. Default 120. |
 | `SPACES_RATE_LIMIT` (orchestrator) | Requests to list, create, rename and delete spaces, per user per 60 seconds. Default 60. |
 | `STUDY_RATE_LIMIT`, `STUDY_ASK_RATE_LIMIT`, `STUDY_GENERATE_RATE_LIMIT`, `STUDY_REQUEST_TIMEOUT_SECONDS` (orchestrator) | Study page requests per user per 60 seconds (default 120), questions asked there per user per 60 seconds (default 20), flashcard sets per user per hour (default 10), and how long making one may take (default 150 seconds). |
 | `STUDY_NOTES_CHARS` (retriever) | How many characters of notes one answer on the Study page may read (default 16000). It replaces `DOC_BUDGET_CHARS` there. |
@@ -1619,6 +1621,14 @@ Log things with a number, in chat or on the **Tracker** page (`/expenses`). A re
 **Limits.** At most 5000 records per user and 30 lists; a workout's sets are 1 to 999, reps 1 to 9999, minutes 1 to 1440 and weight up to 4 digits with 2 decimals; an amount is above 0, has up to 2 decimals and is at most 1,000,000,000; a category is at most 40 characters and a unit at most 20. Records stay when the chat they came from is deleted.
 
 **Settings.** `TRACKER_MODEL` and `TRACKER_TIMEOUT_SECONDS` (retriever), `RECORDS_RATE_LIMIT` (orchestrator).
+
+## Reminders
+
+Set one on the Tracker page or in chat ("remind me to pay rent every month on the 1st at 9 am"). In chat, code reads the message (no AI call), asks for a day or time that is missing, and shows a card; nothing is set until it is approved. A reminder can repeat every day, week or month (the 31st becomes the last day of a short month) and keeps its own time zone.
+
+The orchestrator looks once a minute for reminders that are due. They stay in the bell at the top of every page until "Done" is pressed. If the app was not running at that time, the reminder comes when it starts again, marked "late"; one missed several times comes once. On a host that sleeps (Render's free plan) it therefore waits until the app wakes up.
+
+Email is offered only when a mail server is set (`SMTP_HOST`), `EMAIL_VERIFICATION=true`, and the account's address is confirmed, so nobody can use the app to write to a stranger. At most 100 reminders per user.
 
 ## Spaces
 

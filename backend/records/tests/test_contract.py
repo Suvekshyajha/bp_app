@@ -22,6 +22,8 @@ EXPECTED_RPCS = {
     "DeleteStudyCardsForDocument", "UpdateStudyCard", "RateStudyItem", "StudyRatingReasons",
     # spaces
     "CreateSpace", "ListSpaces", "GetSpace", "RenameSpace", "DeleteSpace", "MoveTrackerList", "MoveJournalEntry",
+    # reminders
+    "SaveReminder", "ListReminders", "DeleteReminder", "SeeReminder", "ClaimDueReminders",
     # the download of a user's data, and the end of an account
     "ExportRows", "EraseUser",
     "Health",
@@ -57,7 +59,7 @@ def test_every_request_names_its_user():
     service = records_pb2.DESCRIPTOR.services_by_name["RecordsService"]
 
     for method in service.methods:
-        if method.name == "Health":
+        if method.name in ("Health", "ClaimDueReminders"):  # the second is for all users: the relay refuses it
             continue
 
         assert "user_id" in method.input_type.fields_by_name, method.name

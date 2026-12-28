@@ -93,6 +93,17 @@ def build_deleted(to: str, when: str) -> EmailMessage:
     )
 
 
+def build_reminder(to: str, text: str, late: bool) -> EmailMessage:
+    # The text stands in the body only: a subject is shown on locked phones and in lists
+    return _message(
+        to,
+        "Your InfoMate reminder",
+        f"You asked InfoMate to remind you:\n\n{text}\n\n"
+        + ("This is late: InfoMate was not running at the time you chose.\n\n" if late else "")
+        + "To change or stop it, open InfoMate and press the bell.\n",
+    )
+
+
 def _send(message: EmailMessage) -> None:
     host = os.environ["SMTP_HOST"].strip()
     security = os.getenv("SMTP_SECURITY", "starttls").strip().lower()
@@ -149,6 +160,10 @@ def send_verification(to: str, link: str, hours: int) -> bool:
 
 def send_notice(to: str, kind: str, device: str, when: str) -> bool:
     return _deliver("Security notice", lambda: build_notice(to, kind, device, when))
+
+
+def send_reminder(to: str, text: str, late: bool) -> bool:
+    return _deliver("Reminder", lambda: build_reminder(to, text, late))
 
 
 def send_deleted(to: str, when: str) -> bool:

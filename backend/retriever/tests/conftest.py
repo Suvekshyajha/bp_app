@@ -58,7 +58,7 @@ import sys
 import time
 
 RECORDS_TOKEN = "records-test-token-0123456789"
-RECORDS_TABLES = ("journal_entries", "tracker_records", "tracker_lists", "unit_rates", "study_cards")
+RECORDS_TABLES = ("journal_entries", "tracker_records", "tracker_lists", "unit_rates", "study_cards", "reminders")
 
 
 def _free_port() -> int:

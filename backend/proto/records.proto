@@ -110,6 +110,17 @@ service RecordsService {
     rpc MoveTrackerList (MoveToSpaceRequest) returns (MoveToSpaceResponse);
     rpc MoveJournalEntry (MoveToSpaceRequest) returns (MoveToSpaceResponse);
 
+    // ---- Reminders ----
+    // Adds one, or changes it when the id is the user's already. INVALID_ARGUMENT: a value is not valid;
+    // FAILED_PRECONDITION: the time has passed and it does not repeat; RESOURCE_EXHAUSTED: at the cap
+    rpc SaveReminder (SaveReminderRequest) returns (Reminder);
+    rpc ListReminders (UserRequest) returns (RemindersResponse);
+    rpc DeleteReminder (RecordIdRequest) returns (DeletedResponse);
+    rpc SeeReminder (SeeReminderRequest) returns (DeletedResponse);   // deleted = it left the bell
+    // Every user's reminders whose time has come, each given out once. For the orchestrator's own timer: it names
+    // no user, so it must never be passed on by the relay
+    rpc ClaimDueReminders (ClaimDueRequest) returns (RemindersResponse);
+
     // ---- The download of a user's data: any table of this service, a page at a time ----
     // INVALID_ARGUMENT: not a table of this service
     rpc ExportRows (ExportRowsRequest) returns (ExportRowsResponse);
@@ -135,6 +146,45 @@ message StringsResponse {
 
 message DaysResponse {
     repeated string days = 1;   // ISO days
+}
+
+message Reminder {
+    string id = 1;
+    string text = 2;
+    string day = 3;                              // the first day, ISO
+    string time = 4;                             // "HH:MM"
+    string zone = 5;                             // "Asia/Kathmandu"
+    string repeat = 6;                           // none | daily | weekly | monthly
+    bool email = 7;
+    google.protobuf.Timestamp next_at = 8;       // missing = it is over
+    google.protobuf.Timestamp due_at = 9;        // when it went off last; missing = not yet
+    bool late = 10;
+    bool seen = 11;                              // false = still in the bell
+    string user_id = 12;                         // set by ClaimDueReminders only
+}
+
+message SaveReminderRequest {
+    string user_id = 1;
+    string id = 2;
+    string text = 3;
+    string day = 4;
+    string time = 5;
+    string zone = 6;
+    string repeat = 7;
+    bool email = 8;
+}
+
+message RemindersResponse {
+    repeated Reminder reminders = 1;
+}
+
+message SeeReminderRequest {
+    string user_id = 1;
+    string id = 2;
+    google.protobuf.Timestamp due_at = 3;        // the time the user saw
+}
+
+message ClaimDueRequest {
 }
 
 message ExportRowsRequest {

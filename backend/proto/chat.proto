@@ -254,6 +254,8 @@ message ProposedFact {
     string weight_unit = 18;
     int32 minutes = 19;
     string detail_text = 20;    // record only: the details as one line, "3 x 10 at 40 kg, 25 min"
+    string time = 21;           // reminder only: HH:MM where the user is (its day is in date)
+    string repeat = 22;         // reminder only: "none", "daily", "weekly" or "monthly"
 }
 
 message FactProposal {
@@ -438,6 +440,7 @@ message FactDecision {
     string weight = 12;
     string weight_unit = 13;
     string minutes = 14;
+    string time = 15;           // reminder only: HH:MM (empty = as proposed)
 }
 
 message ResolveFactProposalRequest {
@@ -451,6 +454,8 @@ message ResolveFactProposalResponse {
     int32 journaled = 2;                   // journal entries that were saved
     int32 recorded = 3;                    // number records that were saved
     repeated BudgetCard cards = 4;         // the budgets of the lists those records went into, as they stand now
+    int32 reminded = 5;                    // reminders that were set
+    string reminder_problem = 6;           // why one was not, in words for the user
 }
 
 message CreateFactRequest {

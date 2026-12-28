@@ -882,6 +882,7 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
                 "weight": d.weight[:10],
                 "weight_unit": d.weight_unit[:10],
                 "minutes": d.minutes[:5],
+                "time": d.time[:5],
             }
             for d in request.decisions[:20]
         ]
@@ -897,6 +898,7 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
         return chat_pb2.ResolveFactProposalResponse(
             remembered=result["remembered"], journaled=result["journaled"], recorded=result["recorded"],
             cards=await _budget_cards_after_save(request.user_id, result),
+            reminded=result["reminded"], reminder_problem=result["reminder_problem"],
         )
 
     async def GetBudgetStatus(self, request, context):
@@ -1479,6 +1481,8 @@ def to_proposal(item: dict):
                 weight_unit=str(entry.get("weight_unit") or ""),
                 minutes=int(entry.get("minutes") or 0),
                 detail_text=str(entry.get("detail_text") or ""),
+                time=str(entry.get("time") or ""),
+                repeat=str(entry.get("repeat") or ""),
             )
             for entry in item["items"]
         ],

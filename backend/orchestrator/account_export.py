@@ -40,6 +40,7 @@ tracker_records.csv   your tracker, for a spreadsheet; tracker_records.json and 
 unit_rates.json       the conversions you typed, such as 1 INR = 1.6 Rs
 study_cards.json      your flashcards; study_ratings.json has your ratings
 spaces.json           your spaces
+reminders.json        your reminders
 documents.json        your documents; the original files are in documents/ where they were kept
 
 If there is a file MISSING.txt, some of your data could not be read: it says what. Try again later.

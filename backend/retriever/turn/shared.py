@@ -143,6 +143,8 @@ class TurnState(TypedDict, total=False):
     remembered: list[str]  # the facts saved after approval
     journaled: int  # journal entries saved after approval
     recorded: int  # number records saved after approval
+    reminded: int  # reminders set after approval
+    reminder_problem: str  # why one could not be, in words for the user
     recorded_lists: list[str]  # the ids of the lists those records went into
     injection_found: bool  # set by check_input
     tracker: dict | None  # what read_tracker found in the message (text only: it is saved when the graph pauses)

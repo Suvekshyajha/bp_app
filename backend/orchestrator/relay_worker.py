@@ -63,8 +63,9 @@ def _make_channel() -> grpc.aio.Channel:
     return grpc.aio.insecure_channel(ADDRESS)
 
 
-# Only this service may end an account or read all of it at once: the chat service never needs to
-NOT_RELAYED = {"EraseUser", "ExportRows"}
+# Only this service may end an account or read all of it at once: the chat service never needs to. ClaimDueReminders
+# names no user at all and answers with everyone's
+NOT_RELAYED = {"EraseUser", "ExportRows", "ClaimDueReminders"}
 
 
 def _metadata() -> tuple:

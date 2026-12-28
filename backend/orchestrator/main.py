@@ -33,6 +33,8 @@ from origin_check import cookie_is_cross_site, needs_check, origin_allowed
 from rate_limit import API_LIMIT_EXEMPT_PATHS, api_ip_limiter, client_ip
 from database import Base, engine
 import relay_worker
+import reminders
+import timed_work
 from common import metrics
 from common.database import create_schema
 from common.log import set_request_id, setup_logging
@@ -52,10 +54,13 @@ async def lifespan(app: FastAPI):
     relay_worker.start()
     # Finishes the deletion of accounts, also one a restart interrupted
     account_delete.start()
+    # Reminders that are due, each minute
+    timed_work.start()
     # Counts and times only (port 9105, METRICS_PORT=0 turns it off): shows the calls it makes to the records service
     metrics_server = metrics.start(9105, "orchestrator")
 
     yield
+    await timed_work.stop()
     await account_delete.stop()
     await relay_worker.stop()
 
@@ -231,6 +236,9 @@ app.include_router(study.router, prefix="/api")
 
 # Spaces: /api/spaces ...
 app.include_router(spaces.router, prefix="/api")
+
+# Reminders: /api/reminders ...
+app.include_router(reminders.router, prefix="/api")
 
 # The administrator's routes: only accounts made administrator with make_admin.py reach them
 app.include_router(admin.router, prefix="/api")

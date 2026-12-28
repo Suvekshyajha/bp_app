@@ -10,6 +10,7 @@ import "./system.css";
 import "./quality.css";
 import "./spaces.css";
 import "./temporary.css";
+import "./reminders.css";
 import "./touches.css";
 import { applyTheme, initialTheme } from "./services/theme";
 

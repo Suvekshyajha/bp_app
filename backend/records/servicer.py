@@ -14,10 +14,12 @@ from google.protobuf.timestamp_pb2 import Timestamp
 
 from common import workout_detail
 
+import date_rules
 import journal_repo
 import list_kinds
 import records_pb2
 import records_pb2_grpc
+import reminder_repo
 import space_repo
 import study_feedback
 import study_repo
@@ -33,6 +35,7 @@ MAX_IDS = 200
 MAX_MESSAGE_IDS = 1000
 MAX_STUDY_CARDS_PER_SAVE = 50
 MAX_STUDY_LIST = 200
+MAX_REMINDER_CHARS = 200
 
 
 # ---------- Converting between our data and protobuf ----------
@@ -77,6 +80,19 @@ def _study(item: dict) -> records_pb2.StudyCard:
 
 def _space(item: dict) -> records_pb2.Space:
     return records_pb2.Space(id=item["id"], name=item["name"], created_at=_stamp(item["created_at"]))
+
+
+def _reminder(item: dict, user_id: str = "") -> records_pb2.Reminder:
+    found = records_pb2.Reminder(
+        id=item["id"], text=item["text"], day=_iso(item["day"]), time=item["time"], zone=item["zone"],
+        repeat=item["repeat"], email=item["email"], late=item["late"], seen=item["seen"], user_id=user_id,
+    )
+
+    for name in ("next_at", "due_at"):
+        if item[name] is not None:
+            getattr(found, name).CopyFrom(_stamp(item[name]))
+
+    return found
 
 
 def _detail(detail: dict | None) -> records_pb2.WorkoutDetail:
@@ -903,6 +919,60 @@ class RecordsServicer(records_pb2_grpc.RecordsServiceServicer):
         space = await self._space_id(request, context)
 
         return records_pb2.DeletedResponse(deleted=await asyncio.to_thread(space_repo.delete, user, space))
+
+    # ---------- Reminders ----------
+
+    async def SaveReminder(self, request, context):
+        user = await self._user(request, context)
+        values = {
+            "id": validation.identifier(request.id),
+            "text": validation.study_text(request.text, MAX_REMINDER_CHARS),
+            "day": validation.future_day(request.day),
+            "time": date_rules.clock(request.time) and request.time,
+            "zone": date_rules.zone(request.zone) and request.zone,
+            "repeat": request.repeat if request.repeat in date_rules.REPEATS else None,
+        }
+        wrong = next((name for name, value in values.items() if value is None), None)
+
+        if wrong:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, f"The {wrong} of the reminder is not valid.")
+
+        try:
+            found = await asyncio.to_thread(reminder_repo.save, user, *values.values(), request.email)
+        except reminder_repo.AlreadyOver:
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "That time has already passed.")
+        except reminder_repo.TooMany:
+            await context.abort(
+                grpc.StatusCode.RESOURCE_EXHAUSTED,
+                f"You can have at most {reminder_repo.MAX_REMINDERS_PER_USER} reminders.",
+            )
+
+        if found is None:
+            await context.abort(grpc.StatusCode.NOT_FOUND, "Reminder not found.")
+
+        return _reminder(found)
+
+    async def ListReminders(self, request, context):
+        user = await self._user(request, context)
+        found = await asyncio.to_thread(reminder_repo.list_all, user)
+
+        return records_pb2.RemindersResponse(reminders=[_reminder(item) for item in found])
+
+    async def DeleteReminder(self, request, context):
+        user = await self._user(request, context)
+
+        return records_pb2.DeletedResponse(deleted=await asyncio.to_thread(reminder_repo.delete, user, request.id))
+
+    async def SeeReminder(self, request, context):
+        user = await self._user(request, context)
+        seen = await asyncio.to_thread(reminder_repo.mark_seen, user, request.id, _moment(request.due_at))
+
+        return records_pb2.DeletedResponse(deleted=seen)
+
+    async def ClaimDueReminders(self, request, context):
+        found = await asyncio.to_thread(reminder_repo.claim_due)
+
+        return records_pb2.RemindersResponse(reminders=[_reminder(item, item["user_id"]) for item in found])
 
     async def ExportRows(self, request, context):
         user = await self._user(request, context)

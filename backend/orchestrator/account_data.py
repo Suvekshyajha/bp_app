@@ -35,6 +35,7 @@ TABLES = {
         "tracker_lists": "tracker_lists.json",
         "tracker_records": "tracker_records.json",
         "unit_rates": "unit_rates.json",
+        "reminders": "reminders.json",
         "study_cards": "study_cards.json",
         "study_ratings": "study_ratings.json",
     },

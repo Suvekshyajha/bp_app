@@ -116,6 +116,19 @@ def study_today(value: str, now: date | None = None) -> date | None:
     return found if abs((found - base).days) <= 1 else None
 
 
+def future_day(value: str) -> date | None:
+    """A real day from yesterday (it may still be today west of UTC) up to five years ahead, else None."""
+
+    try:
+        found = date.fromisoformat(value)
+    except (ValueError, TypeError):
+        return None
+
+    today = datetime.now(timezone.utc).date()
+
+    return found if today - timedelta(days=1) <= found <= today + timedelta(days=5 * 366) else None
+
+
 def study_grade(value: str) -> str | None:
     """One of the three grades, exactly as written in lower case, else None."""
 

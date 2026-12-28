@@ -37,6 +37,7 @@ import journal_update
 import llm
 import records_client
 import repository
+import reminder_chat
 import tracker_browse
 import tracker_kinds
 import tracker_lists
@@ -272,6 +273,27 @@ async def _read_with_side(state: TurnState, answering: bool = True) -> dict:
     return await _read_message(state, answering)
 
 
+async def _reminder(state: TurnState) -> dict | None:
+    """"Remind me to pay rent tomorrow at 5 pm" and the answers to what it left out. Read before anything else: the
+    text of a reminder may name a budget, a list or an amount."""
+
+    message = state["query"]
+
+    if care.looks_at_risk(message):
+        return None
+
+    history = await asyncio.to_thread(repository.recent_messages, state["conversation_id"], REMINDER_TURNS)
+    found = reminder_chat.read(message, history, state.get("time_zone") or "")
+
+    if found is None:
+        return None
+
+    if "say" in found:
+        return {"tracker": {"kind": "say", "text": found["say"]}}
+
+    return {"tracker": {"kind": "reminder", "change": found["change"]}}
+
+
 async def _budget_first(state: TurnState) -> dict | None:
     """A budget said in chat is read by code before anything else, so "my
     groceries budget is 5000" is never taken for a 5000 expense and "remove the
@@ -338,6 +360,8 @@ async def _help(state: TurnState) -> dict | None:
     return {"tracker": {"kind": "say", "text": text}} if text else None
 
 
+REMINDER_TURNS = 8  # a question and its answer, for each thing a reminder can leave out
+
 # Words that say a message is about the user's records, so it must not be answered by the model alone
 _ABOUT_RECORDS = re.compile(
     r"\b(?:journal|tracker|budget|expenses?|checklist|list|spend|spending|spent|paid|bought|tick|untick|workout|diary)\b", re.IGNORECASE,
@@ -354,7 +378,7 @@ async def node_read_tracker(state: TurnState) -> dict:
     a message that is about records gets this fixed text (nothing saved), every other one is ordinary chat."""
 
     try:
-        return await _budget_first(state) or await _delete_and_more(state) or await _help(state) or await _read_with_side(state)
+        return await _reminder(state) or await _budget_first(state) or await _delete_and_more(state) or await _help(state) or await _read_with_side(state)
     except records_client.RecordsUnavailable:
         message = state["query"]
 
@@ -1050,6 +1074,8 @@ async def node_answer_tracker(state: TurnState) -> dict:
     elif found.get("kind") == "journal_add":
         changes = found["changes"]
         reply = tracker_parse.card_intro(len(changes))
+    elif found.get("kind") == "reminder":
+        reply, changes = reminder_chat.CARD, [found["change"]]
     elif found.get("kind") == "journal_update":
         reply, changes = journal_update.INTRO, [found["change"]]
     elif found.get("kind") == "correct" and found.get("target"):
