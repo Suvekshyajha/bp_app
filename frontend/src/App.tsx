@@ -18,6 +18,7 @@ import { LoginPage } from "./pages/LoginPage";
 const LOAD = {
   Chat: () => import("./pages/ChatPage").then((page) => ({ default: page.ChatPage })),
   Insights: () => import("./pages/InsightsPage").then((page) => ({ default: page.InsightsPage })),
+  Temporary: () => import("./pages/TemporaryChatPage").then((page) => ({ default: page.TemporaryChatPage })),
   Library: () => import("./pages/LibraryPage").then((page) => ({ default: page.LibraryPage })),
   Journal: () => import("./pages/JournalPage").then((page) => ({ default: page.JournalPage })),
   Study: () => import("./pages/StudyPage").then((page) => ({ default: page.StudyPage })),
@@ -32,6 +33,7 @@ const LOAD = {
 };
 const ChatPage = lazy(LOAD.Chat);
 const InsightsPage = lazy(LOAD.Insights);
+const TemporaryChatPage = lazy(LOAD.Temporary);
 const LibraryPage = lazy(LOAD.Library);
 const JournalPage = lazy(LOAD.Journal);
 const StudyPage = lazy(LOAD.Study);
@@ -178,6 +180,7 @@ export default function App() {
           }
         >
         <Route path="/chat/:chatId?" element={gate((me) => <ChatPage identity={me} onLogout={logOut} />)} />
+        <Route path="/temporary" element={gate((me) => <TemporaryChatPage displayName={me.displayName} onLogout={logOut} />)} />
         <Route path="/library" element={gate((me) => <LibraryPage displayName={me.displayName} onLogout={logOut} />)} />
         <Route path="/journal" element={gate((me) => <JournalPage displayName={me.displayName} onLogout={logOut} />)} />
         <Route path="/expenses" element={gate((me) => <ExpensePage displayName={me.displayName} onLogout={logOut} />)} />

@@ -9,6 +9,7 @@ import "./insights.css";
 import "./system.css";
 import "./quality.css";
 import "./spaces.css";
+import "./temporary.css";
 import "./touches.css";
 import { applyTheme, initialTheme } from "./services/theme";
 

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { whenYes } from "../services/confirm";
 import { getIdentity } from "../services/identity";
-import { ChartIcon, ChatIcon, FileIcon, JournalIcon, LockIcon, PlusIcon, PulseIcon, QualityIcon, SearchIcon, StudyIcon, UsersIcon, WalletIcon } from "./Icons";
+import { ChartIcon, ChatIcon, FileIcon, JournalIcon, LockIcon, PlusIcon, PulseIcon, QualityIcon, SearchIcon, StudyIcon, TemporaryIcon, UsersIcon, WalletIcon } from "./Icons";
 
 interface Place {
   label: string;
@@ -18,6 +18,7 @@ const NEW_CHAT = "new-chat";
 const PLACES: Place[] = [
   { label: "New chat", about: "Ask something", words: "start question", to: NEW_CHAT, icon: <PlusIcon /> },
   { label: "Chat", about: "Your conversations", words: "back messages home", to: "/chat", icon: <ChatIcon /> },
+  { label: "Temporary chat", about: "A chat that is not saved", words: "private incognito secret", to: "/temporary", icon: <TemporaryIcon /> },
   { label: "Library", about: "Upload and find documents", words: "files pdf notes", to: "/library", icon: <FileIcon /> },
   { label: "Journal", about: "Write about your day, log your mood", words: "diary entry feeling", to: "/journal", icon: <JournalIcon /> },
   { label: "Tracker", about: "Add spending, workouts and habits", words: "expenses money budget list shopping gym water", to: "/expenses", icon: <WalletIcon /> },

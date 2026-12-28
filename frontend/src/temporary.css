@@ -1,0 +1,15 @@
+.temporary-column { display: grid; width: min(var(--column), calc(100% - 32px)); gap: 24px; margin: 0 auto; padding: 28px 0 24px; }
+.temporary-column > header { padding: 18px 20px; border-radius: var(--radius-lg); background: var(--lavender-soft); }
+.temporary-column h1 { margin: 0 0 6px; font-size: var(--text-xl); }
+.temporary-column header p { margin: 0; line-height: 1.55; }
+.temporary-column header ul { display: grid; gap: 4px; margin: 10px 0 0; padding-left: 18px; color: var(--text-muted); font-size: var(--text-md); line-height: 1.5; }
+.temporary-messages { display: grid; min-width: 0; gap: 24px; }
+.temporary-messages article { display: grid; min-width: 0; gap: 12px; overflow-wrap: anywhere; }
+.temporary-question { max-width: 82%; margin: 0; padding: 11px 16px; justify-self: end; border-radius: var(--radius-lg); background: var(--bubble); line-height: 1.6; white-space: pre-wrap; }
+.temporary-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; color: var(--error-ink); font-size: var(--text-md); }
+.temporary-documents { margin-bottom: 8px; font-size: var(--text-md); }
+.temporary-documents summary { padding: 4px 0; color: var(--text-muted); font-weight: 600; cursor: pointer; }
+.temporary-documents[open] { max-height: 220px; overflow-y: auto; }
+.temporary-documents p { margin: 6px 0; color: var(--text-muted); }
+.temporary-documents label { display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
+.temporary-documents label span { min-width: 0; overflow-wrap: anywhere; }

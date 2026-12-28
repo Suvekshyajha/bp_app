@@ -106,6 +106,11 @@ export const EyeOffIcon = () => (
   <Icon><path d="M4 4l16 16M9.9 5.2A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3 3.8M6.5 6.7C3.6 8.7 2 12 2 12s3.6 7 10 7a10 10 0 0 0 4.2-.9M9.9 9.9a3 3 0 0 0 4.2 4.2" /></Icon>
 );
 
+// A speech bubble in dashes: a chat that does not stay
+export const TemporaryIcon = () => (
+  <Icon><path strokeDasharray="3.2 3" d="M12 4c5 0 9 3.3 9 7.5S17 19 12 19c-1.1 0-2.2-.2-3.2-.5L4 20l1.3-3.7C3.9 15 3 13.3 3 11.5 3 7.3 7 4 12 4z" /></Icon>
+);
+
 export function StudyIcon() {
   return (
     <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

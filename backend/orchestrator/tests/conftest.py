@@ -83,6 +83,7 @@ async def fake_chat(
     document_ids=(),
     web_mode="",
     space_id="",
+    temporary=False,
 ):
     service.calls.append((user_id, conversation_id, query))
     service.chat_options.append({
@@ -91,6 +92,7 @@ async def fake_chat(
         "document_ids": list(document_ids),
         **({"web_mode": web_mode} if web_mode else {}),
         **({"space_id": space_id} if space_id else {}),
+        **({"temporary": True} if temporary else {}),
     })
 
     if service.error:
@@ -148,12 +150,17 @@ async def fake_continue_conversation(user_id, conversation_id):
     return service.continued
 
 
+async def fake_forget_temporary(user_id, conversation_id):
+    service.calls.append(("forget_temporary", user_id, conversation_id))
+
+
 async def fake_close():
     return None
 
 
 fake_chat_client.ChatServiceError = ChatServiceError
 fake_chat_client.chat = fake_chat
+fake_chat_client.forget_temporary = fake_forget_temporary
 fake_chat_client.list_conversations = fake_list_conversations
 fake_chat_client.list_messages = fake_list_messages
 fake_chat_client.delete_conversation = fake_delete_conversation

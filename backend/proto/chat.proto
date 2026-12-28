@@ -27,6 +27,8 @@ service HistoryService {
 
     // The account is being deleted: every chat, fact and search point of the user goes, for good. Safe to repeat
     rpc EraseUser (EraseUserRequest) returns (EraseUserResponse);
+    // A temporary chat was closed: what was said in it leaves the memory now
+    rpc ForgetTemporary (ForgetTemporaryRequest) returns (ForgetTemporaryResponse);
     // Removes a deleted document's excerpts and file name from the user's chats
     rpc EraseDocument (EraseDocumentRequest) returns (EraseDocumentResponse);
     // Makes flashcards from up to 5 of the user's ready documents and saves them (see study_gen.py).
@@ -86,6 +88,13 @@ enum Role {
 
 // ---------- Chat ----------
 
+message ForgetTemporaryRequest {
+    string user_id = 1;
+    string conversation_id = 2;
+}
+
+message ForgetTemporaryResponse {}
+
 message ChatRequest {
     string user_id = 1;
     string conversation_id = 2;
@@ -112,6 +121,9 @@ message ChatRequest {
 
     // The space a NEW chat is made in ("" = none). Ignored for a chat that exists.
     string space_id = 9;
+
+    // true = a temporary chat: nothing is read but the chosen documents, and nothing is saved
+    bool temporary = 10;
 }
 
 message ChatEvent {

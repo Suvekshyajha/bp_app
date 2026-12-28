@@ -133,3 +133,17 @@ def test_the_chat_stream_carries_a_ticket_open_during_the_call_and_closed_after(
     assert method == "Chat" and user_inside == "user-a"
     assert tickets._tickets[ticket][2] is not None
     assert got[0] == ("token", "hi")
+
+
+def test_a_temporary_chat_carries_no_ticket(running):
+    """Without one the chat service cannot reach the journal or the trackers for it."""
+
+    async def go():
+        server = await running()
+        [event async for event in chat_client.chat("user-a", "c1", "hello", temporary=True)]
+        await chat_client.close()
+        await server.stop(None)
+
+    asyncio.run(go())
+
+    assert seen[0][0] == "Chat" and not seen[0][2]

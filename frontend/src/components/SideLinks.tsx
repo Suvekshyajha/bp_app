@@ -1,10 +1,11 @@
 import type { MouseEvent, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { getIdentity } from "../services/identity";
-import { ChartIcon, ChatIcon, FileIcon, JournalIcon, PulseIcon, QualityIcon, StudyIcon, UsersIcon, WalletIcon } from "./Icons";
+import { ChartIcon, ChatIcon, FileIcon, JournalIcon, PulseIcon, QualityIcon, StudyIcon, TemporaryIcon, UsersIcon, WalletIcon } from "./Icons";
 
 const LINKS: { id: string; to: string; label: string; icon: ReactNode; admin?: true }[] = [
   { id: "chat", to: "/chat", label: "Chat", icon: <ChatIcon /> },
+  { id: "temporary", to: "/temporary", label: "Temporary chat", icon: <TemporaryIcon /> },
   { id: "library", to: "/library", label: "Library", icon: <FileIcon /> },
   { id: "journal", to: "/journal", label: "Journal", icon: <JournalIcon /> },
   { id: "expenses", to: "/expenses", label: "Tracker", icon: <WalletIcon /> },

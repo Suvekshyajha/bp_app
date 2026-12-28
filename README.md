@@ -309,6 +309,7 @@ Messages are JSON.
 | Browser → server | `{"query": "...", "conversation_id": "...", "document_ids": ["<uuid>", "..."]}` | Ask a question and also search these documents (at most 5, all must be `ready`) |
 | Browser → server | `{"query": "...", "conversation_id": "...", "user_message_id": "<uuid>", "regenerate": true}` | Edit or regenerate: `user_message_id` is the id the browser gave the question. If the chat already has it, that message and everything after it are replaced. `regenerate` asks for a new answer to the same question |
 | Browser → server | `{"query": "...", "conversation_id": "...", "space_id": "<uuid>"}` | Make a **new** chat in this space. Ignored for a chat that exists: it uses its own space |
+| Browser → server | `{"query": "...", "conversation_id": "...", "temporary": true}` | Ask in a temporary chat: nothing is saved. Only `true` or `false` is accepted |
 | Browser → server | `{"type": "cancel", "conversation_id": "..."}` | Stop the answer being written in that chat |
 | Browser → server | `{"type": "ping"}` | Heartbeat |
 | Server → browser | `{"type": "pong"}` | Heartbeat reply |
@@ -531,6 +532,10 @@ flowchart TD
 ## Download my data
 
 On the Account page, "Download my data" gives one ZIP file with everything the user has: chats, remembered facts, journal, tracker, study cards, spaces, document list and the original files that were kept. It asks for the password again and works twice a day. The file is made while it is sent and never written to the server's disk. If part of the data cannot be read, a file `MISSING.txt` in the ZIP says which. Passwords, login keys and the search index are not in it.
+
+## Temporary chat
+
+A chat that is saved nowhere (page **Temporary chat**). It reads no other chat, memory, tracker or journal entry, and does not search the web; only documents you tick are used. No message, title, summary, fact or search point is written. What was said is kept in the memory of the page and, so follow-up questions work, of the retriever. The server forgets it when you leave the page, or an hour after the last message when the connection was lost. A restart of the retriever ends it too. The daily message limits count it like any other question. To get a reply, the messages and parts of the ticked documents are still sent to the outside AI services.
 
 ## Delete my account
 

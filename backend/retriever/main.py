@@ -17,6 +17,7 @@ import records_pb2
 import relay_hub
 import relay_pb2_grpc
 import study_ask
+import temporary_chat
 import study_gen
 import study_guide
 import study_quiz
@@ -285,6 +286,10 @@ class ChatServicer(chat_pb2_grpc.ChatServiceServicer):
 
         try:
             async with aclosing(
+                temporary_chat.run(
+                    request.user_id, request.conversation_id, query, extra.get("user_message_id", ""), document_ids,
+                )
+                if request.temporary else
                 run_turn(
                     request.user_id,
                     request.conversation_id,
@@ -558,6 +563,14 @@ class HistoryServicer(chat_pb2_grpc.HistoryServiceServicer):
             await context.abort(grpc.StatusCode.NOT_FOUND, "Conversation not found.")
 
         return chat_pb2.MoveConversationResponse()
+
+    async def ForgetTemporary(self, request, context):
+        if not request.user_id or not request.conversation_id:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "user_id and conversation_id are required")
+
+        temporary_chat.forget(request.user_id, request.conversation_id)
+
+        return chat_pb2.ForgetTemporaryResponse()
 
     async def ClearSpace(self, request, context):
         if not request.user_id or not request.space_id:

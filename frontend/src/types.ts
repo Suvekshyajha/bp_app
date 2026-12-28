@@ -180,6 +180,7 @@ export interface ChatRequest {
   document_ids?: string[]; // uploaded documents to search (max 5)
   web_mode?: WebMode; // left out = no web search
   space_id?: string; // the space a new chat is made in
+  temporary?: boolean; // nothing of it is saved
   time_zone?: string; // the browser's zone name: dates journal entries offered from it
 }
 

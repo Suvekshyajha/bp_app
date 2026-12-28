@@ -24,7 +24,7 @@ export function WorkspaceShell({
   canLeave = () => true,
   children,
 }: {
-  current: "library" | "journal" | "expenses" | "study" | "insights" | "account" | "usage" | "system" | "quality";
+  current: "library" | "journal" | "expenses" | "study" | "insights" | "account" | "usage" | "system" | "quality" | "temporary";
   title: string;
   displayName: string;
   onLogout: () => void;

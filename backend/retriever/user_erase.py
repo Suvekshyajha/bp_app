@@ -12,6 +12,7 @@ import journal_search
 import qdrant_store
 import study_gen
 import study_guide
+import temporary_chat
 from database import SessionLocal
 from models import Conversation, Fact, FactProposal, FactSource, GraphThread, Message
 from turn import online
@@ -42,7 +43,7 @@ def erase_stored(user_id: str) -> None:
 def forget_kept(user_id: str) -> None:
     """What is kept in memory. Call it on the event loop: it cancels summaries that are being made."""
 
-    for module in (doc_summary, study_gen, study_guide):
+    for module in (doc_summary, study_gen, study_guide, temporary_chat):
         module.forget(user_id)
 
     journal_search.clear_caches()  # searched words are kept there without a user; it fills again by itself

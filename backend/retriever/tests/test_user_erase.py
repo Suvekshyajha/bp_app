@@ -16,6 +16,7 @@ import main
 import qdrant_store
 import study_gen
 import study_guide
+import temporary_chat
 import user_erase
 from common.settings import DENSE_DIM
 from database import Base
@@ -100,11 +101,14 @@ def test_what_is_kept_in_memory_goes_too():
     study_gen._asked_before[("alice", "cards", ("d",))] = study_gen._asked_before[("bob", "cards", ("d",))] = ["q"]
     study_guide._kept[("alice", "d", "h")] = study_guide._kept[("bob", "d", "h")] = {}
 
+    temporary_chat._chats[("alice", "c")] = temporary_chat._Chat()
+    temporary_chat._chats[("bob", "c")] = temporary_chat._Chat()
+
     user_erase.forget_kept("alice")
 
-    for kept in (doc_summary._cache, study_gen._asked_before, study_guide._kept):
+    for kept in (doc_summary._cache, study_gen._asked_before, study_guide._kept, temporary_chat._chats):
         assert [key[0] for key in kept] == ["bob"]
-    for module in (doc_summary, study_gen, study_guide):
+    for module in (doc_summary, study_gen, study_guide, temporary_chat):
         module.forget("bob")
 
 

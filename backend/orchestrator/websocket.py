@@ -46,6 +46,7 @@ WS_AUTH_FAILED = 4401      # no valid session: log in again
 WS_ORIGIN_BLOCKED = 4403   # request came from a website we do not allow
 
 WS_TOO_MANY = 4429         # too many connections or heartbeats: wait, then retry
+DROPPED_CODES = (1006, 1012, 4001)  # 4001: WS_HEARTBEAT_TIMEOUT in chatSocket.ts
 
 # A conversation id sent by the frontend (a UUID like "3f2a...-...")
 CONVERSATION_ID_PATTERN = re.compile(r"^[A-Za-z0-9-]{8,64}$")
@@ -193,6 +194,7 @@ async def answer_question(
     web_mode: str = "",
     time_zone: str = "",
     space_id: str = "",
+    temporary: bool = False,
 ) -> None:
     """Ask the chat service and pass what it says on to the browser.
 
@@ -233,6 +235,9 @@ async def answer_question(
     # The space a new chat is made in, already checked to be the user's
     if space_id:
         extra["space_id"] = space_id
+
+    if temporary:
+        extra["temporary"] = True
 
     events = chat_client.chat(user_id, conversation_id, query, **extra)
 
@@ -377,6 +382,8 @@ async def chat(websocket: WebSocket):
 
     # One answer in progress per conversation, keyed by conversation id
     turns: dict[str, ChatTurn] = {}
+    temporary_ids: set[str] = set()  # the temporary chats of this connection
+    dropped = False
     user_id = None
 
     # Database work runs in a worker thread: a slow database must not stop
@@ -589,6 +596,13 @@ async def chat(websocket: WebSocket):
                 })
                 continue
 
+            # Never guessed: a chat that was meant to be temporary must not be saved
+            temporary = data.get("temporary", False)
+
+            if not isinstance(temporary, bool):
+                await send({"error": "Invalid temporary setting.", "conversation_id": conversation_id})
+                continue
+
             # Web search is off unless the browser asks for one of these
             web_mode = data.get("web_mode") or "off"
 
@@ -661,10 +675,16 @@ async def chat(websocket: WebSocket):
                     "" if web_mode == "off" else web_mode,
                     _time_zone(data.get("time_zone")),
                     space_id or "",
+                    temporary,
                 )
             )
 
-    except WebSocketDisconnect:
+            if temporary:
+                temporary_ids.add(conversation_id)
+
+    except WebSocketDisconnect as gone:
+        # The network failed, or the browser gave up on a silent connection: the page is still open and connects again
+        dropped = gone.code in DROPPED_CODES
         logger.info("WebSocket connection closed.")
 
     except Exception:
@@ -679,6 +699,15 @@ async def chat(websocket: WebSocket):
 
         if running:
             await asyncio.gather(*running, return_exceptions=True)
+
+        # The page was closed or left: what was said in its temporary chats goes now, not in an hour
+        if temporary_ids and not dropped:
+            gone_wrong = [one for one in await asyncio.gather(
+                *(chat_client.forget_temporary(user_id, one) for one in temporary_ids), return_exceptions=True,
+            ) if isinstance(one, Exception)]
+
+            if gone_wrong:
+                logger.warning("Could not close %d temporary chat(s); they end by themselves", len(gone_wrong))
 
         if user_id:
             _forget_connection(user_id, turns)

@@ -242,6 +242,7 @@ async def chat(
     web_mode: str = "",
     time_zone: str = "",
     space_id: str = "",
+    temporary: bool = False,
 ) -> AsyncIterator[tuple[str, object]]:
     """Ask one question and yield what comes back, as (kind, value) pairs:
 
@@ -257,6 +258,8 @@ async def chat(
     `document_ids` are the documents to search besides the chat (the chat
     service checks that they belong to this user).
     `space_id` is the space a new chat is made in; a chat that exists keeps its own.
+    `temporary` = nothing is saved. Such a call carries no relay ticket, so the chat service could not reach the
+    journal or the trackers for it even by mistake.
 
     Closing this generator (or cancelling the task reading it) cancels the
     gRPC call, and the service stops writing the answer.
@@ -264,7 +267,7 @@ async def chat(
 
     chat_stub, _ = _stubs()
 
-    ticket = tickets.issue(user_id)
+    ticket = None if temporary else tickets.issue(user_id)
 
     call = chat_stub.Chat(
         chat_pb2.ChatRequest(
@@ -277,9 +280,10 @@ async def chat(
             web_mode=web_mode,
             time_zone=time_zone,
             space_id=space_id,
+            temporary=temporary,
         ),
         timeout=CHAT_TIMEOUT_SECONDS,
-        metadata=_metadata() + ((TICKET_HEADER, ticket),),
+        metadata=_metadata() + (((TICKET_HEADER, ticket),) if ticket else ()),
     )
     try:
         async for event in call:
@@ -688,6 +692,12 @@ async def erase_user(user_id: str) -> None:
     """Every chat, fact and search point of the user, for good. Safe to repeat."""
 
     await _history_call("EraseUser", chat_pb2.EraseUserRequest(user_id=user_id), timeout=ERASE_TIMEOUT_SECONDS)
+
+
+async def forget_temporary(user_id: str, conversation_id: str) -> None:
+    """A temporary chat was closed. Without this it leaves the memory an hour after its last message."""
+
+    await _history_call("ForgetTemporary", chat_pb2.ForgetTemporaryRequest(user_id=user_id, conversation_id=conversation_id), timeout=5)
 
 
 async def clear_space(user_id: str, space_id: str) -> None:

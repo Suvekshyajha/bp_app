@@ -11,6 +11,7 @@ export function ChatInput({
   sending,
   header,
   tools,
+  placeholder = "Ask a question, or attach a document…",
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -21,6 +22,7 @@ export function ChatInput({
   header?: ReactNode;
   // Buttons at the bottom-left of the box (attach, documents)
   tools?: ReactNode;
+  placeholder?: string;
 }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const submit = () => {
@@ -44,7 +46,7 @@ export function ChatInput({
             submit();
           }
         }}
-        placeholder={sending ? "Type your next message while the answer is written…" : "Ask a question, or attach a document…"}
+        placeholder={sending ? "Type your next message while the answer is written…" : placeholder}
         maxLength={MAX_CHARS}
         rows={1}
         aria-describedby="chat-input-hint"
