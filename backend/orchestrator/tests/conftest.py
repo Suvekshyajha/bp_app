@@ -6,10 +6,12 @@ it. Each test gets its own throw-away SQLite file for users and sessions,
 so tests cannot affect each other or chat.db.
 """
 
+import asyncio
 import os
 import sys
 import types
 import uuid
+import warnings
 
 import grpc
 import pytest
@@ -38,6 +40,12 @@ os.environ["REDIS_URL"] = ""
 # The records relay would try to reach a retriever that is not there
 os.environ["RECORDS_RELAY_ENABLED"] = "false"
 os.environ["METRICS_PORT"] = "0"  # no metrics page in tests, unless a test turns it on
+
+# On Windows, gRPC can wait forever once a test has closed its event loop: see retriever/tests/conftest.py
+if sys.platform == "win32":
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 # ---- Fake chat service client (installed before any import) ----
 
