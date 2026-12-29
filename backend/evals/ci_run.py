@@ -18,13 +18,16 @@ import discord_report
 import gate
 import runs_io
 
+# Seconds between two questions. One takes about 4,000 tokens, and a small plan allows 8,000 a minute: at the limit
+# the app leaves out its smaller steps (such as rewording the question), and the scores would be too low
+DELAY = 25
 CODES = {gate.FINE: 0, gate.NEW: 0, gate.WORSE: 1, gate.UNMEASURED: 2}
 
 
 def measure(*flags: str) -> None:
     """Its exit code says nothing the run file does not say better."""
 
-    subprocess.run([sys.executable, "evaluate_rag.py", *flags], check=False, cwd=runs_io.HERE)
+    subprocess.run([sys.executable, "evaluate_rag.py", "--delay", str(DELAY), *flags], check=False, cwd=runs_io.HERE)
 
 
 def _runs() -> list[dict]:
