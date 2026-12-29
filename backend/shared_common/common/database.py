@@ -14,6 +14,8 @@ it anyway, for a throwaway demo.
 
 import logging
 import os
+import sqlite3
+import time
 from datetime import timezone
 from pathlib import Path
 
@@ -124,6 +126,20 @@ def _postgres_engine(url: str) -> Engine:
     )
 
 
+def _use_wal(cursor) -> None:
+    """Only the first connection to a new file changes the mode. SQLite does not wait for a lock there, whatever
+    the timeout is, so processes that start together have to try again."""
+
+    for tries_left in reversed(range(100)):
+        try:
+            cursor.execute("PRAGMA journal_mode=WAL")
+            return
+        except sqlite3.OperationalError as error:
+            if "locked" not in str(error) or not tries_left:
+                raise
+            time.sleep(0.05)
+
+
 def _sqlite_engine(path: Path, busy_timeout_ms: int | None) -> Engine:
     engine = create_engine(
         f"sqlite:///{path}",
@@ -135,7 +151,7 @@ def _sqlite_engine(path: Path, busy_timeout_ms: int | None) -> Engine:
     @event.listens_for(engine, "connect")
     def set_sqlite_pragmas(dbapi_connection, connection_record):
         cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA journal_mode=WAL")
+        _use_wal(cursor)
         cursor.execute("PRAGMA foreign_keys=ON")
 
         if busy_timeout_ms is not None:
@@ -185,8 +201,8 @@ def _check_sqlite_allowed(url_var: str = "DATABASE_URL") -> None:
 def create_schema(engine: Engine, metadata) -> None:
     """Create the missing tables and indexes.
 
-    Several processes start at once. In Postgres a lock makes them take turns,
-    because two of them creating the same table at the same moment fails.
+    Several processes start at once. A lock makes them take turns, because two
+    of them creating the same table at the same moment fails.
     """
 
     # The first connection of every service happens here. Its errors can
@@ -201,6 +217,9 @@ def create_schema(engine: Engine, metadata) -> None:
             connection.execute(
                 text("SELECT pg_advisory_xact_lock(:id)"), {"id": SCHEMA_LOCK_ID}
             )
+        elif connection.dialect.name == "sqlite":
+            # The file's only write lock, before create_all looks which tables are there
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
 
         metadata.create_all(bind=connection)
 
