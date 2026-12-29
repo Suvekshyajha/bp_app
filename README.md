@@ -341,7 +341,7 @@ Messages are JSON.
 
 - **Heartbeat:** a ping checks that the session is still valid (an expired login is closed with `4401`), but it does **not** extend the session and does **not** count toward the rate limit. Only real chat messages count as activity.
 
-- **Rate limit:** a sliding window per user (default 10 messages per 60 seconds), checked before any database or AI work. Blocked attempts are not counted. The counters live in the server's memory, so they reset on restart and each worker counts separately. For several workers or servers, move the counters to Redis.
+- **Rate limit:** a sliding window per user (default 10 messages per 60 seconds), checked before any database or AI work. Blocked attempts are not counted. The counters live in the server's memory and, with `REDIS_URL`, in Redis too, so several orchestrators count together.
 
 ### How the retriever link works (gRPC)
 
@@ -562,7 +562,7 @@ Off by default. With `EMAIL_VERIFICATION=true` (`backend/orchestrator/.env`) a n
 
 Questions about using the app itself ("How do I upload a document?") can be answered with text written by us, found by meaning in Redis, with no call to the language model. It is off unless `HELP_CACHE_URL` is set.
 
-**What is in Redis:** the counts of the rate limits (keyed hashes) and the help questions from `backend/retriever/help_answers.py`. Nothing else, and never anything personal: no question of a user, no answer of the AI, no embedding of either (a text can partly be worked out from its embedding), no document, journal entry, record, fact, name, email or session.
+**What is in Redis:** the help questions from `backend/retriever/help_answers.py`, and what the orchestrators share (see [Several orchestrators](#several-orchestrators-redis)): counts of the rate limits under keyed hashes, and for 30 seconds the user id of a login that was just checked, under the hash of its session id. Never a text or a direct identifier: no question of a user, no answer of the AI, no embedding of either (a text can partly be worked out from its embedding), no document, journal entry, record, fact, name, email or real session id.
 
 **How that is enforced**
 
@@ -577,7 +577,7 @@ Questions about using the app itself ("How do I upload a document?") can be answ
 
 ## Rate limits
 
-All limits are sliding windows kept in the orchestrator's memory. With `REDIS_URL` set, the ones longer than a minute are counted in Redis too, so a restart does not give them back; a limit is reached when either count says so, and when Redis is down the count in memory goes on alone. Of the limits Redis holds only these counts: every key is a keyed hash (no address, email or user id) and expires with its window. Changing `REDIS_URL` starts the counts again. To run Redis locally, set `REDIS_PASSWORD` in the `.env` of the project root and the same password in `REDIS_URL` (`backend/orchestrator/.env`); `run-all.ps1` then starts it. Over a limit the answer is `429` with a `Retry-After` header and a readable message (the login page shows it).
+All limits are sliding windows kept in the orchestrator's memory. With `REDIS_URL` set, the ones longer than a minute, and the shorter ones on what costs an AI call or an upload (chat messages, uploads, summaries, searches, study questions), are counted in Redis too, so a restart does not give them back and several orchestrators count together; a limit is reached when either count says so, and when Redis is down the count in memory goes on alone. Of the limits Redis holds only these counts: every key is a keyed hash (no address, email or user id) and expires with its window. Changing `REDIS_URL` starts the counts again. To run Redis locally, set `REDIS_PASSWORD` in the `.env` of the project root and the same password in `REDIS_URL` (`backend/orchestrator/.env`); `run-all.ps1` then starts it. Over a limit the answer is `429` with a `Retry-After` header and a readable message (the login page shows it).
 
 | Limit | Default | Setting |
 |---|---|---|
@@ -684,6 +684,40 @@ It copies the `_v2` collections (or, if there are none, `chat_messages` and `doc
 
 - This protects data **at rest**. Someone who controls the running server and its `.env` can still read the chats.
 
+## Several orchestrators (Redis)
+
+Several copies of the orchestrator can run side by side behind a load balancer such as Nginx, so one can stop without anybody noticing. They need Postgres (`DATABASE_URL`) and the same `REDIS_URL`. The databases stay the truth: Redis holds copies and counts that may be lost at any moment.
+
+| Shared | How | Without Redis |
+|---|---|---|
+| Logins that were just checked (`login_cache.py`) | Hash of the session id and user id, for `LOGIN_CACHE_SECONDS` (30). A request then asks the database once instead of six times | Every request asks the database |
+| Ended logins | A logout, new password, block or deletion marks the login or user, so no copy accepts it and a slow request cannot put it back | The database says so |
+| Rate limits (`shared_counts.py`) | Counts under keyed hashes | Each copy counts for itself |
+| Live updates (`live.py`) | Pub/Sub: user id and one word, such as `reminders_changed` | Only pages on the same copy hear of it; the others see it when they read next |
+| Calls to the records service | Not in Redis: each goes back to the copy that asked (see [the relay](#how-the-retriever-reaches-the-records-service-the-relay)) | Works as before |
+
+Whether someone is an administrator is never kept in Redis. If Redis is down at the moment of a logout, another copy that remembers the login may accept it until its copy ends, 30 seconds at most.
+
+**The Redis user.** Set `REDIS_APP_PASSWORD` in the `.env` of the project root and use `redis://app:<it>@127.0.0.1:6379/0` as `REDIS_URL`: that user may touch only the keys and the channel above.
+
+**Try it** (Docker needed; everything is started apart from your own app and removed again):
+
+```powershell
+backend\.venv\Scripts\python.exe deploy\scale\failure_test.py                       # two copies behind Nginx: kill one, stop Redis
+backend\.venv\Scripts\python.exe deploy\scale\load_test.py --copies 2 --redis on   # requests per second and database statements
+```
+
+Measured on one laptop with 32 requests at once (`GET /api/spaces`, 2026-12-29):
+
+| Orchestrators | Redis | Requests per second | Slowest 5% over | Database statements per request |
+|---|---|---|---|---|
+| 1 | off | 136 | 447 ms | 6 |
+| 1 | on | 198 | 239 ms | 1 |
+| 2 | off | 183 | 266 ms | 6 |
+| 2 | on | 262 | 198 ms | 1 |
+
+The retriever still runs as one process (see [Known limitations](#known-limitations)). Behind Nginx use the settings of `deploy/scale/nginx.conf`: it passes on the visitor's address, which needs `TRUST_CLOUDFLARE=true` and orchestrators that nobody can reach past Nginx.
+
 ## How the retriever reaches the records service (the relay)
 
 Only the **orchestrator** may call the records service. The retriever has no address, token or certificate for it (a test fails if its source names one). Its journal and tracker calls travel like this:
@@ -692,7 +726,7 @@ Only the **orchestrator** may call the records service. The retriever has no add
 2. The orchestrator also holds one long stream open to the retriever (`backend/proto/relay.proto`, `RecordsRelay.Serve`, on the retriever's port 50051, with the same `CHAT_SERVICE_TOKEN`). When the retriever needs records, it sends the call down that stream with the ticket.
 3. The orchestrator checks the ticket. An unknown, closed or expired one is refused (`PERMISSION_DENIED`) and records is never called. Otherwise the orchestrator **replaces `user_id` in the request with the ticket's user**, so a bug or a compromised retriever cannot read or write another user's records, then calls the records service with `RECORDS_SERVICE_TOKEN` and sends the answer back up the stream.
 
-A ticket works while its request is open (never longer than 10 minutes) and for 120 seconds after, for work that finishes after the answer (indexing a journal entry). If the stream is down, or there is no ticket, the retriever treats records as unavailable: nothing is saved or read, and chat goes on with fixed text for a message about records, as before. The orchestrator reconnects by itself, waiting a random, growing time (up to 8 seconds) between tries. Tickets are random, kept in the orchestrator's memory only and never logged, so run one orchestrator process.
+A ticket works while its request is open (never longer than 10 minutes) and for 120 seconds after, for work that finishes after the answer (indexing a journal entry). If the stream is down, or there is no ticket, the retriever treats records as unavailable: nothing is saved or read, and chat goes on with fixed text for a message about records, as before. The orchestrator reconnects by itself, waiting a random, growing time (up to 8 seconds) between tries. Tickets are random, kept in the orchestrator's memory only and never logged. Several orchestrators may run at once: each has a name of its own at the start of its tickets and on its stream, and the retriever sends a call back to the one that made the ticket.
 
 To lock the records service to the orchestrator, set `RECORDS_TLS_CERT`, `RECORDS_TLS_KEY` and `RECORDS_TLS_CLIENT_CA` in `backend/records/.env`, and `RECORDS_TLS_CA`, `RECORDS_TLS_CLIENT_CERT` and `RECORDS_TLS_CLIENT_KEY` in `backend/orchestrator/.env` (the orchestrator's own certificate). Then a caller with the token but no certificate from that authority is refused. `RECORDS_SERVICE_ADDRESS`, `RECORDS_SERVICE_TOKEN` and `RECORDS_TIMEOUT_SECONDS` go in the orchestrator's `.env` as well. On Render one container shares one environment, so the retriever process can see `RECORDS_SERVICE_TOKEN` there; it has no code that uses it.
 
@@ -1434,7 +1468,7 @@ Optional settings: `WEB_SEARCH_ENABLED` (`false` turns it off), `WEB_SEARCHES_PE
 - **Word file size:** the XML elements of every part count towards `MAX_DOCX_ELEMENTS`. Long file names are shortened before the extension.
 - **No web pages, no sharing:** URLs cannot be ingested, and documents cannot be shared between users.
 
-- **The short rate limits are in memory.** Those of a minute or less reset when the server restarts and are not shared between workers; the longer ones are too, unless `REDIS_URL` is set (see [Rate limits](#rate-limits)). The "question in progress" locks are always in memory.
+- **The limits that only stop floods are in memory.** Each orchestrator counts them for itself, like the number of open chat connections; the others are shared when `REDIS_URL` is set (see [Rate limits](#rate-limits)). The "question in progress" locks are always in memory.
 
 - **Paused fact approvals need one process.** A run paused for approval is saved in the database, but the live part of a run is in memory, so the retriever must run as a single process (as it does today).
 
