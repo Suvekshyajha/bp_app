@@ -184,6 +184,9 @@ def test_when_the_index_is_down_the_rows_stay_for_the_next_try(db, index, monkey
 
 
 def test_what_is_kept_in_memory_goes_too():
+    for kept in (doc_summary._cache, study_gen._asked_before, study_guide._kept, temporary_chat._chats):
+        kept.clear()  # what earlier tests left there
+
     doc_summary._cache[("alice", "d", "x")] = doc_summary._cache[("bob", "d", "x")] = "text"
     study_gen._asked_before[("alice", "cards", ("d",))] = study_gen._asked_before[("bob", "cards", ("d",))] = ["q"]
     study_guide._kept[("alice", "d", "h")] = study_guide._kept[("bob", "d", "h")] = {}
