@@ -1,10 +1,11 @@
-"""Sends the report of a finished run to a Discord channel: a short summary, and one text file with everything.
+"""Sends the report of a finished run to a Discord channel: first a short summary with the scores,
+then two text files, the answers and the corpus.
 
     python discord_report.py                     # send the newest run
     python discord_report.py 20261228-093126     # send this one
     python discord_report.py --show              # only print what would be sent
 
-evaluate_rag.py sends a whole finished run by itself only on GitHub, for a pull request into main. Discord shows the file as a
+evaluate_rag.py sends a whole finished run by itself only on GitHub, for a pull request into main. Discord shows a file as a
 code box that opens with "Expand". Only invented questions, documents and answers are sent. Whoever has the webhook's
 address can write in the channel, so it stands in .env or in a GitHub secret and is never printed.
 """
@@ -171,10 +172,10 @@ def summary(run: dict, before: dict | None) -> dict:
     if weak:
         shown = [f"**{number}.** {textwrap.shorten(_plain(one['question']), 110, placeholder=' …')}\n{', '.join(f'{SHORT.get(key, NAMES[key])} {one['scores'][key]:.2f}' for key in _weak(one)[:3])}"
                  for number, one in enumerate(weak[:5], start=1)]
-        more = f"\n…and {len(weak) - 5} more in the file" if len(weak) > 5 else ""
+        more = f"\n…and {len(weak) - 5} more in the file below" if len(weak) > 5 else ""
         fields.append({"name": "Answers to read first", "value": "\n".join(shown) + more})
 
-    fields.append({"name": "Everything", "value": "Press **Expand** on the file: all scores, every question with both answers, and the documents."})
+    fields.append({"name": "More", "value": "Below: all scores and answers, and the corpus. Press **Expand** on a file to read it."})
     footer = f"Judge: {run['judge'] or 'none'} | Run {run['id']}"
 
     return {
@@ -194,9 +195,9 @@ def _wrapped(label: str, text: str) -> str:
     return f"{label}\n" + "\n".join("    " + line if line else "" for line in lines)
 
 
-def full_text(run: dict, before: dict | None, corpus: list[Path]) -> str:
-    """The file: averages, a table of all scores, every question, and the documents. The scores come first, since a
-    preview may end before the end of a long file."""
+def answers_text(run: dict, before: dict | None) -> str:
+    """The first file: averages, a table of all scores, and every question. The scores come first, since a preview may
+    end before the end of a long file."""
 
     now, old = means(run), means(before) if before else {}
     keys = [key for key in runs_io.MEASURES if now[key] is not None]
@@ -229,12 +230,18 @@ def full_text(run: dict, before: dict | None, corpus: list[Path]) -> str:
             _wrapped("InfoMate's answer:", one["answer"]), _wrapped("Scores:", scores or "not scored"), _wrapped("Documents found:", found or "none"),
         ]))
 
-    # The run's own documents only: after a change of the corpus the files here are not the ones that were asked about
-    if run["question_set"].partition("/")[0] == runs_io.question_set_id():
-        parts.append(_head(f"4. THE DOCUMENTS ({len(corpus)}, all invented)"))
-        parts += [f"--- {path.name} ---\n{path.read_text(encoding='utf-8').strip()}" for path in corpus]
-    else:
-        parts.append(_head("4. THE DOCUMENTS") + "\nThey have changed since this run, so they are left out.")
+    return "\n\n".join(parts) + "\n"
+
+
+def corpus_text(run: dict, corpus: list[Path]) -> str:
+    """The second file: the documents the questions were asked about."""
+
+    # After a change of the corpus the files here are not the ones of that run
+    if run["question_set"].partition("/")[0] != runs_io.question_set_id():
+        return "The documents have changed since this run, so they are left out.\n"
+
+    parts = [f"THE CORPUS: {len(corpus)} INVENTED DOCUMENTS\n" + "\n".join(f"  {number}. {path.name}" for number, path in enumerate(corpus, start=1))]
+    parts += [_head(path.name) + "\n\n" + path.read_text(encoding="utf-8").strip() for path in corpus]
 
     return "\n\n".join(parts) + "\n"
 
@@ -260,31 +267,40 @@ def address() -> str:
 
 
 async def send(run: dict, url: str, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    """Two messages: in one, Discord would show the files above the scores."""
+
     before = earlier(run)
-    body = {
-        "username": "InfoMate quality", "embeds": [summary(run, before)], "allowed_mentions": {"parse": []},
-        "attachments": [{"id": 0, "filename": f"ragas-{run['id']}.txt"}],
-    }
-    text = full_text(run, before, runs_io.corpus()).encode("utf-8")
+    files = {f"answers-{run['id']}.txt": answers_text(run, before), f"corpus-{run['id']}.txt": corpus_text(run, runs_io.corpus())}
 
     async with httpx.AsyncClient(timeout=30, transport=transport) as client:
-        for tries_left in (2, 1, 0):
-            try:
-                # wait=true: without it Discord does not say when a message was not saved
-                answer = await client.post(url, params={"wait": "true"}, data={"payload_json": json.dumps(body)},
-                                           files={"files[0]": (body["attachments"][0]["filename"], text, "text/plain; charset=utf-8")})
-            except httpx.HTTPError as error:  # its own text may name the address
-                raise NotSent(f"Discord could not be reached ({type(error).__name__}).") from None
+        await _post(client, url, {"embeds": [summary(run, before)]}, {})
+        await _post(client, url, {"content": "**All scores and answers**, then **the corpus**. Press **Expand** to read a file here."}, files)
 
-            if answer.status_code != 429 or not tries_left:
-                break
 
-            try:
-                seconds = float(answer.json()["retry_after"])
-            except (ValueError, KeyError, TypeError):
-                seconds = 5.0
+async def _post(client: httpx.AsyncClient, url: str, message: dict, files: dict[str, str]) -> None:
+    body = {"username": "InfoMate quality", "allowed_mentions": {"parse": []}, **message}
+    parts = {f"files[{at}]": (name, text.encode("utf-8"), "text/plain; charset=utf-8") for at, (name, text) in enumerate(files.items())}
 
-            await asyncio.sleep(min(max(seconds, 0.0), 60.0))
+    if files:
+        body["attachments"] = [{"id": at, "filename": name} for at, name in enumerate(files)]
+
+    for tries_left in (2, 1, 0):
+        try:
+            # wait=true: without it Discord does not say when a message was not saved
+            sent = {"data": {"payload_json": json.dumps(body)}, "files": parts} if files else {"json": body}
+            answer = await client.post(url, params={"wait": "true"}, **sent)
+        except httpx.HTTPError as error:  # its own text may name the address
+            raise NotSent(f"Discord could not be reached ({type(error).__name__}).") from None
+
+        if answer.status_code != 429 or not tries_left:
+            break
+
+        try:
+            seconds = float(answer.json()["retry_after"])
+        except (ValueError, KeyError, TypeError):
+            seconds = 5.0
+
+        await asyncio.sleep(min(max(seconds, 0.0), 60.0))
 
     if answer.status_code in (401, 404):
         raise NotSent("Discord does not know this webhook: it was deleted, or the address is not complete.")
@@ -329,7 +345,7 @@ def main(options) -> int:
         before = earlier(run)
         found = summary(run, before)
         print(found["title"], found["description"], *(f"\n{one['name']}\n{one['value']}" for one in found["fields"]), found["footer"]["text"], sep="\n")
-        print("\n\n" + full_text(run, before, runs_io.corpus()))
+        print("\n\n" + answers_text(run, before) + "\n\n" + corpus_text(run, runs_io.corpus()))
         return 0
 
     url = address()

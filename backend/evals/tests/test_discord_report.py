@@ -56,24 +56,30 @@ def test_the_names_are_those_of_the_quality_page():
     assert set(report.NAMES) == set(report.MEANING) == set(runs_io.MEASURES)
 
 
-def test_the_message_and_the_file_are_sent_and_nobody_is_mentioned():
-    [request] = post(make(), httpx.Response(200, json={}))
-    body = request.content.decode("utf-8")
-    assert request.url.params["wait"] == "true"
-    assert '"allowed_mentions": {"parse": []}' in body
-    assert 'name="files[0]"; filename="ragas-20261229-100000.txt"' in body
-    assert "secret-Token_1" not in body
+OK = httpx.Response(200, json={})
 
 
-def test_the_file_holds_the_scores_the_answers_and_every_document():
-    text = report.full_text(make(), None, runs_io.corpus())
-    assert text.index("1. AVERAGES") < text.index("2. SCORES") < text.index("3. QUESTIONS") < text.index("4. THE DOCUMENTS")
+def test_the_scores_come_first_then_the_answers_and_the_corpus():
+    first, second = post(make(), OK, OK)
+    assert json.loads(first.content)["embeds"][0]["title"] == "InfoMate answer quality (Ragas)"
+    body = second.content.decode("utf-8")
+    assert body.index('name="files[0]"; filename="answers-20261229-100000.txt"') < body.index('name="files[1]"; filename="corpus-20261229-100000.txt"')
+    for request in (first, second):
+        assert request.url.params["wait"] == "true"
+        assert '"allowed_mentions":{"parse":[]}' in request.content.decode("utf-8").replace(" ", "")
+        assert "secret-Token_1" not in request.content.decode("utf-8")
+
+
+def test_the_files_hold_the_scores_the_answers_and_every_document():
+    answers = report.answers_text(make(), None)
+    assert answers.index("1. AVERAGES") < answers.index("2. SCORES") < answers.index("3. QUESTIONS")
+    text = report.corpus_text(make(), runs_io.corpus())
     for path in runs_io.corpus():
         assert path.read_text(encoding="utf-8").strip() in text
 
 
 def test_other_documents_than_the_run_was_asked_about_are_left_out():
-    assert "changed since this run" in report.full_text(make(question_set="other"), None, runs_io.corpus())
+    assert "changed since this run" in report.corpus_text(make(question_set="other"), runs_io.corpus())
 
 
 def test_the_colour_follows_the_scores():
@@ -125,7 +131,7 @@ def test_a_limit_is_waited_out(monkeypatch):
         waited.append(seconds)
 
     monkeypatch.setattr(report.asyncio, "sleep", sleep)
-    assert len(post(make(), httpx.Response(429, json={"retry_after": 1.5}), httpx.Response(200, json={}))) == 2
+    assert len(post(make(), httpx.Response(429, json={"retry_after": 1.5}), OK, OK)) == 3
     assert waited == [1.5]
 
 
