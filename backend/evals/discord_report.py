@@ -101,11 +101,15 @@ def change(key: str, now: float | None, before: float | None) -> float | None:
     return (_good(key, now) - _good(key, before)) / _good(key, before)
 
 
+def _moved(part: float) -> str:
+    return "same" if abs(part) < 0.005 else f"{part:+.0%}"
+
+
 def _line(key: str, score: float, moved: float | None) -> str:
     filled = round(score * 10)
-    text = f"{SHORT.get(key, NAMES[key]):<17} {score:.2f} {'█' * filled}{'░' * (10 - filled)}"
+    text = f"{SHORT.get(key, NAMES[key]):<17} {score:.2f} {'█' * filled}{'·' * (10 - filled)}"
 
-    return text if moved is None else f"{text} {moved:+.0%}"
+    return text if moved is None else f"{text} {_moved(moved)}"
 
 
 def _weak(one: dict) -> list[str]:
@@ -203,7 +207,7 @@ def full_text(run: dict, before: dict | None, corpus: list[Path]) -> str:
 
     for key in keys:
         moved = change(key, now[key], old.get(key))
-        rows.append(f"{NAMES[key]:<26} {now[key]:.2f}  {'' if moved is None else format(moved, '+.0%'):<6} {MEANING[key]}")
+        rows.append(f"{NAMES[key]:<26} {now[key]:.2f}  {'' if moved is None else _moved(moved):<6} {MEANING[key]}")
 
     parts += ["\n".join(rows), _head("2. SCORES OF EVERY QUESTION")]
     letters = {key: chr(ord("A") + at) for at, key in enumerate(keys)}

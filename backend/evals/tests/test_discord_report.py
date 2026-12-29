@@ -182,3 +182,7 @@ def test_nothing_is_sent_by_itself_but_for_a_pull_request_into_main(where, monke
     asyncio.run(report.send_when_wanted(make()))
     assert sent == ["20261229-100000"]
     assert report.summary(make(), None)["fields"][0]["value"] == "https://github.com/someone/app/pull/12"
+
+
+def test_a_change_too_small_to_show_is_called_the_same():
+    assert [report._moved(part) for part in (0.0, -0.004, 0.03, -0.25)] == ["same", "same", "+3%", "-25%"]
