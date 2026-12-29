@@ -362,6 +362,7 @@ jobs:
       - name: Measure and compare with main
         working-directory: backend/evals
         env:
+          PYTHONUNBUFFERED: "1" # each line shows at once, not all of them at the end
           EVAL_JUDGE_MODEL: gemini-3.5-flash-lite
           EVAL_ANSWER_MODEL: openai/gpt-oss-120b
           EVAL_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
