@@ -1,0 +1,8 @@
+# Test values and names that only look like keys (checked 2026-12-29). commit:file:rule:line
+46bbc5569125d48e3727e4ab2d9a0b9f87f8967b:backend/llm/tests/test_contract.py:generic-api-key:27
+6f0fbef85b57529d40db5487bc63caa0be1ac5c8:frontend/src/App.admin.test.tsx:generic-api-key:92
+d0251a4ae5b4e0677f779c69c638afe401327a15:frontend/src/hooks/useConversations.ts:generic-api-key:5
+e893a930dbd6903e50b17d8713f40f7c95ca5b25:frontend/src/pages/ResetPasswordPage.test.tsx:generic-api-key:13
+e893a930dbd6903e50b17d8713f40f7c95ca5b25:frontend/src/services/resetLink.test.ts:generic-api-key:4
+f417b9404441ee0cf9bffd4404ec35e4191ea31f:frontend/src/pages/VerifyEmailPage.test.tsx:generic-api-key:16
+f56a34383066df90bdf6500dbd514fc8b1a3d441:backend/retriever/tests/test_llm_client.py:generic-api-key:112

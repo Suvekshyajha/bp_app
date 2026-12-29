@@ -4,12 +4,19 @@ updates:
   - package-ecosystem: pip
     directories:
       - /backend/ingestion
+      - /backend/llm
       - /backend/orchestrator
+      - /backend/records
       - /backend/retriever
       - /backend/shared_common
     schedule:
       interval: weekly
   - package-ecosystem: npm
     directory: /frontend
+    schedule:
+      interval: weekly
+  # The actions are pinned to a commit: these requests move the pin
+  - package-ecosystem: github-actions
+    directory: /
     schedule:
       interval: weekly
