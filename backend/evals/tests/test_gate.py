@@ -110,7 +110,7 @@ def github(tmp_path, monkeypatch):
 def test_a_good_version_is_measured_once_and_reported(github):
     assert github.start(make()) == 0
     assert len(github.asked) == 1 and github.sent == [gate.FINE]
-    assert "Not worse than before" in github.page.read_text(encoding="utf-8")
+    assert "**Passed.** No score fell" in github.page.read_text(encoding="utf-8")
     assert json.loads(github.accepted.read_text(encoding="utf-8"))["finished"]
 
 

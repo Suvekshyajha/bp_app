@@ -16,6 +16,7 @@ from pathlib import Path
 
 import discord_report
 import gate
+import report_words
 import runs_io
 
 # Seconds between two questions. One takes about 4,000 tokens, and a small plan allows 8,000 a minute: at the limit
@@ -70,7 +71,8 @@ def decide(before: dict | None) -> tuple[dict | None, gate.Verdict]:
 def table(run: dict | None, before: dict | None, verdict: gate.Verdict) -> str:
     """For the page of the workflow run (Markdown)."""
 
-    text = [f"## Answer quality (Ragas)\n\n{discord_report.verdict_line(verdict)}"]
+    head, sentence = report_words.verdict_text(verdict)
+    text = [f"## Answer quality (Ragas)\n\n**{head}.** {sentence}"]
 
     if run:
         now, old = gate.means(run), gate.means(before) if gate.comparable(run, before) else {}
@@ -80,7 +82,7 @@ def table(run: dict | None, before: dict | None, verdict: gate.Verdict) -> str:
             moved = gate.change(key, now[key], old.get(key))
             cells = ["-" if score is None else f"{score:.2f}" for score in (old.get(key), now[key])]
             mark = " **worse**" if verdict.state == gate.WORSE and key in verdict.measures else ""
-            text.append(f"| {discord_report.NAMES[key]} | {cells[0]} | {cells[1]} | {'-' if moved is None else discord_report.moved_text(moved)}{mark} |")
+            text.append(f"| {report_words.NAMES[key]} | {cells[0]} | {cells[1]} | {'-' if moved is None else report_words.moved_text(moved)}{mark} |")
 
         text.append("\nNoise: lower is better, and the change says better (+) or worse (-).")
 

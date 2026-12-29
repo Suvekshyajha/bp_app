@@ -96,7 +96,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install the packages the tests need
-        run: grep -E "^(httpx|websockets|python-dotenv|pytest)==" requirements.txt | pip install -r /dev/stdin
+        run: grep -E "^(httpx|websockets|python-dotenv|reportlab|pytest|pypdf)==" requirements.txt | pip install -r /dev/stdin
 
       - name: Test
         run: python -m pytest

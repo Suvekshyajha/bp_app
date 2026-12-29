@@ -2,11 +2,13 @@
 
 import ast
 import asyncio
+import io
 import json
 from pathlib import Path
 
 import httpx
 import pytest
+from pypdf import PdfReader
 
 import discord_report as report
 import gate
@@ -37,6 +39,10 @@ def on_github(monkeypatch, event="pull_request", base="main", ref="refs/pull/12/
         monkeypatch.setenv("GITHUB_" + name, value)
 
 
+def field(run, name):
+    return next(one["value"] for one in report.summary(run, None)["fields"] if one["name"] == name)
+
+
 def post(run, *answers):
     asked, left = [], list(answers)
 
@@ -61,27 +67,53 @@ def test_the_names_are_those_of_the_quality_page():
 OK = httpx.Response(200, json={})
 
 
-def test_the_scores_come_first_then_the_answers_and_the_corpus():
+def pages(run, before=None):
+    return " ".join(" ".join(page.extract_text() for page in PdfReader(io.BytesIO(report.document(run, before))).pages).split())
+
+
+def test_the_scores_come_first_then_the_pdf():
     first, second = post(make(), OK, OK)
-    assert json.loads(first.content)["embeds"][0]["title"] == "InfoMate answer quality (Ragas)"
-    body = second.content.decode("utf-8")
-    assert body.index('name="files[0]"; filename="answers-20261229-100000.txt"') < body.index('name="files[1]"; filename="corpus-20261229-100000.txt"')
+    assert json.loads(first.content)["embeds"][0]["title"] == "InfoMate answer quality report"
+    assert b'filename="InfoMate-answer-quality-20261229-100000.pdf"' in second.content and b"%PDF-" in second.content
     for request in (first, second):
         assert request.url.params["wait"] == "true"
-        assert '"allowed_mentions":{"parse":[]}' in request.content.decode("utf-8").replace(" ", "")
-        assert "secret-Token_1" not in request.content.decode("utf-8")
+        assert b'"allowed_mentions":{"parse":[]}' in request.content.replace(b" ", b"")
+        assert b"secret-Token_1" not in request.content
 
 
-def test_the_files_hold_the_scores_the_answers_and_every_document():
-    answers = report.answers_text(make(), None)
-    assert answers.index("1. AVERAGES") < answers.index("2. SCORES") < answers.index("3. QUESTIONS")
-    text = report.corpus_text(make(), runs_io.corpus())
+def test_the_message_has_no_code_block_and_shows_the_key_scores():
+    found = report.summary(make(), make(score=0.95))
+    scores = [one for one in found["fields"] if one.get("inline")]
+    assert [one["name"] for one in scores] == [report.NAMES[key] for key in report.KEY]
+    assert scores[0]["value"].startswith("**0.90** (-5%)")
+    assert "```" not in json.dumps(found)
+
+
+def test_the_scores_arrive_also_when_the_pdf_cannot_be_made(monkeypatch):
+    monkeypatch.setattr(report.report_pdf, "make", lambda *_: 1 / 0)
+    with pytest.raises(report.NotSent, match="scores arrived"):
+        post(make(), OK)
+
+
+def test_the_pdf_holds_the_scores_the_answers_and_every_document():
+    text = pages(make(), make(score=0.95))
+    for part in ("1. Average scores", "2. Answers to read first", "3. Scores of every question", "4. Questions and answers", "5. The corpus", "Faithfulness", "3 years [C1]"):
+        assert part in text
     for path in runs_io.corpus():
-        assert path.read_text(encoding="utf-8").strip() in text
+        assert path.name in text
+        words = [line for line in path.read_text(encoding="utf-8").splitlines() if line and line[0] not in "#|"]
+        assert " ".join(words[-1].split()) in text
+
+
+def test_no_text_of_an_answer_is_read_as_a_tag():
+    run = make()
+    run["questions"][0]["answer"] = '<img src="http://example.com/x.png"/> & <b>x\n**bold** \u0928'
+    assert '<img src="http://example.com/x.png"/> & <b>x bold ?' in pages(run)
 
 
 def test_other_documents_than_the_run_was_asked_about_are_left_out():
-    assert "changed since this run" in report.corpus_text(make(question_set="other"), runs_io.corpus())
+    text = pages(make(question_set="other"))
+    assert "changed since this run" in text and "price-list.md" not in text
 
 
 def test_the_colour_follows_the_scores():
@@ -101,7 +133,7 @@ def test_a_made_up_answer_is_named_before_a_badly_ordered_search():
     run = make()
     run["questions"][0]["scores"].update(context_precision=0.0, cited=0.0)
     run["questions"][2].update(question="Made up?", scores={**dict.fromkeys(runs_io.MEASURES), "says_not_found": 0.0})
-    assert report.summary(run, None)["fields"][0]["value"].startswith("**1.** Made up?")
+    assert field(run, "Answers to read first").startswith("1. Made up?")
 
 
 def test_a_long_run_stays_inside_discords_limits():
@@ -109,14 +141,9 @@ def test_a_long_run_stays_inside_discords_limits():
     for one in run["questions"]:
         one["question"] = "*[long]* " * 200
     found = report.summary(run, make(score=0.9))
-    texts = [found["title"], found["description"], found["footer"]["text"], *(part for one in found["fields"] for part in one.values())]
+    texts = [found["title"], found["description"], found["footer"]["text"], *(part for one in found["fields"] for part in (one["name"], one["value"]))]
     assert len(found["description"]) <= 4096 and sum(map(len, texts)) <= 6000
     assert all(len(one["value"]) <= 1024 for one in found["fields"])
-
-
-def test_the_lines_of_the_table_fit_a_phone():
-    lines = [line for part in report.summary(make(), make(score=0.95))["description"].split("```")[1::2] for line in part.strip().splitlines()]
-    assert len(lines) == len(runs_io.MEASURES) and max(map(len, lines)) <= 40
 
 
 def test_it_is_compared_only_with_an_earlier_run_of_the_same_kind():
@@ -189,7 +216,7 @@ def test_nothing_is_sent_by_itself_but_for_a_pull_request_into_main(where, monke
     on_github(monkeypatch)
     asyncio.run(report.send_when_wanted(make(), None, FINE))
     assert sent == ["20261229-100000"]
-    assert report.summary(make(), None)["fields"][0]["value"] == "https://github.com/someone/app/pull/12"
+    assert field(make(), "Pull request") == "https://github.com/someone/app/pull/12"
 
 
 def test_a_change_too_small_to_show_is_called_the_same():
