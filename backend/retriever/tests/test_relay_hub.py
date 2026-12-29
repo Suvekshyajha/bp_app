@@ -17,9 +17,11 @@ import chat_pb2_grpc
 class Orchestrator:
     """Opens Serve like the real one and answers each call with `behave(call)`."""
 
-    def __init__(self, channel, behave):
+    def __init__(self, channel, behave, name=None):
         self.calls, self.behave = [], behave
-        self.stream = relay_pb2_grpc.RecordsRelayStub(channel).Serve()
+        self.stream = relay_pb2_grpc.RecordsRelayStub(channel).Serve(
+            metadata=((relay_hub.INSTANCE_HEADER, name),) if name else None,
+        )
         self.task = None
 
     async def start(self):
@@ -136,7 +138,7 @@ def test_a_slow_orchestrator_times_out_and_a_late_answer_is_ignored():
             with pytest.raises(relay_hub.RelayTimeout):
                 await rig.hub.call_async("M", b"", "t", timeout=0.1)
 
-            conn = rig.hub._current
+            conn = next(iter(rig.hub._connections.values()))
             assert conn.pending == {}
             await orch.stream.write(relay_pb2.RelayReply(call_id=orch.calls[0].call_id, reply=b"late"))
             await asyncio.sleep(0.05)  # nothing breaks
@@ -182,6 +184,50 @@ def test_a_reconnect_replaces_the_old_stream_and_fails_its_waiting_calls():
             with pytest.raises(relay_hub.RelayUnavailable):
                 await waiting
             assert (await rig.hub.call_async("M", b"q", "t")).reply == b"q!"
+
+    run(go())
+
+
+def test_each_orchestrator_gets_the_calls_of_its_own_tickets():
+    async def go():
+        async with Rig() as rig:
+            one, two = Orchestrator(rig.channel, echo, "one"), Orchestrator(rig.channel, echo, "two")
+            await one.start()
+            await two.start()
+
+            for ticket in ("one.a", "two.b", "one.c"):
+                assert (await rig.hub.call_async("M", b"q", ticket)).reply == b"q!"
+
+            assert [call.ticket for call in one.calls] == ["one.a", "one.c"]
+            assert [call.ticket for call in two.calls] == ["two.b"]
+
+            with pytest.raises(relay_hub.RelayUnavailable):  # never handed to somebody else
+                await rig.hub.call_async("M", b"q", "three.d")
+
+    run(go())
+
+
+def test_one_orchestrator_going_away_or_reconnecting_leaves_the_other_alone():
+    async def go():
+        async with Rig() as rig:
+            slow = []
+            one, two = Orchestrator(rig.channel, lambda c: None, "one"), Orchestrator(rig.channel, lambda c: slow.append(c), "two")
+            await one.start()
+            await two.start()
+            waiting = asyncio.ensure_future(rig.hub.call_async("M", b"q", "two.b", timeout=5))
+            await asyncio.sleep(0.05)
+
+            one.stream.cancel()
+            await asyncio.sleep(0.05)
+            with pytest.raises(relay_hub.RelayUnavailable):
+                await rig.hub.call_async("M", b"q", "one.a")
+
+            again = Orchestrator(rig.channel, echo, "one")
+            await again.start()
+            assert (await rig.hub.call_async("M", b"q", "one.a")).reply == b"q!"
+
+            await two.stream.write(echo(slow[0]))
+            assert (await waiting).reply == b"q!"
 
     run(go())
 

@@ -4,6 +4,9 @@ The retriever has no path to the records service. The orchestrator opens one lon
 (`Serve`); each records call goes down that stream with the ticket of the request it belongs to, and
 the answer comes back up the same stream. The orchestrator checks the ticket and decides the user.
 
+Several orchestrators may be connected, one stream each. A ticket begins with the name of the orchestrator that made it
+("<name>.<secret>"), and only that one knows it, so its calls go down that one's stream.
+
 This module works in bytes: it sends a method name and a serialised request and returns the reply's
 status code, details and bytes. `records_client` turns those into messages and exceptions.
 
@@ -29,6 +32,7 @@ DEFAULT_TIMEOUT_SECONDS = 15.0
 current_ticket: contextvars.ContextVar[str | None] = contextvars.ContextVar("relay_ticket", default=None)
 
 TICKET_HEADER = "x-relay-ticket"
+INSTANCE_HEADER = "x-relay-instance"
 
 
 def _ticket() -> str | None:
@@ -108,12 +112,12 @@ class _Connection:
 class RelayHub(relay_pb2_grpc.RecordsRelayServicer):
     def __init__(self):
         self._ids = itertools.count(1)
-        self._current: _Connection | None = None
+        self._connections: dict[str, _Connection] = {}  # by the orchestrator's name
         self._lock = threading.Lock()
 
     def connected(self) -> bool:
         with self._lock:
-            return self._current is not None and not self._current.closed
+            return any(not conn.closed for conn in self._connections.values())
 
     async def Serve(self, request_iterator, context):
         conn = _Connection(asyncio.get_running_loop())
@@ -126,9 +130,11 @@ class RelayHub(relay_pb2_grpc.RecordsRelayServicer):
         if hello.call_id != 0:
             return
 
-        # A new stream replaces the old one (the orchestrator reconnected)
+        name = dict(context.invocation_metadata() or ()).get(INSTANCE_HEADER, "")
+
+        # A new stream replaces the old one of the same orchestrator (it reconnected), never another's
         with self._lock:
-            old, self._current = self._current, conn
+            old, self._connections[name] = self._connections.get(name), conn
 
         if old is not None:
             old.fail()
@@ -154,15 +160,18 @@ class RelayHub(relay_pb2_grpc.RecordsRelayServicer):
             reader.cancel()
 
             with self._lock:
-                if self._current is conn:
-                    self._current = None
+                if self._connections.get(name) is conn:
+                    del self._connections[name]
 
     def _send(self, method: str, request_bytes: bytes, ticket: str | None):
-        with self._lock:
-            conn = self._current
+        if not ticket:
+            raise RelayUnavailable("no ticket")
 
-        if conn is None or not ticket:
-            raise RelayUnavailable("no relay" if conn is None else "no ticket")
+        with self._lock:
+            conn = self._connections.get(ticket.rpartition(".")[0])
+
+        if conn is None:
+            raise RelayUnavailable("no relay")
 
         call = relay_pb2.RelayCall(call_id=next(self._ids), ticket=ticket, method=method, request=request_bytes)
 

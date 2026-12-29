@@ -8,6 +8,10 @@ A ticket works while its request is open (never longer than MAX_LIFETIME_SECONDS
 grace after it closes, for work that finishes after the answer (such as indexing a journal entry).
 The grace never extends a ticket that has already run out its lifetime. Tickets are random, kept in
 memory in this process only, and never logged.
+
+Several orchestrators may run at once. Each has a name of its own (INSTANCE, new at every start), its tickets begin
+with it ("<name>.<secret>") and its relay stream carries it, so the retriever sends a call back to the one that knows
+the ticket. The name is no secret; no ticket ever has to leave the process that made it.
 """
 
 import secrets
@@ -17,6 +21,8 @@ import time
 MAX_LIFETIME_SECONDS = 600.0   # longer than any chat request (the browser gives up after 70 s)
 GRACE_SECONDS = 120.0
 MAX_PER_USER = 200
+
+INSTANCE = secrets.token_hex(8)
 
 _now = time.monotonic
 _lock = threading.Lock()
@@ -51,7 +57,7 @@ def issue(user_id: str) -> str:
         if len(mine) >= MAX_PER_USER:
             del _tickets[mine[0]]  # dicts keep insertion order: the oldest
 
-        ticket = secrets.token_urlsafe(32)
+        ticket = f"{INSTANCE}.{secrets.token_urlsafe(32)}"
         _tickets[ticket] = [user_id, now, None]
 
         return ticket

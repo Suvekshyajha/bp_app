@@ -69,7 +69,9 @@ NOT_RELAYED = {"EraseUser", "ExportRows", "ClaimDueReminders", "AddDueRecurring"
 
 
 def _metadata() -> tuple:
-    return (("authorization", f"Bearer {TOKEN}"),) if TOKEN else ()
+    named = (("x-relay-instance", tickets.INSTANCE),)
+
+    return (("authorization", f"Bearer {TOKEN}"), *named) if TOKEN else named
 
 
 async def answer(call: relay_pb2.RelayCall) -> relay_pb2.RelayReply:

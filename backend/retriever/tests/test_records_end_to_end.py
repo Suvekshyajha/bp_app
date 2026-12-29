@@ -164,7 +164,7 @@ def test_when_the_orchestrator_side_stops_records_become_unavailable(chain, monk
     as_ticket(monkeypatch, chain["real"])
     assert save("real-user", "lunch").saved
 
-    relay_hub.hub._current.fail()  # the stream is gone, as when the orchestrator dies
+    next(iter(relay_hub.hub._connections.values())).fail()  # the stream is gone, as when the orchestrator dies
 
     with pytest.raises(records_client.RecordsUnavailable):
         listed("real-user")
