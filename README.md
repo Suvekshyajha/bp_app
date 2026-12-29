@@ -1293,7 +1293,7 @@ Then, with the app running (`--resume` and `--again` do not need it once every a
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs on every pull request and on every push to `dev`, `main` or `langraph-implement`:
+`.github/workflows/ci.yml` runs on every pull request and on every push to any branch (a Dependabot branch only through its pull request):
 
 - **Frontend:** `npm ci`, `npm run lint`, `npm test`, `npm run build` (Node 22).
 

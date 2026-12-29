@@ -33,7 +33,7 @@ npm run lint
 npm run build                    # tsc type-check, then Vite build
 ```
 
-CI (`.github/workflows/ci.yml`) runs the frontend, `shared_common` and all three services on pull requests and on pushes to `dev`, `main` and `langraph-implement`.
+CI (`.github/workflows/ci.yml`) runs the frontend, `shared_common` and all three services on pull requests and on pushes to every branch (Dependabot only through its pull request).
 
 ### gRPC code
 

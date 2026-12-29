@@ -3,11 +3,12 @@
 
 name: CI
 
-# When to run: on every pull request, and on every push to dev or main.
+# When to run: on every pull request, and on every push to any branch. A Dependabot branch always has a
+# pull request, which runs it already.
 on:
   pull_request:
   push:
-    branches: [dev, main, langraph-implement]
+    branches-ignore: ["dependabot/**"]
 
 # Cancel an older run of the same branch when a new push arrives.
 concurrency:
