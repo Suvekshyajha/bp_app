@@ -611,7 +611,8 @@ All limits are sliding windows kept in the orchestrator's memory. With `REDIS_UR
 | Heartbeats, per user | 120 per 60 s | `PING_RATE_LIMIT` |
 | Everything sent over the chat connection, per user | 300 per 60 s | `WS_FRAME_LIMIT` |
 | Opening a chat connection, per IP | 120 per 60 s | `WS_CONNECT_LIMIT` |
-| Sign-ups, per IP | 5 per hour | `SIGNUP_IP_LIMIT`, `SIGNUP_IP_WINDOW_SECONDS` |
+| Sign-ups, per IP (a refused password or name does not count) | 5 per hour | `SIGNUP_IP_LIMIT`, `SIGNUP_IP_WINDOW_SECONDS` |
+| Sign-up forms sent, per IP | 30 per hour | `SIGNUP_TRY_LIMIT` |
 | Every `/api` request, per IP | 300 per 60 s | `API_IP_LIMIT`, `API_IP_WINDOW_SECONDS` |
 
 - **The visitor's IP.** With `TRUST_CLOUDFLARE=true` the address comes from Cloudflare's `CF-Connecting-IP` header; otherwise it is the address of the connection. `X-Forwarded-For` is never trusted, because a visitor can put anything in it. Turn `TRUST_CLOUDFLARE` on **only** where Cloudflare is in front and the service cannot be reached around it. Render puts Cloudflare in front of every `*.onrender.com` service, so `render.yaml` turns it on.

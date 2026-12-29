@@ -13,8 +13,10 @@ ORIGIN = {"origin": "http://localhost:5173"}
 @pytest.fixture(autouse=True)
 def fresh_signups():
     rate_limit.signup_ip_limiter._events.clear()
+    rate_limit.signup_try_limiter._events.clear()
     yield
     rate_limit.signup_ip_limiter._events.clear()
+    rate_limit.signup_try_limiter._events.clear()
 
 
 @pytest.fixture
@@ -59,3 +61,33 @@ def test_a_name_is_saved_clean(signup_client, name, saved):
 
     assert answer.status_code == 200
     assert answer.json()["username"] == saved
+
+
+def test_a_refused_password_or_name_does_not_use_up_the_sign_ups(signup_client):
+    for _ in range(8):
+        assert signup(signup_client, password="password123").status_code == 400
+    assert signup(signup_client, username="  a  ").status_code in (400, 422)
+
+    assert signup(signup_client).status_code == 200
+
+
+def test_accounts_and_known_emails_still_count(signup_client):
+    assert signup(signup_client).status_code == 200
+    for _ in range(4):
+        assert signup(signup_client).status_code == 409
+
+    assert signup(signup_client, email="other@example.com").status_code == 429
+
+
+def test_guessed_invite_codes_still_count(signup_client, monkeypatch):
+    monkeypatch.setenv("SIGNUP_CODE", "the-code")
+    answers = [signup(signup_client, invite_code=f"guess{n}").status_code for n in range(6)]
+
+    assert answers == [403] * 5 + [429]
+
+
+def test_refused_forms_have_a_limit_of_their_own(signup_client):
+    answers = {signup(signup_client, password="password123").status_code for _ in range(30)}
+
+    assert answers == {400}
+    assert signup(signup_client).status_code == 429

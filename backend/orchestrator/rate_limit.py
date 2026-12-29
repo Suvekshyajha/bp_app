@@ -317,6 +317,12 @@ signup_ip_limiter = SlidingWindowRateLimiter(
     shared="signup_ip",
 )
 
+# Sign-up forms sent, per IP address, also those with a password or name that is refused. Such a form does not
+# count as a sign-up, so nobody is locked out while looking for a good password; this only stops floods.
+signup_try_limiter = SlidingWindowRateLimiter(
+    max_events=int(os.getenv("SIGNUP_TRY_LIMIT", "30")), window_seconds=SIGNUP_IP_WINDOW_SECONDS, shared="signup_try",
+)
+
 
 # "Forgot password" requests: per IP address, and per e-mail address (the second is what stops one
 # person's inbox being flooded with mails). Both are counted whether or not the account exists.

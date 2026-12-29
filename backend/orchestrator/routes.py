@@ -25,6 +25,7 @@ from rate_limit import (
     password_change_limiter,
     reset_try_limiter,
     signup_ip_limiter,
+    signup_try_limiter,
     too_many,
 )
 from models import PasswordReset, User
@@ -232,16 +233,28 @@ def signup(
     background: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
-    # Stops one address from creating accounts in bulk
-    allowed, retry_after = signup_ip_limiter.allow(client_ip(request))
+    ip = client_ip(request)
+    allowed, retry_after = signup_try_limiter.allow(ip)
+
+    if allowed:
+        allowed, retry_after = signup_ip_limiter.check(ip)
 
     if not allowed:
         raise too_many(retry_after, "sign-ups from your network")
+
+    def count_sign_up() -> None:
+        """Stops one address from creating accounts in bulk, and from guessing codes or registered emails."""
+
+        allowed, retry_after = signup_ip_limiter.allow(ip)
+
+        if not allowed:
+            raise too_many(retry_after, "sign-ups from your network")
 
     # Before anything about the address is looked up, so a visitor without the code learns nothing
     code = signup_code()
 
     if code and not hmac.compare_digest(data.invite_code.strip().encode(), code.encode()):
+        count_sign_up()
         raise HTTPException(status_code=403, detail="An invite code is needed to sign up.")
 
     refuse_weak(data.password)
@@ -251,6 +264,7 @@ def signup(
     if not username:
         raise HTTPException(status_code=400, detail="Choose a name with at least 2 characters.")
 
+    count_sign_up()
     email = str(data.email).lower()
 
     existing_user = db.query(User).filter(
