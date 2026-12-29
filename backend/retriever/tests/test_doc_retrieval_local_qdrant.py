@@ -342,3 +342,12 @@ def test_a_document_whose_beginning_cannot_be_read_is_still_ranked(engine, monke
 
     assert doc_retrieval.retrieve_document_chunks(question(CONTEXT, 20), ALICE, None, query="context")
     assert set(sources) == {""}
+
+
+def test_the_model_is_given_the_beginning_of_a_document_with_a_later_part(engine):
+    found = doc_retrieval.retrieve_document_chunks(question(CONTEXT, 20), ALICE, None, query="context")
+    later = [one["payload"] for one in found if one["payload"]["chunk_index"] and one["payload"]["document_id"] == DOC_CONTEXT]
+
+    assert later and all(one["opening"] == "Context window management part 0" for one in later)
+    assert not any(one["payload"].get("opening") for one in found if not one["payload"]["chunk_index"])
+    assert not any("Bob" in one["payload"].get("opening", "") for one in found)

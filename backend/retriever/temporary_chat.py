@@ -201,7 +201,7 @@ async def run(user_id: str, conversation_id: str, query: str, user_message_id: s
         yield Token(extra_text)
 
     if found:
-        answer, removed = citations.remove_unreal(answer, len(found))
+        answer, removed = citations.remove_unreal(citations.square(answer, len(found)), len(found))
 
         if removed:
             logger.warning("Removed %d citation(s) that pointed at no excerpt", removed)

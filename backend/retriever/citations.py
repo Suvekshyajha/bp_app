@@ -11,6 +11,7 @@ import re
 _LABEL = re.compile(
     r"(?P<space>[ \t]*)(?P<open>\[|【)(?P<numbers>\s*C\d+(?:\s*[,;]\s*C\d+)*\s*)(?P<rest>(?:†[^\]】]*)?)(?P<close>\]|】)"
 )
+_ROUND = re.compile(r"(?<!\w)\((C\d+(?:[,;] ?C\d+)*)\)")
 # Fenced blocks and `inline code`: a label written there is part of the code
 _CODE = re.compile(r"(```.*?(?:```|$)|`[^`\n]*`)", re.DOTALL)
 
@@ -19,6 +20,20 @@ def has_label(answer: str) -> bool:
     """True when the answer names a source somewhere outside code."""
 
     return any(_LABEL.search(part) for part in _CODE.split(answer)[::2])
+
+
+def square(answer: str, excerpts: int) -> str:
+    """Labels some models write as (C3) in the form the website can open, [C3]. Only numbers of real excerpts, and
+    only when nothing else stands in the brackets."""
+
+    def change(match: re.Match) -> str:
+        real = all(1 <= int(n) <= excerpts for n in re.findall(r"C(\d+)", match[1]))
+        return f"[{match[1]}]" if real else match[0]
+
+    parts = _CODE.split(answer)
+    parts[::2] = [_ROUND.sub(change, part) for part in parts[::2]]
+
+    return "".join(parts)
 
 
 def remove_unreal(answer: str, excerpts: int) -> tuple[str, int]:
