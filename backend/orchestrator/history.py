@@ -226,7 +226,7 @@ async def search_memories(
 ):
     """The remembered exchanges related to a text."""
 
-    allowed, retry_after = memory_search_limiter.allow(user.id)
+    allowed, retry_after = await asyncio.to_thread(memory_search_limiter.allow, user.id)
 
     if not allowed:
         wait = max(1, math.ceil(retry_after))

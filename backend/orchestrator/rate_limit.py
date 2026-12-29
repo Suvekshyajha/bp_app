@@ -28,8 +28,9 @@ class SlidingWindowRateLimiter:
     Counters live in this process's memory, which a restart empties. A limiter
     with a `shared` name is also counted in Redis (see shared_counts.py), and
     is over its limit when either count says so: the one in Redis outlives a
-    restart, the one here goes on when Redis is down. Only the limits longer
-    than a minute are shared; the others would be over before it mattered.
+    restart, the one here goes on when Redis is down. Shared are the limits longer
+    than a minute and those on what costs an AI call or an upload. The others only
+    stop floods, and each orchestrator can do that by itself.
     """
 
     def __init__(
@@ -198,6 +199,7 @@ CHAT_RATE_LIMIT_WINDOW_SECONDS = float(
 chat_limiter = SlidingWindowRateLimiter(
     max_events=CHAT_RATE_LIMIT_MESSAGES,
     window_seconds=CHAT_RATE_LIMIT_WINDOW_SECONDS,
+    shared="chat",
 )
 
 
@@ -230,21 +232,22 @@ DOC_UPLOAD_RATE_LIMIT_WINDOW_SECONDS = float(
 doc_upload_limiter = SlidingWindowRateLimiter(
     max_events=DOC_UPLOAD_RATE_LIMIT,
     window_seconds=DOC_UPLOAD_RATE_LIMIT_WINDOW_SECONDS,
+    shared="doc_upload",
 )
 
 
 # Journal summaries (each one asks the model): per user, per minute
 # Sorting spending into types asks the model, once for each item it has not seen
 spending_types_limiter = SlidingWindowRateLimiter(
-    max_events=int(os.getenv("SPENDING_TYPES_RATE_LIMIT", "15")), window_seconds=60
+    max_events=int(os.getenv("SPENDING_TYPES_RATE_LIMIT", "15")), window_seconds=60, shared="spending_types"
 )
 
 journal_summary_limiter = SlidingWindowRateLimiter(
-    max_events=int(os.getenv("JOURNAL_SUMMARY_RATE_LIMIT", "6")), window_seconds=60
+    max_events=int(os.getenv("JOURNAL_SUMMARY_RATE_LIMIT", "6")), window_seconds=60, shared="journal_summary"
 )
 
 # Memory searches (each one calls the embedding API): per user, per minute
-memory_search_limiter = SlidingWindowRateLimiter(max_events=15, window_seconds=60)
+memory_search_limiter = SlidingWindowRateLimiter(max_events=15, window_seconds=60, shared="memory_search")
 
 
 # ---------- The visitor's IP address ----------
@@ -425,7 +428,7 @@ export_limiter = SlidingWindowRateLimiter(
 # The AI services' quotas are shared by everyone, so each user gets a share.
 # Changes that cost an embedding call (facts, forget / remember):
 ai_write_limiter = SlidingWindowRateLimiter(
-    max_events=int(os.getenv("AI_WRITE_LIMIT", "30")), window_seconds=60
+    max_events=int(os.getenv("AI_WRITE_LIMIT", "30")), window_seconds=60, shared="ai_write"
 )
 
 # Chat messages per user per day (the per-minute limit alone allows 14,400)
@@ -481,7 +484,7 @@ study_limiter = SlidingWindowRateLimiter(
 
 # Questions asked on the Study page, per user. Each one also counts as one of the day's chat messages.
 study_ask_limiter = SlidingWindowRateLimiter(
-    max_events=int(os.getenv("STUDY_ASK_RATE_LIMIT", "20")), window_seconds=60
+    max_events=int(os.getenv("STUDY_ASK_RATE_LIMIT", "20")), window_seconds=60, shared="study_ask"
 )
 
 # Thumbs up and down on the Study page, per user.

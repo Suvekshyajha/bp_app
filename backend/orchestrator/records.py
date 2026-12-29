@@ -139,7 +139,7 @@ async def types(
     if (date_to - date_from).days > MAX_TYPES_SPAN:
         raise HTTPException(status_code=400, detail="Choose a shorter time.")
 
-    allowed, retry_after = spending_types_limiter.allow(user.id)
+    allowed, retry_after = await asyncio.to_thread(spending_types_limiter.allow, user.id)
 
     if not allowed:
         raise too_many(retry_after, "spending requests")

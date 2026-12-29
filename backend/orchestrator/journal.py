@@ -90,7 +90,7 @@ async def list_entries(
     topic = mode == "topic" and bool(q.strip())
 
     if topic:
-        allowed, retry_after = memory_search_limiter.allow(user.id)
+        allowed, retry_after = await asyncio.to_thread(memory_search_limiter.allow, user.id)
 
         if not allowed:
             raise too_many(retry_after, "topic searches")
@@ -123,7 +123,7 @@ async def summarize(request: SummaryRequest, user: User = Depends(journal_user))
 
     space = await within(request.space_id, user)
 
-    allowed, retry_after = journal_summary_limiter.allow(user.id)
+    allowed, retry_after = await asyncio.to_thread(journal_summary_limiter.allow, user.id)
 
     if not allowed:
         raise too_many(retry_after, "journal summaries")

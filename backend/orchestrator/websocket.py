@@ -541,7 +541,7 @@ async def chat(websocket: WebSocket):
             # their open tabs, and runs before any database or AI work so a
             # flood of messages stays cheap. The error carries the conversation
             # id so the browser can tell which chat it belongs to.
-            allowed, retry_after = chat_limiter.allow(user_id)
+            allowed, retry_after = await asyncio.to_thread(chat_limiter.allow, user_id)
 
             if not allowed:
                 wait = max(1, math.ceil(retry_after))

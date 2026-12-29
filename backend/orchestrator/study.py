@@ -292,7 +292,7 @@ def _ids(found: list[uuid.UUID]) -> list[str]:
 async def _one_call(user: User) -> None:
     """Room for one call to the model: a question asked, or an answer marked."""
 
-    allowed, retry_after = study_ask_limiter.allow(user.id)
+    allowed, retry_after = await asyncio.to_thread(study_ask_limiter.allow, user.id)
 
     if not allowed:
         raise too_many(retry_after, "questions")

@@ -5,6 +5,7 @@ what we send to the ingestion service. A `user_id` field in the form is
 ignored. The service does its own checks too; these are the cheap early ones.
 """
 
+import asyncio
 import logging
 import math
 import os
@@ -102,7 +103,7 @@ def checked_document_id(document_id: str) -> str:
 @router.post("", dependencies=[Depends(verified_only)])
 async def upload_document(request: Request, space_id: str = "", user: User = Depends(get_current_user)):
     # 1. The cheapest check first: a flood of uploads costs almost nothing
-    allowed, retry_after = doc_upload_limiter.allow(user.id)
+    allowed, retry_after = await asyncio.to_thread(doc_upload_limiter.allow, user.id)
 
     if not allowed:
         wait = max(1, math.ceil(retry_after))

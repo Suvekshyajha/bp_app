@@ -168,10 +168,17 @@ def test_without_an_address_redis_is_never_used(monkeypatch):
     assert limiter().allow("u")[0] is True
 
 
-def test_every_long_limit_is_shared_under_its_own_name():
+# Shorter ones that are shared too: each of these requests costs an AI call or an upload
+COSTLY = {
+    "chat_limiter", "doc_upload_limiter", "journal_summary_limiter", "spending_types_limiter", "memory_search_limiter",
+    "ai_write_limiter", "study_ask_limiter",
+}
+
+
+def test_every_long_or_costly_limit_is_shared_under_its_own_name():
     limits = {name: one for name, one in vars(rate_limit).items() if isinstance(one, SlidingWindowRateLimiter)}
     long = {name for name, one in limits.items() if one.window_seconds > 60}
     shared = {name: one.shared for name, one in limits.items() if one.shared}
 
-    assert set(shared) == long
+    assert set(shared) == long | COSTLY
     assert len(set(shared.values())) == len(shared)
