@@ -506,6 +506,13 @@ def served(name: str) -> Provider:
     return found
 
 
+def count_cache(one: TTLCache) -> TTLCache:
+    """Show a cache that keeps its entries somewhere else among the others."""
+
+    with _registry:
+        return _caches.setdefault(one.name, one)
+
+
 def cache(name: str, size: int, ttl: float) -> TTLCache:
     with _registry:
         found = _caches.get(name)

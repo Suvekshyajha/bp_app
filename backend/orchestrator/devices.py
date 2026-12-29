@@ -9,6 +9,7 @@ from fastapi import Request, Response
 from sqlalchemy.orm import Session
 
 import auth
+import login_cache
 from models import KnownDevice, SessionDetail, UserSession
 
 COOKIE_NAME = "device_id"
@@ -149,8 +150,10 @@ def end(db: Session, user_id: str, public_id: str) -> str | None:
 
     name = detail.device
     ended = db.query(UserSession).filter(UserSession.id == detail.session_id, UserSession.user_id == user_id).delete()
+    session_id = detail.session_id
     db.delete(detail)
     db.commit()
+    login_cache.end_session(session_id)
 
     return name if ended else None
 
@@ -167,5 +170,6 @@ def end_others(db: Session, user_id: str, token: str | None) -> int:
         SessionDetail.user_id == user_id, SessionDetail.session_id != current,
     ).delete(synchronize_session=False)
     db.commit()
+    login_cache.end_user(user_id)  # this one too: it is only looked up in the database for a while
 
     return count

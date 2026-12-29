@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, object_session
 
+import login_cache
 from database import get_db
 from models import AccountDeletion, AdminUser, BlockedUser, PasswordReset, SessionDetail, User, UserSession
 
@@ -212,6 +213,7 @@ def end_all_sessions(db: Session, user_id: str) -> int:
 
     ended = db.query(UserSession).filter(UserSession.user_id == user_id).delete()
     db.commit()
+    login_cache.end_user(user_id)
 
     return ended
 
@@ -224,6 +226,7 @@ def delete_session(db: Session, token: str | None) -> None:
         UserSession.id == _hash_token(token)
     ).delete()
     db.commit()
+    login_cache.end_session(_hash_token(token))
 
 
 # ---------- Cookie ----------
@@ -279,9 +282,12 @@ def get_current_user(
     db: Session = Depends(get_db),
 ) -> User:
     token = request.cookies.get(SESSION_COOKIE_NAME)
-    user_id = get_session_user_id(db, token)
+    session_id = _hash_token(token or "")
+    # Found there: this login was checked and extended a moment ago
+    remembered = login_cache.user_of(session_id) if token else None
+    user_id = remembered or get_session_user_id(db, token)
 
-    if user_id:
+    if user_id and not remembered:
         keep_session(db, token)
 
     user = (
@@ -296,9 +302,21 @@ def get_current_user(
     # For the one log line main.py writes when the request fails
     request.state.user_id = user.id
 
+    if remembered:
+        return user
+
     # After an administrator's reset only these work, until the user has chosen a new password
-    if request.url.path not in PASSWORD_RESET_ALLOWED_PATHS and must_change_password(db, user.id):
-        raise HTTPException(status_code=403, detail="You must change your password first.")
+    allowed_anyway = request.url.path in PASSWORD_RESET_ALLOWED_PATHS
+
+    if allowed_anyway and not login_cache.on():
+        return user
+
+    if must_change_password(db, user.id):
+        if not allowed_anyway:
+            raise HTTPException(status_code=403, detail="You must change your password first.")
+    else:
+        # Never past the end of the login: keep_session leaves at least this much of it
+        login_cache.remember(session_id, user.id, (SESSION_MINUTES - 1) * 60)
 
     return user
 

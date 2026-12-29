@@ -8,7 +8,7 @@ import pytest
 import redis
 
 import rate_limit
-import shared_counts
+import redis_store
 from common import resilience
 from rate_limit import SlidingWindowRateLimiter
 
@@ -19,10 +19,10 @@ URL = "redis://:a-password@127.0.0.1:6379/0"
 def store(monkeypatch):
     server = fakeredis.FakeRedis()
     monkeypatch.setenv("REDIS_URL", URL)
-    monkeypatch.setattr(shared_counts, "_connect", lambda url: server)
-    shared_counts.forget_client()
+    monkeypatch.setattr(redis_store, "_connect", lambda url: server)
+    redis_store.forget_client()
     yield server
-    shared_counts.forget_client()
+    redis_store.forget_client()
 
 
 def limiter(max_events=3, window=60, name="login"):
@@ -107,8 +107,8 @@ class Down:
 @pytest.mark.parametrize("error", [redis.ConnectionError("x"), redis.TimeoutError("x"), redis.ResponseError("x")])
 def test_without_redis_the_limit_still_holds(monkeypatch, error):
     monkeypatch.setenv("REDIS_URL", URL)
-    monkeypatch.setattr(shared_counts, "_connect", lambda url: Down(error))
-    shared_counts.forget_client()
+    monkeypatch.setattr(redis_store, "_connect", lambda url: Down(error))
+    redis_store.forget_client()
 
     one = limiter()
     assert [one.allow("u")[0] for _ in range(4)] == [True, True, True, False]
@@ -122,8 +122,8 @@ def test_counts_made_with_redis_still_hold_when_it_goes_down(store, monkeypatch)
     for _ in range(3):
         one.allow("u")
 
-    monkeypatch.setattr(shared_counts, "_connect", lambda url: Down(redis.ConnectionError("x")))
-    shared_counts.forget_client()
+    monkeypatch.setattr(redis_store, "_connect", lambda url: Down(redis.ConnectionError("x")))
+    redis_store.forget_client()
 
     assert one.allow("u")[0] is False
 
@@ -131,8 +131,8 @@ def test_counts_made_with_redis_still_hold_when_it_goes_down(store, monkeypatch)
 def test_a_redis_that_is_down_is_left_alone_for_a_while(monkeypatch):
     down = Down(redis.TimeoutError("x"))
     monkeypatch.setenv("REDIS_URL", URL)
-    monkeypatch.setattr(shared_counts, "_connect", lambda url: down)
-    shared_counts.forget_client()
+    monkeypatch.setattr(redis_store, "_connect", lambda url: down)
+    redis_store.forget_client()
 
     one = limiter(max_events=1000)
     for _ in range(50):
@@ -143,8 +143,8 @@ def test_a_redis_that_is_down_is_left_alone_for_a_while(monkeypatch):
 
 def test_the_password_and_the_user_never_reach_the_log(monkeypatch, caplog):
     monkeypatch.setenv("REDIS_URL", URL)
-    monkeypatch.setattr(shared_counts, "_connect", lambda url: Down(redis.ConnectionError(f"cannot reach {URL}")))
-    shared_counts.forget_client()
+    monkeypatch.setattr(redis_store, "_connect", lambda url: Down(redis.ConnectionError(f"cannot reach {URL}")))
+    redis_store.forget_client()
 
     with caplog.at_level(logging.DEBUG):
         limiter().allow("person@example.com")
@@ -155,15 +155,15 @@ def test_the_password_and_the_user_never_reach_the_log(monkeypatch, caplog):
 
 def test_a_wrong_address_does_not_stop_the_app(monkeypatch):
     monkeypatch.setenv("REDIS_URL", "not an address")
-    shared_counts.forget_client()
+    redis_store.forget_client()
 
     assert limiter().allow("u")[0] is True
 
 
 def test_without_an_address_redis_is_never_used(monkeypatch):
     monkeypatch.setenv("REDIS_URL", "")
-    monkeypatch.setattr(shared_counts, "_connect", lambda url: pytest.fail("Redis was used"))
-    shared_counts.forget_client()
+    monkeypatch.setattr(redis_store, "_connect", lambda url: pytest.fail("Redis was used"))
+    redis_store.forget_client()
 
     assert limiter().allow("u")[0] is True
 

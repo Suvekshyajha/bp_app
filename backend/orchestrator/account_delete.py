@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 import chat_client
 import ingest_client
+import login_cache
 import records_client
 import records_pb2
 import tickets
@@ -68,6 +69,7 @@ def begin(db: Session, user: User) -> None:
     db.flush()
     _remove_rows(db, user_id)
     db.commit()
+    login_cache.end_user(user_id)
     logger.info("Account deletion started: user=%s", user_id)
 
 

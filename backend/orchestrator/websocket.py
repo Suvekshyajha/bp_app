@@ -22,12 +22,14 @@ from rate_limit import (
     ws_frame_limiter,
 )
 
+import login_cache
 from database import SessionLocal
 from models import User
 from email_checks import VERIFY_FIRST, pending
 from auth import (
     ALLOWED_ORIGINS,
     SESSION_COOKIE_NAME,
+    _hash_token,
     extend_session,
     get_session_user_id,
     must_change_password,
@@ -413,6 +415,11 @@ async def chat(websocket: WebSocket):
     def session_user() -> str | None:
         """The signed-in user, or None. As on the REST routes, an account whose password an
         administrator reset can do nothing here until its user has chosen a new one."""
+
+        remembered = login_cache.user_of(_hash_token(session_token))
+
+        if remembered:
+            return remembered
 
         try:
             found = get_session_user_id(db, session_token)
