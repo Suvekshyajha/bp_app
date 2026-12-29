@@ -5,7 +5,7 @@ then two text files, the answers and the corpus.
     python discord_report.py 20261228-093126     # send this one
     python discord_report.py --show              # only print what would be sent
 
-evaluate_rag.py sends a whole finished run by itself only on GitHub, for a pull request into main. Discord shows a file as a
+ci_run.py sends a whole finished run by itself, only on GitHub and only for a pull request into main. Discord shows a file as a
 code box that opens with "Expand". Only invented questions, documents and answers are sent. Whoever has the webhook's
 address can write in the channel, so it stands in .env or in a GitHub secret and is never printed.
 """
@@ -21,6 +21,7 @@ from pathlib import Path
 
 import httpx
 
+import gate
 import runs_io
 
 # The same words as on the Quality page (a test compares them with quality_report.py)
@@ -49,8 +50,7 @@ MEANING = {
     "cited": "does the answer name those passages?",
     "says_not_found": "does it say so when the documents hold no answer?",
 }
-WEAK = 0.5
-MUCH_WORSE = 0.20
+WEAK = gate.WEAK
 GREEN, AMBER, RED = 0x159B75, 0xE0A526, 0xDC525D
 WEBHOOK = re.compile(r"https://(?:(?:canary|ptb)\.)?(?:discord|discordapp)\.com/api/(?:v\d+/)?webhooks/\d+/[\w-]+")
 WIDTH = 92
@@ -58,20 +58,6 @@ WIDTH = 92
 
 class NotSent(Exception):
     """The report did not arrive. The text can be shown: it never holds the webhook's address."""
-
-
-def _good(key: str, score: float) -> float:
-    return 1 - score if key.startswith("noise") else score
-
-
-def means(run: dict) -> dict[str, float | None]:
-    found = {}
-
-    for key in runs_io.MEASURES:
-        scores = [one["scores"][key] for one in run["questions"] if one["scores"].get(key) is not None]
-        found[key] = sum(scores) / len(scores) if scores else None
-
-    return found
 
 
 def earlier(run: dict, folder: Path | None = None) -> dict | None:
@@ -86,23 +72,13 @@ def earlier(run: dict, folder: Path | None = None) -> dict | None:
         except (OSError, ValueError):
             continue
 
-        if other.get("finished") and all(other.get(key) == run[key] for key in ("version", "judge", "question_set")):
+        if gate.comparable(run, other):
             return other
 
     return None
 
 
-def change(key: str, now: float | None, before: float | None) -> float | None:
-    """How much better (above 0) or worse, as a part of the old score. Noise is turned round first: near zero, a
-    percentage of itself would make nothing look like a lot."""
-
-    if now is None or before is None or _good(key, before) == 0:
-        return None
-
-    return (_good(key, now) - _good(key, before)) / _good(key, before)
-
-
-def _moved(part: float) -> str:
+def moved_text(part: float) -> str:
     return "same" if abs(part) < 0.005 else f"{part:+.0%}"
 
 
@@ -110,11 +86,11 @@ def _line(key: str, score: float, moved: float | None) -> str:
     filled = round(score * 10)
     text = f"{SHORT.get(key, NAMES[key]):<17} {score:.2f} {'█' * filled}{'·' * (10 - filled)}"
 
-    return text if moved is None else f"{text} {_moved(moved)}"
+    return text if moved is None else f"{text} {moved_text(moved)}"
 
 
 def _weak(one: dict) -> list[str]:
-    return [key for key in runs_io.MEASURES if one["scores"].get(key) is not None and _good(key, one["scores"][key]) < WEAK]
+    return [key for key in runs_io.MEASURES if one["scores"].get(key) is not None and gate.good(key, one["scores"][key]) < WEAK]
 
 
 def _worst_first(one: dict) -> tuple:
@@ -131,31 +107,38 @@ def _plain(text: str) -> str:
     return re.sub(r"([\\`*_~|<>\[\]()#@])", r"\\\1", " ".join(text.split()))
 
 
-def summary(run: dict, before: dict | None) -> dict:
+def verdict_line(verdict: gate.Verdict, low: list[str] = ()) -> str:
+    names = ", ".join(NAMES[key] for key in verdict.measures)
+
+    if verdict.state == gate.WORSE:
+        return f"🔴 **More than 20% worse than before:** {names}"
+    if verdict.state == gate.UNMEASURED:
+        return f"⚪ **Could not be measured:** {verdict.why}" + (f" ({names})" if names else "")
+    if low:
+        return f"🟡 **Low average:** {', '.join(NAMES[key] for key in low)}"
+
+    return f"🟢 **Nothing to compare with:** {verdict.why}" if verdict.state == gate.NEW else "🟢 **Not worse than before** (no score fell by more than 20%)"
+
+
+def summary(run: dict, before: dict | None, verdict: gate.Verdict | None = None) -> dict:
     """The message itself, short enough to read on a phone."""
 
-    now, old = means(run), means(before) if before else {}
-    moved = {key: change(key, now[key], old.get(key)) for key in now}
+    verdict = verdict or gate.compare(run, before)
+    before = before if gate.comparable(run, before) else None
+    now, old = gate.means(run), gate.means(before) if before else {}
+    moved = {key: gate.change(key, now[key], old.get(key)) for key in now}
     scored = [key for key in runs_io.MEASURES if now[key] is not None]
-    worse = [key for key in scored if moved[key] is not None and moved[key] < -MUCH_WORSE]
-    low = [key for key in scored if _good(key, now[key]) < WEAK]
+    low = [key for key in scored if gate.good(key, now[key]) < WEAK]
     weak = sorted((one for one in run["questions"] if _weak(one)), key=_worst_first)
 
-    if worse:
-        colour, verdict = RED, f"🔴 **More than 20% worse than the run before:** {', '.join(NAMES[key] for key in worse)}"
-    elif low:
-        colour, verdict = AMBER, f"🟡 **Low average:** {', '.join(NAMES[key] for key in low)}"
-    else:
-        colour, verdict = GREEN, "🟢 **No average is low**" + (", and none fell by more than 20%" if before else "")
+    colour = RED if verdict.state == gate.WORSE else AMBER if low or verdict.state == gate.UNMEASURED else GREEN
 
     def block(keys):
         return "```\n" + "\n".join(_line(key, now[key], moved[key]) for key in keys) + "\n```"
 
     higher, lower = [key for key in scored if not key.startswith("noise")], [key for key in scored if key.startswith("noise")]
-    text = [verdict, f"{len(run['questions']) - len(weak)} of {len(run['questions'])} answers have no weak score."]
+    text = [verdict_line(verdict, low), f"{len(run['questions']) - len(weak)} of {len(run['questions'])} answers have no weak score."]
 
-    if not run["finished"]:
-        text.append("⚠️ This run is not finished: some answers or scores are missing.")
     if higher:
         text.append("**Higher is better**\n" + block(higher))
     if lower:
@@ -199,7 +182,7 @@ def answers_text(run: dict, before: dict | None) -> str:
     """The first file: averages, a table of all scores, and every question. The scores come first, since a preview may
     end before the end of a long file."""
 
-    now, old = means(run), means(before) if before else {}
+    now, old = gate.means(run), gate.means(before) if before else {}
     keys = [key for key in runs_io.MEASURES if now[key] is not None]
     parts = [_head(f"INFOMATE ANSWER QUALITY (RAGAS)   run {run['id']}"),
              f"Questions: {len(run['questions'])}\nJudge:     {run['judge'] or 'none'}\nNote:      {run['note'] or '-'}\nCompared:  {'run ' + before['id'] if before else 'no earlier run'}",
@@ -207,8 +190,8 @@ def answers_text(run: dict, before: dict | None) -> str:
     rows = []
 
     for key in keys:
-        moved = change(key, now[key], old.get(key))
-        rows.append(f"{NAMES[key]:<26} {now[key]:.2f}  {'' if moved is None else _moved(moved):<6} {MEANING[key]}")
+        moved = gate.change(key, now[key], old.get(key))
+        rows.append(f"{NAMES[key]:<26} {now[key]:.2f}  {'' if moved is None else moved_text(moved):<6} {MEANING[key]}")
 
     parts += ["\n".join(rows), _head("2. SCORES OF EVERY QUESTION")]
     letters = {key: chr(ord("A") + at) for at, key in enumerate(keys)}
@@ -266,14 +249,14 @@ def address() -> str:
     return found
 
 
-async def send(run: dict, url: str, transport: httpx.AsyncBaseTransport | None = None) -> None:
+async def send(run: dict, url: str, before: dict | None = None, verdict: gate.Verdict | None = None, transport: httpx.AsyncBaseTransport | None = None) -> None:
     """Two messages: in one, Discord would show the files above the scores."""
 
-    before = earlier(run)
+    before = before if gate.comparable(run, before) else None
     files = {f"answers-{run['id']}.txt": answers_text(run, before), f"corpus-{run['id']}.txt": corpus_text(run, runs_io.corpus())}
 
     async with httpx.AsyncClient(timeout=30, transport=transport) as client:
-        await _post(client, url, {"embeds": [summary(run, before)]}, {})
+        await _post(client, url, {"embeds": [summary(run, before, verdict)]}, {})
         await _post(client, url, {"content": "**All scores and answers**, then **the corpus**. Press **Expand** to read a file here."}, files)
 
 
@@ -308,7 +291,7 @@ async def _post(client: httpx.AsyncClient, url: str, message: dict, files: dict[
         raise NotSent(f"Discord refused the report (HTTP {answer.status_code}).")
 
 
-async def send_when_wanted(run: dict) -> None:
+async def send_when_wanted(run: dict, before: dict | None, verdict: gate.Verdict) -> None:
     """After an evaluation, for a pull request into main and nothing else. A report that does not arrive never fails the evaluation: its scores are saved."""
 
     if not pull_request():
@@ -319,7 +302,7 @@ async def send_when_wanted(run: dict) -> None:
 
         # A try with a few questions is not news
         if url and run["finished"] and run["judge"] and "/" not in run["question_set"]:
-            await send(run, url)
+            await send(run, url, before, verdict)
             print("The report was sent to Discord.")
     except NotSent as problem:
         print(f"The report was not sent: {problem} Send it later with: python discord_report.py {run['id']}")
@@ -353,7 +336,7 @@ def main(options) -> int:
     if not url:
         sys.exit("EVAL_DISCORD_WEBHOOK is empty in backend/evals/.env.")
 
-    asyncio.run(send(run, url))
+    asyncio.run(send(run, url, earlier(run)))
     print("Sent.")
 
     return 0

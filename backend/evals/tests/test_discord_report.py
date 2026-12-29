@@ -9,8 +9,10 @@ import httpx
 import pytest
 
 import discord_report as report
+import gate
 import runs_io
 
+FINE = gate.Verdict(gate.FINE)
 URL = "https://discord.com/api/webhooks/123/secret-Token_1"
 
 
@@ -45,7 +47,7 @@ def post(run, *answers):
             raise found
         return found
 
-    asyncio.run(report.send(run, URL, httpx.MockTransport(discord)))
+    asyncio.run(report.send(run, URL, transport=httpx.MockTransport(discord)))
     return asked
 
 
@@ -90,9 +92,9 @@ def test_the_colour_follows_the_scores():
 
 
 def test_a_little_noise_is_not_a_big_change():
-    assert report.change("noise_relevant", 0.09, 0.07) == pytest.approx(-0.0215, abs=0.001)
-    assert report.change("faithfulness", 0.5, 0.0) is None
-    assert report.change("faithfulness", None, 0.5) is None
+    assert gate.change("noise_relevant", 0.09, 0.07) == pytest.approx(-0.0215, abs=0.001)
+    assert gate.change("faithfulness", 0.5, 0.0) is None
+    assert gate.change("faithfulness", None, 0.5) is None
 
 
 def test_a_made_up_answer_is_named_before_a_badly_ordered_search():
@@ -153,19 +155,19 @@ def test_only_a_discord_webhook_is_written_to(url, monkeypatch):
 def test_after_an_evaluation_only_a_whole_finished_run_is_sent(monkeypatch, capsys):
     sent = []
 
-    async def send(run, _url):
+    async def send(run, _url, *_):
         sent.append(run["id"])
         raise report.NotSent("Discord refused the report (HTTP 400).")
 
     monkeypatch.setattr(report, "send", send)
     on_github(monkeypatch)
-    asyncio.run(report.send_when_wanted(make()))  # no address: nothing happens
+    asyncio.run(report.send_when_wanted(make(), None, FINE))  # no address: nothing happens
     monkeypatch.setenv("EVAL_DISCORD_WEBHOOK", URL)
     for changes in ({"finished": False}, {"judge": None}, {"question_set": "abc/q1"}):
-        asyncio.run(report.send_when_wanted(make(**changes)))
+        asyncio.run(report.send_when_wanted(make(**changes), None, FINE))
     assert sent == []
 
-    asyncio.run(report.send_when_wanted(make()))  # a report that does not arrive raises nothing
+    asyncio.run(report.send_when_wanted(make(), None, FINE))  # a report that does not arrive raises nothing
     assert sent == ["20261229-100000"]
     assert "python discord_report.py 20261229-100000" in capsys.readouterr().out
 
@@ -174,21 +176,21 @@ def test_after_an_evaluation_only_a_whole_finished_run_is_sent(monkeypatch, caps
 def test_nothing_is_sent_by_itself_but_for_a_pull_request_into_main(where, monkeypatch):
     sent = []
 
-    async def send(run, _url):
+    async def send(run, _url, *_):
         sent.append(run["id"])
 
     monkeypatch.setattr(report, "send", send)
     monkeypatch.setenv("EVAL_DISCORD_WEBHOOK", URL)
     if where:
         on_github(monkeypatch, **where)
-    asyncio.run(report.send_when_wanted(make()))
+    asyncio.run(report.send_when_wanted(make(), None, FINE))
     assert sent == []
 
     on_github(monkeypatch)
-    asyncio.run(report.send_when_wanted(make()))
+    asyncio.run(report.send_when_wanted(make(), None, FINE))
     assert sent == ["20261229-100000"]
     assert report.summary(make(), None)["fields"][0]["value"] == "https://github.com/someone/app/pull/12"
 
 
 def test_a_change_too_small_to_show_is_called_the_same():
-    assert [report._moved(part) for part in (0.0, -0.004, 0.03, -0.25)] == ["same", "same", "+3%", "-25%"]
+    assert [report.moved_text(part) for part in (0.0, -0.004, 0.03, -0.25)] == ["same", "same", "+3%", "-25%"]

@@ -16,7 +16,6 @@ import asyncio
 import os
 import sys
 
-import discord_report
 import runs_io
 from app_client import AppClient, AppError, is_this_machine
 from judge import SetupError, Unavailable, build
@@ -170,9 +169,6 @@ async def main(options) -> int:
 
     if judge:
         print(f"The judge used {judge.usage['calls']} calls and {judge.usage['tokens']} tokens.")
-
-    if result == 0:
-        await discord_report.send_when_wanted(runs_io.latest())
 
     return result
 
