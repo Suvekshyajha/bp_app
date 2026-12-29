@@ -4,9 +4,9 @@
     python discord_report.py 20261228-093126     # send this one
     python discord_report.py --show              # only print what would be sent
 
-evaluate_rag.py sends a whole finished run by itself when EVAL_DISCORD_WEBHOOK is set. Discord shows the file as a
+evaluate_rag.py sends a whole finished run by itself only on GitHub, for a pull request into main. Discord shows the file as a
 code box that opens with "Expand". Only invented questions, documents and answers are sent. Whoever has the webhook's
-address can write in the channel, so it stands in .env and is never printed.
+address can write in the channel, so it stands in .env or in a GitHub secret and is never printed.
 """
 
 import argparse
@@ -159,6 +159,10 @@ def summary(run: dict, before: dict | None) -> dict:
     text.append(f"Percentages: better (+) or worse (-) than the run of {before['started'][:10]}." if before
                 else "No earlier run with the same questions and judge to compare with.")
     fields = []
+    request = pull_request()
+
+    if request:
+        fields.append({"name": "Pull request into main", "value": request})
 
     if weak:
         shown = [f"**{number}.** {textwrap.shorten(_plain(one['question']), 110, placeholder=' …')}\n{', '.join(f'{SHORT.get(key, NAMES[key])} {one['scores'][key]:.2f}' for key in _weak(one)[:3])}"
@@ -231,6 +235,17 @@ def full_text(run: dict, before: dict | None, corpus: list[Path]) -> str:
     return "\n\n".join(parts) + "\n"
 
 
+def pull_request() -> str | None:
+    """The address of the pull request into main that GitHub is checking now, or None anywhere else."""
+
+    number = re.fullmatch(r"refs/pull/(\d+)/merge", os.getenv("GITHUB_REF", ""))
+
+    if os.getenv("GITHUB_EVENT_NAME") != "pull_request" or os.getenv("GITHUB_BASE_REF") != "main" or not number:
+        return None
+
+    return f"https://github.com/{os.getenv('GITHUB_REPOSITORY', '')}/pull/{number[1]}"
+
+
 def address() -> str:
     found = os.getenv("EVAL_DISCORD_WEBHOOK", "").strip()
 
@@ -274,7 +289,10 @@ async def send(run: dict, url: str, transport: httpx.AsyncBaseTransport | None =
 
 
 async def send_when_wanted(run: dict) -> None:
-    """After an evaluation. A report that does not arrive never fails the evaluation: its scores are saved."""
+    """After an evaluation, for a pull request into main and nothing else. A report that does not arrive never fails the evaluation: its scores are saved."""
+
+    if not pull_request():
+        return
 
     try:
         url = address()

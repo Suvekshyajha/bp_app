@@ -26,7 +26,13 @@ def make(run_id="20261229-100000", score=0.9, count=3, **changes):
 @pytest.fixture(autouse=True)
 def folder(tmp_path, monkeypatch):
     monkeypatch.setattr(runs_io, "RUNS", tmp_path)
-    monkeypatch.delenv("EVAL_DISCORD_WEBHOOK", raising=False)
+    for name in ("EVAL_DISCORD_WEBHOOK", "GITHUB_EVENT_NAME", "GITHUB_BASE_REF", "GITHUB_REF", "GITHUB_REPOSITORY"):  # these tests run on GitHub too
+        monkeypatch.delenv(name, raising=False)
+
+
+def on_github(monkeypatch, event="pull_request", base="main", ref="refs/pull/12/merge"):
+    for name, value in {"EVENT_NAME": event, "BASE_REF": base, "REF": ref, "REPOSITORY": "someone/app"}.items():
+        monkeypatch.setenv("GITHUB_" + name, value)
 
 
 def post(run, *answers):
@@ -146,6 +152,7 @@ def test_after_an_evaluation_only_a_whole_finished_run_is_sent(monkeypatch, caps
         raise report.NotSent("Discord refused the report (HTTP 400).")
 
     monkeypatch.setattr(report, "send", send)
+    on_github(monkeypatch)
     asyncio.run(report.send_when_wanted(make()))  # no address: nothing happens
     monkeypatch.setenv("EVAL_DISCORD_WEBHOOK", URL)
     for changes in ({"finished": False}, {"judge": None}, {"question_set": "abc/q1"}):
@@ -155,3 +162,23 @@ def test_after_an_evaluation_only_a_whole_finished_run_is_sent(monkeypatch, caps
     asyncio.run(report.send_when_wanted(make()))  # a report that does not arrive raises nothing
     assert sent == ["20261229-100000"]
     assert "python discord_report.py 20261229-100000" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("where", [None, {"event": "push", "base": "", "ref": "refs/heads/main"}, {"base": "modifications"}, {"event": "workflow_dispatch"}])
+def test_nothing_is_sent_by_itself_but_for_a_pull_request_into_main(where, monkeypatch):
+    sent = []
+
+    async def send(run, _url):
+        sent.append(run["id"])
+
+    monkeypatch.setattr(report, "send", send)
+    monkeypatch.setenv("EVAL_DISCORD_WEBHOOK", URL)
+    if where:
+        on_github(monkeypatch, **where)
+    asyncio.run(report.send_when_wanted(make()))
+    assert sent == []
+
+    on_github(monkeypatch)
+    asyncio.run(report.send_when_wanted(make()))
+    assert sent == ["20261229-100000"]
+    assert report.summary(make(), None)["fields"][0]["value"] == "https://github.com/someone/app/pull/12"
