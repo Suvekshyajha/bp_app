@@ -1,4 +1,4 @@
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Sidebar } from "./Sidebar";
@@ -56,17 +56,29 @@ describe("the Study link", () => {
   });
 });
 
-describe("the account link", () => {
-  it("opens the account page", () => {
-    const sidebar = show(false);
+describe("the account menu", () => {
+  const open = (answering: boolean) => {
+    const sidebar = show(answering);
+    fireEvent.click(sidebar.getByRole("button", { name: "A, account and log out" }));
 
-    expect(sidebar.getByRole("link", { name: /Account settings$/ }).getAttribute("href")).toBe("/account");
+    return sidebar;
+  };
+
+  it("opens the account page", () => {
+    expect(open(false).getByRole("link", { name: "Account settings" }).getAttribute("href")).toBe("/account");
   });
 
-  it("is plain text while an answer is being written, so leaving cannot cut it off", () => {
-    const sidebar = show(true);
+  it("cannot leave while an answer is being written, so that is not cut off", () => {
+    const sidebar = open(true);
 
-    expect(sidebar.queryByRole("link", { name: /Account settings$/ })).toBeNull();
-    expect(sidebar.getByText("Account settings")).toBeTruthy();
+    expect(sidebar.queryByRole("link", { name: "Account settings" })).toBeNull();
+    expect((sidebar.getByRole("button", { name: "Account settings" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("the temporary chat link", () => {
+  it("stands beside New chat, and waits for an answer too", () => {
+    expect(show(false).getByRole("link", { name: "Temporary chat" }).getAttribute("href")).toBe("/temporary");
+    expect((show(true).getByRole("button", { name: "Temporary chat" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

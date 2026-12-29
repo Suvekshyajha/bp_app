@@ -1,0 +1,99 @@
+/* The side menu: a strip of pages (SideRail), the column of chats beside it (Sidebar), and both as one sliding
+   menu on a phone. index.css moves that menu in and out below 760px. */
+.sidebar-shell { z-index: 4; flex: none; }
+.side-rail { display: grid; height: 100%; grid-template-columns: 84px auto; grid-template-rows: auto minmax(0, 1fr) auto; }
+.side-rail.is-wide { grid-template-columns: 232px auto; }
+.rail-top, .workspace-nav, .rail-foot { grid-column: 1; min-width: 0; padding: 0 6px; border-right: 1px solid var(--border); background: var(--paper-deep); }
+.rail-top { padding-top: 14px; }
+.workspace-nav { display: flex; flex-direction: column; gap: 3px; overflow-y: auto; scrollbar-width: none; }
+.rail-foot { display: flex; flex-direction: column; gap: 3px; padding-top: 6px; padding-bottom: 10px; }
+.sidebar-brand { display: flex; align-items: center; justify-content: center; gap: 11px; margin-bottom: 8px; }
+.side-rail:not(.is-wide) .brand-name { display: none; }
+
+/* A page: its icon with the name under it, or beside it once widened */
+.workspace-link { position: relative; display: flex; width: 100%; min-height: 54px; flex: none; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0 2px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-muted); cursor: pointer; font-family: inherit; font-size: var(--text-xs); text-decoration: none; }
+.workspace-link .icon { width: 19px; height: 19px; }
+.workspace-link.is-active { color: var(--text); font-weight: 600; }
+.is-wide .workspace-link, .rail-menu-items .workspace-link { min-height: 40px; flex-direction: row; justify-content: flex-start; gap: 11px; padding: 0 12px; color: var(--text); font-size: var(--text-md); text-align: left; }
+.is-wide .workspace-link .icon, .rail-menu-items .workspace-link .icon { width: 17px; height: 17px; }
+.is-wide .workspace-link.is-active::before { content: ""; position: absolute; top: 9px; bottom: 9px; left: 0; width: 3px; border-radius: var(--radius-pill); background: var(--primary); }
+.rail-heading { margin: 12px 12px 4px; color: var(--text-muted); font-size: var(--text-xs); font-weight: 600; }
+.is-wide :is(.rail-top, .workspace-nav, .rail-foot) { padding-inline: 12px; }
+.is-wide .sidebar-brand { justify-content: flex-start; padding: 0 4px; margin-bottom: 14px; }
+.is-wide .rail-widen .icon { rotate: 180deg; }
+
+/* Go to, as one more item of the strip */
+.side-rail:not(.is-wide) .jump-button { min-height: 54px; flex-direction: column; justify-content: center; gap: 4px; margin-bottom: 3px; padding: 0; border-color: transparent; background: transparent; font-size: var(--text-xs); }
+.side-rail:not(.is-wide) .jump-button:hover:not(:disabled) { background: color-mix(in srgb, var(--selected) 55%, transparent); }
+.side-rail:not(.is-wide) .jump-button span { flex: none; }
+.side-rail:not(.is-wide) .jump-button kbd { display: none; }
+.side-rail:not(.is-wide) .jump-button .icon { width: 19px; height: 19px; }
+
+/* The links behind Admin and the account */
+.rail-menu { position: relative; }
+.rail-menu-items { position: absolute; z-index: 5; bottom: 0; left: calc(100% + 10px); width: 210px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-lg); }
+.is-wide .rail-menu-items { bottom: calc(100% + 6px); left: 0; }
+.rail-person { display: none; min-width: 0; }
+.rail-person strong, .rail-person small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-person small { color: var(--text-muted); font-size: var(--text-xs); font-weight: 400; }
+.is-wide .rail-person { display: block; }
+.is-wide .rail-account { min-height: 52px; padding: 0 8px; }
+
+/* The column of chats */
+.sidebar { display: flex; width: 256px; min-height: 0; grid-column: 2; grid-row: 1 / -1; flex-direction: column; padding: 10px 12px 8px; overflow-y: auto; border-right: 1px solid var(--border); background: var(--bg); scrollbar-width: thin; scrollbar-color: var(--control-border) transparent; }
+.sidebar > * { flex-shrink: 0; }
+.sidebar-head { display: flex; min-height: 40px; align-items: center; justify-content: space-between; padding-left: 10px; font-size: var(--text-xl); }
+.fold-button { display: grid; width: 40px; height: 40px; flex: none; place-items: center; padding: 0; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-muted); cursor: pointer; }
+.fold-button:hover { background: color-mix(in srgb, var(--selected) 55%, transparent); color: var(--text); }
+.fold-button .icon { width: 18px; height: 18px; }
+.new-chat-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin: 8px 0; }
+.new-chat-button, .temporary-link { display: flex; min-width: 0; min-height: 42px; align-items: center; justify-content: center; gap: 7px; padding: 0 10px; border-radius: var(--radius-md); cursor: pointer; font-family: inherit; font-size: var(--text-sm); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.new-chat-button { border: 0; background: var(--action); color: var(--on-action); }
+.new-chat-button:hover:not(:disabled) { background: var(--action-hover); }
+.temporary-link { border: 1px solid var(--control-border); background: var(--surface); color: var(--text); }
+.temporary-link:hover:not(:disabled), .temporary-link[aria-current] { background: var(--lavender); }
+.side-rail > .new-chat-row { display: none; } /* beside other pages only the phone's menu has the room */
+.conversation-select { align-self: stretch; }
+.conversation-heading { margin: 10px 10px 4px; color: var(--text-muted); font-size: var(--text-xs); font-weight: 600; }
+.conversation-nav > .conversation-heading:first-child { margin-top: 4px; }
+.memory-button { display: flex; min-height: 44px; align-items: center; justify-content: space-between; padding: 0 10px; border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer; font-size: var(--text-sm); text-align: left; }
+.memory-button:hover { color: var(--primary); }
+
+.workspace-topbar .space-switcher { max-width: 300px; }
+
+@media (min-width: 761px) { .is-folded .sidebar { display: none; } }
+/* A low window: smaller steps, so that every page still shows without scrolling */
+@media (min-width: 761px) and (max-height: 700px) {
+  .side-rail:not(.is-wide) :is(.jump-button, .workspace-nav > .workspace-link, .rail-foot .rail-menu > .workspace-link, .rail-widen) { min-height: 44px; gap: 2px; }
+}
+
+@media (max-width: 760px) {
+  .side-rail { display: flex; flex-direction: column; overflow-y: auto; border-right: 1px solid var(--border); background: var(--paper-deep); }
+  .side-rail > * { flex-shrink: 0; }
+  .rail-top, .workspace-nav, .rail-foot { padding-inline: 12px; border-right: 0; }
+  .rail-top { display: flex; align-items: center; justify-content: space-between; }
+  .sidebar-brand { margin: 0; }
+  .side-rail:not(.is-wide) .brand-name { display: block; }
+  .side-rail:not(.is-wide) .jump-button { width: 64px; min-height: 48px; margin: 0; }
+  .workspace-nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border); overflow: visible; }
+  .workspace-nav .workspace-link { min-height: 58px; }
+  .side-rail > .new-chat-row { display: grid; margin: 12px; }
+  .sidebar { width: auto; flex: 1 0 auto; padding: 4px 12px 0; overflow: visible; border-right: 0; background: transparent; }
+  .sidebar-head { display: none; }
+  .side-rail .conversation-nav { flex: 1 0 auto; overflow: visible; }
+  .new-chat-button, .temporary-link, .conversation-item, .conversation-item.is-active, .space-switcher select, .rail-menu-items .workspace-link { min-height: 44px; }
+  .rail-foot { position: sticky; z-index: 1; bottom: 0; flex-direction: row-reverse; align-items: center; margin-top: auto; border-top: 1px solid var(--border); }
+  .rail-menu { position: static; }
+  .rail-menu:last-child { min-width: 0; flex: 1; }
+  .rail-foot > .rail-menu:not(:last-child) { width: 64px; flex: none; }
+  .rail-account { flex-direction: row; justify-content: flex-start; gap: 10px; padding: 0 6px; font-size: var(--text-md); text-align: left; }
+  .rail-person { display: block; }
+  .side-rail .rail-menu-items { right: 12px; bottom: calc(100% + 6px); left: auto; }
+  .show-chats { display: none; }
+  .workspace-crumb > span { display: none; }
+}
+
+@media (max-width: 480px) {
+  .workspace-topbar { gap: 8px; }
+  .workspace-topbar .space-switcher label > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}

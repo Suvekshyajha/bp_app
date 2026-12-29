@@ -8,7 +8,6 @@
 button:active:not(:disabled), .workspace-link:active, .insights-action:active { scale: 0.97; }
 .insights-strip button:active:not(:disabled), .insights-row:active, .conversation-select:active { scale: 1; }
 .workspace-link .icon, .prompt-chip span { transition: translate 0.2s var(--ease); }
-.workspace-link:not(:disabled):hover .icon { translate: 2px 0; }
 .prompt-chip:hover span { translate: 2px -2px; }
 
 /* A page eases in, and bars grow to their length */

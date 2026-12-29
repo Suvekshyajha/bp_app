@@ -1,12 +1,12 @@
-import { Link } from "react-router-dom";
+import { Fragment } from "react";
 import type { Conversation } from "../types";
 import type { ListStatus } from "../hooks/useConversations";
 import { MoveToSpace } from "./MoveToSpace";
-import { Avatar } from "./Avatar";
-import { QuickJump } from "./QuickJump";
+import { chatGroups } from "../services/chatGroups";
+import { NewChatRow } from "./NewChatRow";
+import { SideRail } from "./SideRail";
 import { SpaceSwitcher } from "./SpaceSwitcher";
-import { SideLinks } from "./SideLinks";
-import { LogoIcon, LogoutIcon, PlusIcon, ThreadIcon, TrashIcon } from "./Icons";
+import { ArrowRightIcon, ColumnIcon, TrashIcon } from "./Icons";
 
 export function Sidebar({
   conversations,
@@ -26,6 +26,7 @@ export function Sidebar({
   onReload,
   onLogout,
   onOpenMemory,
+  onFold,
 }: {
   conversations: Conversation[];
   selectedId: string;
@@ -44,19 +45,22 @@ export function Sidebar({
   onReload: () => void;
   onLogout: () => void;
   onOpenMemory?: () => void;
+  onFold?: () => void; // hides the column of chats
 }) {
   return (
-    <aside className="sidebar" aria-label="Conversations">
-      <div className="sidebar-brand"><div className="brand-mark"><LogoIcon /></div><span className="brand-name">Info<strong>Mate</strong></span></div>
-      <button type="button" className="new-chat-button" onClick={onNew} disabled={locked}>
-        <PlusIcon /> New chat
-      </button>
-      <QuickJump disabled={locked || answering} onNewChat={onNew} />
-      <SideLinks compact current="chat" disabled={locked || answering} />
+    <SideRail current="chat" displayName={displayName} waiting={answering} locked={locked} onNewChat={onNew} onLogout={onLogout}>
+      <aside className="sidebar" aria-label="Conversations">
+      <div className="sidebar-head">
+        <strong>Chats</strong>
+        {onFold && <button type="button" className="fold-button" onClick={onFold} aria-label="Hide the chats" title="Hide the chats"><ColumnIcon /></button>}
+      </div>
+      <NewChatRow onNew={onNew} disabled={locked} waiting={locked || answering} />
       <SpaceSwitcher disabled={locked || answering} />
-      <div className="conversation-heading">YOUR CHATS <span>{conversations.length}{hasMore ? "+" : ""}</span></div>
       <nav className="conversation-nav" aria-label="Your conversations">
-        {conversations.map((conversation) => (
+        {chatGroups(conversations).map((group) => (
+          <Fragment key={group.name}>
+        <p className="conversation-heading">{group.name}</p>
+        {group.chats.map((conversation) => (
           <div className={"conversation-item " + (conversation.id === selectedId ? "is-active" : "")} key={conversation.id}>
             <button
               type="button"
@@ -65,7 +69,6 @@ export function Sidebar({
               onClick={() => onSelect(conversation.id)}
               disabled={locked}
             >
-              <span className="conversation-icon" aria-hidden="true"><ThreadIcon /></span>
               <span className="conversation-title">{conversation.title}</span>
             </button>
             {/* A chat the server has not seen yet has nothing to move */}
@@ -91,6 +94,8 @@ export function Sidebar({
             ><TrashIcon /></button>
           </div>
         ))}
+          </Fragment>
+        ))}
         {status === "loading" && <p className="list-note">Loading chats…</p>}
         {status === "error" && (
           <p className="list-note">
@@ -104,25 +109,10 @@ export function Sidebar({
           </button>
         )}
       </nav>
-      <div className="sidebar-bottom">
-        {onOpenMemory && (
-          <button type="button" className="memory-button" onClick={onOpenMemory}>
-            What the AI remembers
-          </button>
-        )}
-        <div className="account-row">
-          <Avatar name={displayName} />
-          {locked || answering ? (
-            // Leaving now would cut the answer off
-            <div className="account-copy"><strong>{displayName}</strong><span>Account settings</span></div>
-          ) : (
-            <Link to="/account" className="account-copy account-link" aria-label={displayName + " Account settings"}>
-              <strong>{displayName}</strong><span>Account settings</span>
-            </Link>
-          )}
-          <button type="button" className="logout-button" onClick={onLogout} disabled={locked} aria-label="Log out" title="Log out"><LogoutIcon /></button>
-        </div>
-      </div>
-    </aside>
+      {onOpenMemory && (
+        <button type="button" className="memory-button" onClick={onOpenMemory}>What the AI remembers <ArrowRightIcon /></button>
+      )}
+      </aside>
+    </SideRail>
   );
 }

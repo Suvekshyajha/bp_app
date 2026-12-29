@@ -229,3 +229,14 @@ export const MoonIcon = () => (
 export const BookIcon = () => (
   <Icon><path d="M12 6.5C10 5 7 4.7 3.5 5v13.5c3.5-.3 6.5 0 8.5 1.5 2-1.5 5-1.8 8.5-1.5V5C17 4.7 14 5 12 6.5zM12 6.5V20" /></Icon>
 );
+export const ShieldIcon = () => (
+  <Icon><path d="M12 3 5 6v5c0 4.6 3 8 7 10 4-2 7-5.4 7-10V6zM9 12l2 2 4-4" /></Icon>
+);
+// Widens the strip of pages
+export const WidenIcon = () => (
+  <Icon><path d="m6 7 5 5-5 5M13 7l5 5-5 5" /></Icon>
+);
+// Hides or shows the column of chats
+export const ColumnIcon = () => (
+  <Icon><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9.5 4v16" /></Icon>
+);

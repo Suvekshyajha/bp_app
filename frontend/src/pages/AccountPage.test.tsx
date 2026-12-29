@@ -234,7 +234,8 @@ describe("the account page is an address, so Back and Forward work", () => {
     );
 
     expect(screen.getByRole("link", { name: "Chat" }).getAttribute("href")).toBe("/chat");
-    expect(screen.getByRole("link", { name: /Account settings$/ }).getAttribute("aria-current")).toBe("page");
+    fireEvent.click(screen.getByRole("button", { name: /account and log out$/ }));
+    expect(screen.getByRole("link", { name: "Account settings" }).getAttribute("aria-current")).toBe("page");
   });
 });
 

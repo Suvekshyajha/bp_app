@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ask } from "../services/confirm";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -17,6 +18,7 @@ import { useForgetting } from "../hooks/useForgetting";
 import { useHealth } from "../hooks/useHealth";
 import { useQuestions } from "../hooks/useQuestions";
 import { useSendMessage } from "../hooks/useSendMessage";
+import { useKept } from "../hooks/useMenuLayout";
 import { useSideMenu } from "../hooks/useSideMenu";
 import { useSpace } from "../hooks/useSpace";
 import { useChatMessages } from "../hooks/useChatMessages";
@@ -38,7 +40,7 @@ import { PrivacyNote } from "../components/PrivacyNote";
 import { MemoryPanel } from "../components/MemoryPanel";
 import { ReminderBell } from "../components/ReminderBell";
 import { ThemeToggle } from "../components/ThemeToggle";
-import { MenuIcon } from "../components/Icons";
+import { ColumnIcon, MenuIcon } from "../components/Icons";
 
 export function ChatPage({
   identity,
@@ -212,6 +214,12 @@ export function ChatPage({
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const menu = useSideMenu(sidebarOpen, () => setSidebarOpen(false));
+  const [chatsHidden, setChatsHidden] = useKept("chatsHidden");
+  // The button that was pressed goes away with its side, so the focus moves to the one that undoes it
+  const foldChats = (hide: boolean) => {
+    flushSync(() => setChatsHidden(hide));
+    document.querySelector<HTMLElement>(hide ? ".show-chats" : ".fold-button")?.focus();
+  };
 
   const apiError = useHealth();
   const { sendingRef, sendingIds, isSending, cooldownSeconds, sendExistingMessage } = useSendMessage({
@@ -306,7 +314,7 @@ export function ChatPage({
         tabIndex={sidebarOpen ? 0 : -1}
       />
 
-      <div ref={menu} className={"sidebar-shell " + (sidebarOpen ? "is-open" : "")}>
+      <div ref={menu} className={"sidebar-shell " + (sidebarOpen ? "is-open" : "") + (chatsHidden ? " is-folded" : "")}>
         <Sidebar
           conversations={conversations}
           selectedId={selectedId}
@@ -331,6 +339,7 @@ export function ChatPage({
           onMoved={setConversationSpace}
           onMoveError={(message) => showMemoryNotice("error", message)}
           onLogout={onLogout}
+          onFold={() => foldChats(true)}
           onOpenMemory={() => {
             setMemoryOpen(true);
             setSidebarOpen(false);
@@ -358,6 +367,9 @@ export function ChatPage({
           >
             <MenuIcon />
           </button>
+          {chatsHidden && (
+            <button type="button" className="fold-button show-chats" aria-label="Show the chats" title="Show the chats" onClick={() => foldChats(false)}><ColumnIcon /></button>
+          )}
 
           <div className="topbar-title">
             {chatSpace && <span className="topbar-kicker">Space: {chatSpace.name}</span>}

@@ -9,6 +9,7 @@ import "./insights.css";
 import "./system.css";
 import "./quality.css";
 import "./spaces.css";
+import "./menu.css";
 import "./temporary.css";
 import "./reminders.css";
 import "./touches.css";

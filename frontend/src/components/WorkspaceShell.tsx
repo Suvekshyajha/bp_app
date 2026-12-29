@@ -1,13 +1,12 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { LogoIcon, LogoutIcon, MenuIcon, PlusIcon } from "./Icons";
-import { Avatar } from "./Avatar";
-import { QuickJump } from "./QuickJump";
+import { useNavigate } from "react-router-dom";
+import { MenuIcon } from "./Icons";
+import { NewChatRow } from "./NewChatRow";
 import { ReminderBell } from "./ReminderBell";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { whenYes } from "../services/confirm";
 import { useSideMenu } from "../hooks/useSideMenu";
-import { SideLinks } from "./SideLinks";
+import { SideRail } from "./SideRail";
 import { SpaceSwitcher } from "./SpaceSwitcher";
 import { ThemeToggle } from "./ThemeToggle";
 import { VerifyBanner } from "./VerifyBanner";
@@ -15,7 +14,7 @@ import { VerifyBanner } from "./VerifyBanner";
 // The pages whose content belongs to spaces. The others always show everything.
 const IN_SPACES = ["library", "journal", "expenses"];
 
-// The frame of the pages beside the chat: sidebar, top bar and, on a phone,
+// The frame of the pages beside the chat: strip of pages, top bar and, on a phone,
 // the same sliding menu the chat page uses.
 export function WorkspaceShell({
   current,
@@ -71,47 +70,17 @@ export function WorkspaceShell({
         tabIndex={open ? 0 : -1}
       />
       <div ref={menu} className={"sidebar-shell " + (open ? "is-open" : "")}>
-        <aside className="sidebar" aria-label="Workspace">
-          <div className="sidebar-brand"><div className="brand-mark"><LogoIcon /></div><span className="brand-name">Info<strong>Mate</strong></span></div>
-          <button
-            type="button"
-            className="new-chat-button"
-            onClick={() => whenYes(canLeave(), () => navigate("/chat", { state: { newChat: true } }))}
-          >
-            <PlusIcon /> New chat
-          </button>
-          <QuickJump canLeave={canLeave} onDone={() => setOpen(false)} />
-          <SideLinks current={current} onFollow={guard} />
-          {IN_SPACES.includes(current) && <SpaceSwitcher />}
-          <div className="sidebar-bottom">
-            <div className="account-row">
-              <Avatar name={displayName} />
-              <Link
-                to="/account"
-                className="account-copy account-link"
-                aria-label={displayName + " Account settings"}
-                aria-current={current === "account" ? "page" : undefined}
-                onClick={(event) => guard(event, "account")}
-              >
-                <strong>{displayName}</strong><span>Account settings</span>
-              </Link>
-              <button
-                type="button"
-                className="logout-button"
-                onClick={() => whenYes(canLeave(), onLogout)}
-                aria-label="Log out"
-                title="Log out"
-              ><LogoutIcon /></button>
-            </div>
-          </div>
-        </aside>
+        <SideRail current={current} displayName={displayName} canLeave={canLeave} onFollow={guard} onDone={() => setOpen(false)} onLogout={() => whenYes(canLeave(), onLogout)}>
+          <NewChatRow current={current} onFollow={guard} onNew={() => whenYes(canLeave(), () => navigate("/chat", { state: { newChat: true } }))} />
+        </SideRail>
       </div>
       <div className="workspace-main" inert={open}>
         <header className="workspace-topbar">
           <button type="button" className="mobile-menu-button" aria-label="Open menu" onClick={() => setOpen(true)}>
             <MenuIcon />
           </button>
-          <p className="workspace-crumb">Workspace <span aria-hidden="true">/</span> <strong>{title}</strong></p>
+          <p className="workspace-crumb"><span>Workspace <span aria-hidden="true">/</span> </span><strong>{title}</strong></p>
+          {IN_SPACES.includes(current) && <SpaceSwitcher />}
           <ReminderBell onLogout={onLogout} />
           <ThemeToggle />
         </header>
