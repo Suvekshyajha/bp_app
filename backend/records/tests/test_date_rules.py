@@ -57,6 +57,6 @@ def test_what_is_no_zone(name):
     assert rules.zone(name) is None
 
 
-@pytest.mark.parametrize("text", ["", "9:00", "24:00", "12:60", "12:00:00", "noon", "１２:00"])
+@pytest.mark.parametrize("text", ["", "9:00", "24:00", "12:60", "12:00:00", "noon", "１２:00", "1\u0967:00"])
 def test_what_is_no_time(text):
     assert rules.clock(text) is None

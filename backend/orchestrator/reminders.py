@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 import grpc
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, StringConstraints, field_validator
 from sqlalchemy.orm import Session
 
 import database
@@ -44,7 +44,7 @@ _REFUSED = {
 class ReminderBody(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     day: date
-    time: Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
+    time: Annotated[str, StringConstraints(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]  # \d takes digits of any script
     zone: Annotated[str, StringConstraints(max_length=64)]
     repeat: Literal["none", "daily", "weekly", "monthly"] = "none"
     email: bool = False
@@ -52,6 +52,15 @@ class ReminderBody(BaseModel):
 
 class SeenBody(BaseModel):
     due_at: datetime  # the time the user saw: one that went off again since stays in the bell
+
+    @field_validator("due_at")
+    @classmethod
+    def _a_time_that_can_be(cls, value: datetime) -> datetime:
+        # At the very ends of the calendar a change of time zone overflows
+        if not 2000 <= value.year <= 2200:
+            raise ValueError("not a time a reminder can have")
+
+        return value
 
 
 def reminders_user(user: User = Depends(get_current_user)) -> User:

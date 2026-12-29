@@ -84,9 +84,15 @@ def test_nobody_without_a_session(calls, client):
     assert calls.seen == []
 
 
-@pytest.mark.parametrize("change", [{"text": "  "}, {"text": "x" * 201}, {"time": "9am"}, {"day": "soon"}, {"repeat": "yearly"}])
+@pytest.mark.parametrize("change", [{"text": "  "}, {"text": "x" * 201}, {"time": "9am"}, {"time": "1\u0967:00"}, {"day": "soon"}, {"repeat": "yearly"}])
 def test_what_is_not_valid_never_reaches_records(calls, logged_in, change):
     assert logged_in.put(f"/api/reminders/{ID}", json={**BODY, **change}).status_code == 422
+    assert calls.seen == []
+
+
+@pytest.mark.parametrize("due_at", ["0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-14:00"])
+def test_a_time_at_the_end_of_the_calendar_is_refused(calls, logged_in, due_at):
+    assert logged_in.post(f"/api/reminders/{ID}/seen", json={"due_at": due_at}).status_code == 422
     assert calls.seen == []
 
 

@@ -28,7 +28,7 @@ def zone(name: str) -> ZoneInfo | None:
 def clock(text: str) -> time | None:
     """A time of day written "HH:MM" (24 hours), or None."""
 
-    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", text or ""):
+    if not re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", text or ""):  # \d would take digits of any script
         return None
 
     return time.fromisoformat(text)
