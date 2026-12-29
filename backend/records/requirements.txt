@@ -3,7 +3,7 @@
 grpcio==1.85.3
 protobuf==7.36.2
 SQLAlchemy==2.1.9
-psycopg[binary]==3.3.9
+psycopg[binary]==3.3.11
 cryptography==50.0.2
 python-dotenv==1.2.4
 tzdata==2026.6
