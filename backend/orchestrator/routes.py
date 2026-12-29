@@ -410,6 +410,7 @@ def change_password(
 
     user.password_hash = hash_password(data.new_password)
     db.query(PasswordReset).filter(PasswordReset.user_id == user.id).delete()
+    reset_tokens.spend(db, user.id)  # a link still in a mailbox must not undo this change
     db.commit()
 
     # Every session ends, this browser's too: it is given a new one, so a cookie that leaked

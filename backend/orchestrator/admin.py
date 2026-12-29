@@ -23,6 +23,7 @@ import quality_pdf
 import quality_report
 import quality_reviews
 import quality_runs
+import reset_tokens
 import security_log
 import system_metrics
 
@@ -213,6 +214,7 @@ def reset_password(user_id: str, admin: User = Depends(require_admin), db: Sessi
     temporary = temporary_password()
 
     target.password_hash = hash_password(temporary)
+    reset_tokens.spend(db, target.id)  # a link someone asked for earlier must not get around the reset
 
     if db.get(PasswordReset, target.id) is None:
         db.add(PasswordReset(user_id=target.id))

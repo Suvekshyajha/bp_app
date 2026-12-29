@@ -10,6 +10,7 @@ import auth
 import main
 import models
 import rate_limit
+import reset_tokens
 from database import get_db
 
 EMAIL = "alice@example.com"
@@ -224,3 +225,15 @@ def test_no_password_or_hash_reaches_the_logs(api, db, caplog):
         assert secret not in shown
 
     assert "Password changed: user=" in shown
+
+
+def test_a_reset_link_sent_before_the_change_is_worth_nothing(api, db):
+    user = make_account(db)
+    token = reset_tokens.issue(db, user.id)
+    sign_in(api)
+    assert change(api).status_code == 200
+
+    reply = api.post("/api/reset-password", json={"token": token, "new_password": "yet-another-Pass-7"}, headers={"Origin": ORIGIN})
+
+    assert reply.status_code == 400
+    assert can_log_in(api, NEW) is True

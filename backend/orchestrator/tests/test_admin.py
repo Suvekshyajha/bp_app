@@ -11,6 +11,7 @@ import auth
 import main
 import models
 import rate_limit
+import reset_tokens
 from database import get_db
 
 ADMIN = "boss@example.com"
@@ -293,6 +294,14 @@ class TestResetPassword:
         assert victim.get("/api/me").status_code == 401
         assert login(TestClient(main.app), USER, PASSWORD).status_code == 401
         assert login(TestClient(main.app), USER, temporary).status_code == 200
+
+    def test_a_reset_link_sent_before_it_is_worth_nothing(self, api, db):
+        make(db, ADMIN)
+        alice = make(db, USER)
+        token = reset_tokens.issue(db, alice.id)
+        post(signed_in(ADMIN), f"/admin/users/{alice.id}/reset-password")
+
+        assert reset_tokens.find(db, token) is None
 
     def test_each_reset_gives_a_different_password(self, api, db):
         make(db, ADMIN)
