@@ -29,7 +29,7 @@ const PROVIDER_TEXT: Record<string, { name: string; job: string }> = {
   duckduckgo: { name: "DuckDuckGo", job: "Web search" },
   email: { name: "Email", job: "Account mails" },
   pwned: { name: "Have I Been Pwned", job: "Leaked-password check" },
-  redis: { name: "Redis", job: "Counts of the rate limits, and help answers" },
+  redis: { name: "Redis", job: "Checked logins, rate limits, live updates and help answers" },
 };
 
 export const OUTCOME_TEXT: Record<string, string> = {

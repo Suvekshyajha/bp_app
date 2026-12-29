@@ -11,7 +11,8 @@ services:
     volumes:
       - qdrant_storage:/qdrant/storage
 
-  # Optional: keeps the counts of the long rate limits over a restart of the orchestrator. Started only with
+  # Optional: what several orchestrators share (logins just checked, counts of the rate limits, live updates) and the
+  # help answers. Started only with
   # `docker compose --profile redis up -d` (run-all.ps1 does that when REDIS_PASSWORD is set in .env).
   redis:
     image: redis:8.2  # not -alpine: that one lacks the search module
@@ -23,21 +24,24 @@ services:
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       REDIS_HELP_PASSWORD: ${REDIS_HELP_PASSWORD:-}
+      REDIS_APP_PASSWORD: ${REDIS_APP_PASSWORD:-}
     # The settings come in through a pipe, so the password is in no process list. Never without a password.
     # The user "help" is the chat service (help_cache.py): it may search the help answers and nothing else, so no
-    # text of a user can be stored. No slow log: it would keep what was searched.
+    # text of a user can be stored. The user "app" is the orchestrator: its own keys and its one channel, no other
+    # command (the same list as in deploy/scale/stack.py, which tests it). No slow log: it would keep what was searched.
     # noeviction: when it is full a count is refused (the orchestrator then counts in memory), never dropped.
     command:
       - sh
       - -c
       - |
         [ -n "$$REDIS_PASSWORD" ] || { echo "Set REDIS_PASSWORD in .env"; exit 1; }
-        case "$$REDIS_HELP_PASSWORD" in *[!A-Za-z0-9_-]*) echo "REDIS_HELP_PASSWORD: letters and digits only"; exit 1;; esac
+        case "$$REDIS_HELP_PASSWORD$$REDIS_APP_PASSWORD" in *[!A-Za-z0-9_-]*) echo "REDIS_HELP_PASSWORD, REDIS_APP_PASSWORD: letters and digits only"; exit 1;; esac
         chown -R redis:redis /data
         {
           printf 'requirepass "%s"\nappendonly yes\nmaxmemory 64mb\nmaxmemory-policy noeviction\ndir /data\n' "$$REDIS_PASSWORD"
           printf 'loadmodule /usr/local/lib/redis/modules/redisearch.so\nslowlog-log-slower-than -1\n'
           [ -z "$$REDIS_HELP_PASSWORD" ] || printf 'user help on >%s resetkeys %%R~help:* resetchannels -@all +ft.search +ping +hello +auth +client|setinfo +client|setname\n' "$$REDIS_HELP_PASSWORD"
+          [ -z "$$REDIS_APP_PASSWORD" ] || printf 'user app on >%s resetkeys ~login:* ~limit:* resetchannels &live -@all +get +set +del +exists +time +pexpire +zadd +zcard +zrange +zremrangebyscore +eval +evalsha +script|load +multi +exec +publish +subscribe +unsubscribe +ping +hello +auth +client|setinfo +client|setname\n' "$$REDIS_APP_PASSWORD"
         } | exec setpriv --reuid=redis --regid=redis --clear-groups --no-new-privs redis-server -
     read_only: true
     cap_drop: [ALL]
