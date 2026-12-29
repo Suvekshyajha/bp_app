@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import type { Identity } from "../types";
+import { readInvite } from "../services/inviteLink";
 import { setIdentity } from "../services/identity";
 import { API_BASE_URL } from "../config";
 import {
@@ -20,16 +21,23 @@ export function LoginPage({
   notice?: string; // what just happened, such as an account that was deleted
   onAuthenticated: (identity: Identity) => void;
 }) {
-  const [isSignup, setIsSignup] = useState(false);
+  // A personal invite link (/signup#invite=...&email=...) opens the sign-up form, filled in
+  const [invited] = useState(() => readInvite(window.location.hash));
+  const [isSignup, setIsSignup] = useState(Boolean(invited.code));
   const [displayName, setDisplayName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(invited.email);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [inviteCode, setInviteCode] = useState("");
+  const [inviteCode, setInviteCode] = useState(invited.code);
   // Whether signup needs an invite code. "optional": the server could not be asked
   const [invite, setInvite] = useState<"hidden" | "optional" | "required">("hidden");
+
+  // Out of the address bar and the history, so it is not in a screenshot or a copied address
+  useEffect(() => {
+    if (invited.code && window.location.hash) window.history.replaceState(null, "", window.location.pathname);
+  }, [invited]);
 
   useEffect(() => {
     let left = false;
@@ -256,7 +264,9 @@ export function LoginPage({
                   value={inviteCode}
                   onChange={(event) => setInviteCode(event.target.value)}
                   required={invite === "required"}
+                  aria-describedby={invited.code ? "invite-hint" : undefined}
                 />
+                {invited.code && <p className="field-hint" id="invite-hint">Your invite is filled in. Use the email address it was made for.</p>}
               </div>
             )}
 

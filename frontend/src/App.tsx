@@ -166,7 +166,7 @@ export default function App() {
     <BrowserRouter>
       <Suspense fallback={<Loading />}>
       <Routes>
-        <Route path="/login" element={identity ? <AfterLogin forced={identity.mustChangePassword === true} /> : <LoginPage notice={goodbye} onAuthenticated={(me) => { setGoodbye(""); setIdentity(me); }} />} />
+        {["/login", "/signup"].map((path) => <Route key={path} path={path} element={identity ? <AfterLogin forced={identity.mustChangePassword === true} /> : <LoginPage notice={goodbye} onAuthenticated={(me) => { setGoodbye(""); setIdentity(me); }} />} />)}
         {/* No login needed: these are for someone who cannot log in */}
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />

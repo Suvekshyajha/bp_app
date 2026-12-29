@@ -19,6 +19,7 @@ import models  # noqa: F401  (registers the tables)
 import chat_client
 import documents
 import ingest_client
+import invites
 import journal
 import live
 import budgets
@@ -250,6 +251,7 @@ app.include_router(recurring.router, prefix="/api")
 
 # The administrator's routes: only accounts made administrator with make_admin.py reach them
 app.include_router(admin.router, prefix="/api")
+app.include_router(invites.router, prefix="/api")
 
 # WebSocket: /ws/chat
 app.include_router(websocket.router)

@@ -7,6 +7,7 @@ import { API_BASE_URL } from "./config";
 import { trackerChanged } from "./services/trackerChanges";
 import type {
   AdminUsers,
+  Invite,
   SecurityEvent,
   SignedInDevice,
   BudgetCardData,
@@ -343,6 +344,27 @@ export async function getAdminUsers(): Promise<AdminUsers> {
       openSessions: user.open_sessions,
     })),
   };
+}
+
+interface ServerInvite {
+  id: string;
+  email: string;
+  expires_at: string;
+}
+
+// Personal invites that nobody has used yet
+export async function getInvites(): Promise<Invite[]> {
+  const body = await getJson<{ invites: ServerInvite[] }>("/api/admin/invites");
+  return body.invites.map((one) => ({ id: one.id, email: one.email, expiresAt: one.expires_at }));
+}
+
+// The link is in this answer only
+export async function createInvite(email: string): Promise<{ email: string; link: string }> {
+  return (await sendJson<{ email: string; link: string }>("POST", "/api/admin/invites", { email }))!;
+}
+
+export async function cancelInvite(id: string): Promise<void> {
+  await sendJson("DELETE", "/api/admin/invites/" + encodeURIComponent(id));
 }
 
 // The numbers of every service, asked by the server

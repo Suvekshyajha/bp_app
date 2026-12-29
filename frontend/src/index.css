@@ -1460,6 +1460,16 @@ button.workspace-link { border: 0; background: transparent; font-family: inherit
 .usage-confirm p, .usage-temp p { margin: 0; font-size: var(--text-md); line-height: 1.5; }
 .usage-confirm-buttons { display: flex; gap: 8px; }
 .usage-confirm-buttons .primary-button { height: 38px; }
+.invite-people { display: grid; max-width: 560px; gap: 10px; }
+.invite-people h2, .invite-people > p { margin: 0; }
+.invite-people h2 { font-size: var(--text-lg); }
+.invite-form { display: flex; flex-wrap: wrap; gap: 8px; }
+.invite-form input { flex: 1 1 220px; min-width: 0; }
+.invite-form .primary-button { height: 40px; }
+.invite-link { overflow-wrap: anywhere; font-size: var(--text-sm); user-select: all; }
+.invite-list { display: grid; margin: 0; padding: 0; gap: 6px; list-style: none; }
+.invite-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.invite-list li > span:first-child { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .usage-temp-code { width: fit-content; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--lavender-soft); font-size: var(--text-xl); letter-spacing: 0.04em; user-select: all; }
 @media (max-width: 900px) { .usage-table thead { display: none; } .usage-table tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--border); } .usage-table td { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 10px; border: 0; } .usage-table td:first-child { display: block; } .usage-table td[data-label]::before { content: attr(data-label); width: 120px; color: var(--text-muted); font-size: var(--text-sm); } .usage-bar { margin-top: 0; } }
 .login-forgot { margin: 6px 0 0; font-size: var(--text-sm); }

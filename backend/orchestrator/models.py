@@ -160,3 +160,16 @@ class QualityReview(Base):
     relevant = Column(String, nullable=False)
     found = Column(String, nullable=False)
     at = Column(UTCDateTime, nullable=False)
+
+
+class Invite(Base):
+    """An address an administrator invited and that has no account yet (see invites.py). The row goes when the
+    account is made. Only a hash of the link's secret is kept."""
+
+    __tablename__ = "invites"
+
+    id = Column(String, primary_key=True)
+    email = Column(String, unique=True, nullable=False)
+    token_hash = Column(String, unique=True, nullable=False)
+    admin_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
+    expires_at = Column(UTCDateTime, nullable=False)

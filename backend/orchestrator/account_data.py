@@ -18,6 +18,7 @@ TABLES = {
         "blocked_users": "- a blocked account cannot log in to ask for it",
         "password_resets": "- must choose a new password first, which removes the row",
         "password_reset_tokens": "- a secret, and it lives for minutes",
+        "invites": "- addresses of other people, waiting for an account; only an administrator has any",
         "known_devices": "- a hash of a device cookie; the devices themselves are in account.json",
     },
     "retriever": {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { NotFoundError, UnauthorizedError, blockUser, getAdminUsers, resetUserPassword, unblockUser } from "../api";
+import { InvitePeople } from "../components/InvitePeople";
 import { PageHead } from "../components/PageHead";
 import { SearchIcon } from "../components/Icons";
 import { WorkspaceShell } from "../components/WorkspaceShell";
@@ -139,6 +140,7 @@ export function UsagePage({ onLogout, displayName = "" }: { onLogout: () => void
 
           {data && (
             <>
+              <InvitePeople onLogout={onLogout} />
               <div className="usage-tools">
                 <label htmlFor="usage-search" className="usage-search-label">Find an account</label>
                 <div className="lib-search-wrap">

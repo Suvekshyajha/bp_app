@@ -11,6 +11,9 @@ vi.mock("../api", async (original) => ({
   blockUser: vi.fn(),
   unblockUser: vi.fn(),
   resetUserPassword: vi.fn(),
+  getInvites: vi.fn(),
+  createInvite: vi.fn(),
+  cancelInvite: vi.fn(),
 }));
 
 const person = (over: Partial<AdminUser>): AdminUser => ({
@@ -39,6 +42,9 @@ beforeEach(() => {
   vi.mocked(api.getAdminUsers).mockReset().mockResolvedValue(listing(BOSS, ALICE, BOB));
   vi.mocked(api.blockUser).mockReset().mockResolvedValue();
   vi.mocked(api.unblockUser).mockReset().mockResolvedValue();
+  vi.mocked(api.getInvites).mockReset().mockResolvedValue([]);
+  vi.mocked(api.createInvite).mockReset();
+  vi.mocked(api.cancelInvite).mockReset().mockResolvedValue();
   vi.mocked(api.resetUserPassword).mockReset().mockResolvedValue("kfm3-p8xw-hz2c");
 });
 

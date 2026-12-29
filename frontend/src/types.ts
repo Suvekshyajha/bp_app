@@ -244,6 +244,12 @@ export interface AdminUser {
   openSessions: number;
 }
 
+export interface Invite {
+  id: string;
+  email: string;
+  expiresAt: string;
+}
+
 export interface AdminUsers {
   total: number;
   dailyLimit: number;

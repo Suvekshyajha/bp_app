@@ -12,6 +12,7 @@ from common.sanitize import strip_hidden_characters
 from database import get_db
 import devices
 import email_checks
+import invites
 import mailer
 import reset_tokens
 import security_log
@@ -222,7 +223,7 @@ def signup_code() -> str:
 def signup_options():
     """Whether the signup form must ask for an invite code. Never the code itself."""
 
-    return {"invite_required": bool(signup_code())}
+    return {"invite_required": bool(signup_code()) or invites.required()}
 
 
 @router.post("/signup")
@@ -250,12 +251,22 @@ def signup(
         if not allowed:
             raise too_many(retry_after, "sign-ups from your network")
 
+    email = str(data.email).lower()
     # Before anything about the address is looked up, so a visitor without the code learns nothing
-    code = signup_code()
+    code, given, invite_id = signup_code(), data.invite_code.strip(), None
 
-    if code and not hmac.compare_digest(data.invite_code.strip().encode(), code.encode()):
-        count_sign_up()
-        raise HTTPException(status_code=403, detail="An invite code is needed to sign up.")
+    if (code or invites.required()) and not (code and hmac.compare_digest(given.encode(), code.encode())):
+        invite = invites.find(db, given)
+
+        if invite is None or invite.email != email:
+            count_sign_up()
+            raise HTTPException(status_code=403, detail=(
+                "An invite code is needed to sign up." if not given or (invite is None and not invites.required())
+                else "This invite is not valid. It may have been used or have expired." if invite is None
+                else "This invite is for another email address."
+            ))
+
+        invite_id = invite.id
 
     refuse_weak(data.password)
 
@@ -265,7 +276,6 @@ def signup(
         raise HTTPException(status_code=400, detail="Choose a name with at least 2 characters.")
 
     count_sign_up()
-    email = str(data.email).lower()
 
     existing_user = db.query(User).filter(
         User.email == email
@@ -283,6 +293,10 @@ def signup(
         email=email,
         password_hash=hash_password(data.password),
     )
+
+    if invite_id and not invites.spend(db, invite_id):
+        db.rollback()
+        raise HTTPException(status_code=403, detail="This invite is not valid. It may have been used or have expired.")
 
     db.add(user)
     confirmation = email_checks.add(db, user.id) if email_checks.enabled() else None
