@@ -1,0 +1,157 @@
+"""The Discord report, with a stand-in for Discord."""
+
+import ast
+import asyncio
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+import discord_report as report
+import runs_io
+
+URL = "https://discord.com/api/webhooks/123/secret-Token_1"
+
+
+def make(run_id="20261229-100000", score=0.9, count=3, **changes):
+    scores = {key: (0.05 if key.startswith("noise") else score) for key in runs_io.MEASURES}
+    one = {"kind": "Simple", "question": "How long is the *warranty*?", "reference": "3 years", "sources": [], "answer": "3 years [C1]",
+           "contexts": [{"document": "lamp.md", "text": "t"}], "scored": True}
+
+    return {"version": runs_io.VERSION, "id": run_id, "started": "2026-12-29T10:00:00Z", "finished": True, "note": "", "judge": "judge",
+            "question_set": runs_io.question_set_id(), "total": count, "questions": [{**one, "id": f"q{at}", "scores": dict(scores)} for at in range(count)], **changes}
+
+
+@pytest.fixture(autouse=True)
+def folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(runs_io, "RUNS", tmp_path)
+    monkeypatch.delenv("EVAL_DISCORD_WEBHOOK", raising=False)
+
+
+def post(run, *answers):
+    asked, left = [], list(answers)
+
+    def discord(request):
+        asked.append(request)
+        found = left.pop(0)
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    asyncio.run(report.send(run, URL, httpx.MockTransport(discord)))
+    return asked
+
+
+def test_the_names_are_those_of_the_quality_page():
+    source = (Path(runs_io.HERE).parent / "orchestrator" / "quality_report.py").read_text(encoding="utf-8")
+    names = next(ast.literal_eval(node.value) for node in ast.parse(source).body if isinstance(node, ast.Assign) and node.targets[0].id == "NAMES")
+    assert report.NAMES == {key: name for key, (name, _) in names.items()}
+    assert set(report.NAMES) == set(report.MEANING) == set(runs_io.MEASURES)
+
+
+def test_the_message_and_the_file_are_sent_and_nobody_is_mentioned():
+    [request] = post(make(), httpx.Response(200, json={}))
+    body = request.content.decode("utf-8")
+    assert request.url.params["wait"] == "true"
+    assert '"allowed_mentions": {"parse": []}' in body
+    assert 'name="files[0]"; filename="ragas-20261229-100000.txt"' in body
+    assert "secret-Token_1" not in body
+
+
+def test_the_file_holds_the_scores_the_answers_and_every_document():
+    text = report.full_text(make(), None, runs_io.corpus())
+    assert text.index("1. AVERAGES") < text.index("2. SCORES") < text.index("3. QUESTIONS") < text.index("4. THE DOCUMENTS")
+    for path in runs_io.corpus():
+        assert path.read_text(encoding="utf-8").strip() in text
+
+
+def test_other_documents_than_the_run_was_asked_about_are_left_out():
+    assert "changed since this run" in report.full_text(make(question_set="other"), None, runs_io.corpus())
+
+
+def test_the_colour_follows_the_scores():
+    assert report.summary(make(), None)["color"] == report.GREEN
+    assert report.summary(make(score=0.4), None)["color"] == report.AMBER
+    assert report.summary(make(score=0.7), make(score=0.9))["color"] == report.RED
+    assert report.summary(make(score=0.73), make(score=0.9))["color"] == report.GREEN  # 19% lower
+
+
+def test_a_little_noise_is_not_a_big_change():
+    assert report.change("noise_relevant", 0.09, 0.07) == pytest.approx(-0.0215, abs=0.001)
+    assert report.change("faithfulness", 0.5, 0.0) is None
+    assert report.change("faithfulness", None, 0.5) is None
+
+
+def test_a_made_up_answer_is_named_before_a_badly_ordered_search():
+    run = make()
+    run["questions"][0]["scores"].update(context_precision=0.0, cited=0.0)
+    run["questions"][2].update(question="Made up?", scores={**dict.fromkeys(runs_io.MEASURES), "says_not_found": 0.0})
+    assert report.summary(run, None)["fields"][0]["value"].startswith("**1.** Made up?")
+
+
+def test_a_long_run_stays_inside_discords_limits():
+    run = make(score=0.1, count=60, note="n" * 5000, judge="j" * 100)
+    for one in run["questions"]:
+        one["question"] = "*[long]* " * 200
+    found = report.summary(run, make(score=0.9))
+    texts = [found["title"], found["description"], found["footer"]["text"], *(part for one in found["fields"] for part in one.values())]
+    assert len(found["description"]) <= 4096 and sum(map(len, texts)) <= 6000
+    assert all(len(one["value"]) <= 1024 for one in found["fields"])
+
+
+def test_the_lines_of_the_table_fit_a_phone():
+    lines = [line for part in report.summary(make(), make(score=0.95))["description"].split("```")[1::2] for line in part.strip().splitlines()]
+    assert len(lines) == len(runs_io.MEASURES) and max(map(len, lines)) <= 40
+
+
+def test_it_is_compared_only_with_an_earlier_run_of_the_same_kind():
+    for run in (make("20261229-080000"), make("20261229-090000", judge="another"), make("20261229-091000", finished=False), make("20261229-110000")):
+        runs_io.save(run)
+    (runs_io.RUNS / "20261229-095000.json").write_text("broken", encoding="utf-8")
+    assert report.earlier(make())["id"] == "20261229-080000"
+
+
+def test_a_limit_is_waited_out(monkeypatch):
+    waited = []
+
+    async def sleep(seconds):
+        waited.append(seconds)
+
+    monkeypatch.setattr(report.asyncio, "sleep", sleep)
+    assert len(post(make(), httpx.Response(429, json={"retry_after": 1.5}), httpx.Response(200, json={}))) == 2
+    assert waited == [1.5]
+
+
+@pytest.mark.parametrize("answer", [httpx.Response(404), httpx.Response(400), httpx.Response(302, headers={"location": "https://example.com"}), httpx.ConnectError(f"no way to {URL}")])
+def test_an_error_never_names_the_address(answer):
+    with pytest.raises(report.NotSent) as problem:
+        post(make(), answer)
+    assert "secret" not in str(problem.value)
+
+
+@pytest.mark.parametrize("url", ["http://discord.com/api/webhooks/1/a", "https://discord.com.example.com/api/webhooks/1/a", "https://example.com/api/webhooks/1/a", "https://discord.com/api/webhooks/1/a?x=1"])
+def test_only_a_discord_webhook_is_written_to(url, monkeypatch):
+    monkeypatch.setenv("EVAL_DISCORD_WEBHOOK", url)
+    with pytest.raises(report.NotSent) as problem:
+        report.address()
+    assert url not in str(problem.value)
+
+
+def test_after_an_evaluation_only_a_whole_finished_run_is_sent(monkeypatch, capsys):
+    sent = []
+
+    async def send(run, _url):
+        sent.append(run["id"])
+        raise report.NotSent("Discord refused the report (HTTP 400).")
+
+    monkeypatch.setattr(report, "send", send)
+    asyncio.run(report.send_when_wanted(make()))  # no address: nothing happens
+    monkeypatch.setenv("EVAL_DISCORD_WEBHOOK", URL)
+    for changes in ({"finished": False}, {"judge": None}, {"question_set": "abc/q1"}):
+        asyncio.run(report.send_when_wanted(make(**changes)))
+    assert sent == []
+
+    asyncio.run(report.send_when_wanted(make()))  # a report that does not arrive raises nothing
+    assert sent == ["20261229-100000"]
+    assert "python discord_report.py 20261229-100000" in capsys.readouterr().out
