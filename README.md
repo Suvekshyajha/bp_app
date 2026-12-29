@@ -1288,16 +1288,19 @@ Then, with the app running (`--resume` and `--again` do not need it once every a
 - **Counted without AI**: every question names the passages its right answer stands on. **Found** is the part of them the search brought, **Cited** the part the answer names with its `[C1]` labels.
 - **Judging by hand**: on the page, an administrator answers four questions about each answer with yes, partly or no. The AI's scores of that answer are sent only afterwards. The page then shows how often you and the AI agree; the two are never averaged. A run with only one or two answers shows its averages after you have judged them, since they would give the scores away.
 - **Report**: **Open the report** shows the whole run for someone who did not run it: summary, average scores, the scores of each question, every question with the right answer, InfoMate's answer and the passages, your judgements, how it was tested and what to keep in mind. **Download PDF** gives the same as a file. Both show the AI's scores of every answer, so the page asks first while some are not judged. The PDF is made on the server with ReportLab and has Western characters only.
+- **Discord:** when GitHub evaluates a pull request into `main`, the finished run is reported to the channel whose webhook is in `EVAL_DISCORD_WEBHOOK`: a short message with the result, the key scores and how they moved since the last comparable run, then the whole report as a PDF (`report_pdf.py`): all scores, every answer and the corpus. No other run is sent by itself. By hand, `python discord_report.py` sends the newest run (address in `backend/evals/.env`) and `--show` only prints it. Treat the address like a password.
 - Runs are files in `backend/evals/runs` (not in git), so the page works where the backend and the files are on one machine (`QUALITY_RUNS_DIR` for another folder). Runs are compared only with the same judge and the same questions and documents.
 - The passages are what the search found. The prompt may leave out the weakest when `DOC_BUDGET_CHARS` is full: a high context recall with an incomplete answer points there.
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs on every pull request and on every push to `dev`, `main` or `langraph-implement`:
+`.github/workflows/ci.yml` runs on every pull request and on every push to any branch (a Dependabot branch only through its pull request):
 
 - **Frontend:** `npm ci`, `npm run lint`, `npm test`, `npm run build` (Node 22).
 
 - **Answer quality:** the plain tests of `backend/evals` (no Ragas, no key, no scoring).
+
+- **Answer quality (Ragas), only for a pull request into `main`:** after all other checks, `backend/evals/ci_app.sh` starts the whole app empty in Docker with made-up secrets, and `ci_run.py` asks the 24 questions, scores them and compares them with the scores of `main` (`gate.py`). It is red when a score is **more than 20% worse** (measured a second time first, and judged on the mean of both), when at least 2 more questions without an answer get an invented one, or when it **could not be measured**, which the summary says. After a used-up limit choose **Re-run failed jobs**: it goes on where it stopped. After the merge the job **Scores of main** puts the scores on the branch `quality-baseline`. With other questions, documents or another judge there is nothing to compare with, so that pull request passes and sets the new scores. It needs the environment `ragas` with the secrets `GROQ_API_KEY`, `GEMINI_API_KEY` and `EVAL_DISCORD_WEBHOOK`. A red check only stops a merge once `main` has a ruleset that requires it.
 
 - **Shared package:** runs the `shared_common` tests.
 

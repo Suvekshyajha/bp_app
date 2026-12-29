@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -156,3 +157,41 @@ def test_a_chat_that_cannot_be_deleted_is_said_and_keeps_the_answer(app, reply, 
 
     assert ask(app).text == "x"
     assert "could not be deleted" in capsys.readouterr().out
+
+
+def test_a_busy_model_is_asked_again_in_a_new_chat_after_a_minute(app, monkeypatch):
+    waited = []
+
+    async def sleep(seconds):
+        waited.append(seconds)
+
+    monkeypatch.setattr(app_client.asyncio, "sleep", sleep)
+    chats = []
+
+    async def one(chat, question, document_ids):
+        chats.append(chat)
+        if len(chats) < 3:
+            raise app_client.Busy(app_client.BUSY)
+        return app_client.Answer("3 years", [])
+
+    monkeypatch.setattr(app, "_ask", one)
+    assert asyncio.run(app.ask("How long?", [])).text == "3 years"
+    assert len(set(chats)) == 3 and waited == [app_client.BUSY_WAIT] * 2
+
+
+def test_a_model_that_stays_busy_ends_the_run(app, monkeypatch):
+    async def sleep(_seconds):
+        pass
+
+    async def busy(*_):
+        raise app_client.Busy(app_client.BUSY)
+
+    monkeypatch.setattr(app_client.asyncio, "sleep", sleep)
+    monkeypatch.setattr(app, "_ask", busy)
+    with pytest.raises(app_client.AppError, match="limit of the day"):
+        asyncio.run(app.ask("How long?", []))
+
+
+def test_the_busy_reply_is_the_one_the_app_sends():
+    source = (Path(app_client.__file__).parent.parent / "orchestrator" / "websocket.py").read_text(encoding="utf-8")
+    assert app_client.BUSY in source

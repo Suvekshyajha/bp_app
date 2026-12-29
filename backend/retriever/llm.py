@@ -97,7 +97,19 @@ SYSTEM_PROMPT = (
     "- Never claim to have read an entire document if only partial excerpts "
     "are available.\n"
     "- If the provided excerpts do not contain enough information to answer "
-    "a question, clearly explain this instead of inventing information.\n\n"
+    "a question, clearly explain this instead of inventing information.\n"
+    "- An excerpt speaks only for the product, version, person or period its "
+    "document is about; the block may first say how each document begins. When "
+    "excerpts differ, answer from the one made for exactly what is asked, or "
+    "the one valid at that time, and never give a detail of another version as "
+    "the answer.\n"
+    "- Silence is not a no. When the excerpts do not say what is asked, say "
+    "that the documents do not say it, and do not conclude an answer from what "
+    "is missing.\n"
+    "- When the question takes something for granted that the excerpts "
+    "contradict, say so first, then answer.\n"
+    "- In an answer from documents, give what was asked and add no steps, "
+    "causes or advice that the excerpts do not contain.\n\n"
 
     "- If the user asks to save or remember something, the app shows a card "
     "after your reply where they confirm it. Say so briefly. Never claim it "
@@ -362,6 +374,32 @@ def build_context_block(context: list[dict], budget_chars: int | None = None) ->
     return "\n\n".join(lines)
 
 
+def _beginnings(documents: list[dict], room: int) -> list[str]:
+    """How each document of these excerpts begins, once: an excerpt such as "hold it for 10 seconds" does not say
+    of which product or year. Left out for a document whose first part is among the excerpts."""
+
+    payloads = [item.get("payload", {}) for item in documents]
+    first_shown = {one.get("document_id") for one in payloads if not one.get("chunk_index")}
+    lines: dict[str, str] = {}
+
+    for payload in payloads:
+        document_id = payload.get("document_id")
+        opening = " ".join(clean_for_prompt(str(payload.get("opening") or "")).split())
+
+        if not opening or document_id in first_shown or document_id in lines:
+            continue
+
+        line = f'- {clean_for_prompt(str(payload.get("filename") or "document"))} begins: "{opening}"'
+
+        if len(line) > room:
+            break
+
+        lines[document_id] = line
+        room -= len(line) + 1
+
+    return ["What the documents are about:\n" + "\n".join(lines.values())] if lines else []
+
+
 def build_document_block(
     documents: list[dict],
     budget_chars: int | None = None,
@@ -384,6 +422,7 @@ def build_document_block(
     budget = DOC_BUDGET_CHARS if budget_chars is None else budget_chars
     lines: list[str] = []
     used = 0
+    shown = 0  # how many of `documents` were looked at before the room ended
 
     # A whole document (doc_summary.py) is in reading order: dropping the last
     # parts would silently lose its end, so every part gets an equal share
@@ -435,6 +474,7 @@ def build_document_block(
             line = line[:room]  # the best excerpt alone is too long: cut it
 
         lines.append(line)
+        shown = number
         used += len(line) + 2  # the blank line between excerpts
 
     for label in empty_parts or []:
@@ -443,7 +483,7 @@ def build_document_block(
         if clean:
             lines.append(f"Nothing was found for: {clean}")
 
-    return "\n\n".join(lines)
+    return "\n\n".join(_beginnings(documents[:shown], budget // 3) + lines)
 
 
 def build_available_documents_block(names: list[str]) -> str:

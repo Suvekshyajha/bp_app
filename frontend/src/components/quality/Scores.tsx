@@ -7,9 +7,11 @@ const Meter = ({ value }: { value: number }) => (
 const direction = (lowerIsBetter: boolean) => (lowerIsBetter ? "Lower is better" : "Higher is better");
 
 export function MeasureTiles({ run, before }: { run: QualityRun; before: QualityRun | undefined }) {
+  const measures = measuresOf(run);
+
   return (
-    <ul className="quality-tiles" aria-label="Scores of this run">
-      {measuresOf(run).map((measure) => {
+    <ul className={"quality-tiles" + (measures.length % 5 === 0 ? " is-five" : "")} aria-label="Scores of this run">
+      {measures.map((measure) => {
         const { mean, scored } = run.means[measure.key];
         const change = changeOf(measure, run, before);
         const moved = change && before ? (mean ?? 0) - (before.means[measure.key].mean ?? 0) : 0;
@@ -17,15 +19,17 @@ export function MeasureTiles({ run, before }: { run: QualityRun; before: Quality
         return (
           <li key={measure.key}>
             <strong>{measure.name}</strong>
-            <span className={"quality-score" + (mean === null ? " is-missing" : "")}>{scoreText(mean)}</span>
+            <span className="quality-now">
+              <span className={"quality-score" + (mean === null ? " is-missing" : "")}>{scoreText(mean)}</span>
+              {change && (
+                <span className={"quality-change is-" + change}>
+                  {change === "same" ? "About the same" : `${moved > 0 ? "▲" : "▼"} ${Math.abs(moved).toFixed(2)} ${change}`}
+                </span>
+              )}
+            </span>
             {mean !== null && <Meter value={mean} />}
             <small>{measure.about}</small>
             <small>{direction(measure.lowerIsBetter)}, {scored} of {run.done} scored</small>
-            {change && (
-              <span className={"quality-change is-" + change}>
-                {change === "same" ? "About the same" : `${moved > 0 ? "▲" : "▼"} ${Math.abs(moved).toFixed(2)} ${change}`}
-              </span>
-            )}
           </li>
         );
       })}

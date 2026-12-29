@@ -218,7 +218,7 @@ def _checked(answer: str, excerpts: list[dict]) -> str:
     if not excerpts:
         return answer
 
-    answer, removed = citations.remove_unreal(answer, len(excerpts))
+    answer, removed = citations.remove_unreal(citations.square(answer, len(excerpts)), len(excerpts))
 
     if removed:
         logger.warning("Removed %d citation(s) that pointed at no excerpt", removed)

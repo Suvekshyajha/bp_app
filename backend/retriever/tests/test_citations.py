@@ -69,3 +69,26 @@ def test_the_answer_call_counts_its_tokens(monkeypatch):
 
     assert asyncio.run(read()) == ["hi"]
     assert usage.totals()[("answer", llm.GROQ_MODEL)] == {"calls": 1, "prompt": 11, "completion": 4}
+
+
+@pytest.mark.parametrize("answer, expected", [
+    ("It costs 129 (C3).", "It costs 129 [C3]."),
+    ("Both (C1, C3) agree (C2).", "Both [C1, C3] agree [C2]."),
+    ("Vitamin (C9) and `f(C1)` stay, and so does [C1].", "Vitamin (C9) and `f(C1)` stay, and so does [C1]."),
+    ("Class C1 and (see C2) stay.", "Class C1 and (see C2) stay."),
+])
+def test_a_label_in_round_brackets_becomes_a_real_one(answer, expected):
+    assert citations.square(answer, 3) == expected
+
+
+def test_the_final_answer_has_labels_the_website_can_open(session_factory, model, indexed, retrieved, doc_search):
+    doc_search.library = [{"document_id": "d1", "filename": "r.pdf"}]
+    doc_search.results = [hit(0)]
+    model.tokens = ["Five (C1)."]
+
+    async def scenario():
+        events = [event async for event in run_turn("alice", "chat-round", "how much?")]
+        await drain_background()
+        return events
+
+    assert asyncio.run(scenario())[-1].answer == "Five [C1]."

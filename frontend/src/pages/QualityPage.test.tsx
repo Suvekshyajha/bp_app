@@ -31,9 +31,12 @@ const open = async () => {
   render(<MemoryRouter><QualityPage displayName="Asha" onLogout={vi.fn()} /></MemoryRouter>);
   await screen.findByRole("heading", { name: "Quality", level: 1 });
 };
+const openTab = async (name: RegExp) => fireEvent.click(await screen.findByRole("tab", { name }));
 const judge = async () => {
-  await screen.findByRole("heading", { name: "Questions" }); // the answers are here
-  fireEvent.click(screen.getByRole("button", { name: "Judge by hand" }));
+  await openTab(/^Judge/);
+  const button = () => screen.getByRole("button", { name: "Judge by hand" }) as HTMLButtonElement;
+  await vi.waitFor(() => expect(button().disabled).toBe(false)); // the answers are here
+  fireEvent.click(button());
 };
 const choose = (name: string, answer: string) => fireEvent.click(within(screen.getByRole("group", { name })).getByRole("radio", { name: answer }));
 const chooseAll = () => {
@@ -141,7 +144,8 @@ it("compares person and AI in words, and warns when there are few answers", asyn
     agreement: { ...RUN.agreement, grounded: { compared: 2, agree: 1 } },
   }];
   await open();
-  const part = await screen.findByRole("region", { name: "You and the AI judge" });
+  await openTab(/^Judge/);
+  const part = screen.getByRole("tabpanel");
 
   expect(part.textContent).toMatch(/1 yes, 0 partly, 1 no/);
   expect(part.textContent).toMatch(/agree on 1 of 2/);
@@ -154,6 +158,7 @@ it("a run without the AI judge shows no empty scores", async () => {
 
   expect(await screen.findByText(/without the AI judge/)).toBeTruthy();
   expect(screen.queryByRole("list", { name: "Scores of this run" })).toBeNull();
+  await openTab(/^Judge/);
   expect(screen.getByRole("button", { name: "Judge by hand" })).toBeTruthy();
 });
 
@@ -179,4 +184,42 @@ it("says why the scores of a very small run are not shown yet", async () => {
 
   expect(await screen.findByText(/hidden until you have judged/)).toBeTruthy();
   expect(screen.queryByRole("list", { name: "Scores of this run" })).toBeNull();
+});
+
+it("shows the scores first, and one part at a time", async () => {
+  await open();
+  expect(await screen.findByRole("list", { name: "Scores of this run" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Open the report" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Questions" })).toBeNull();
+
+  await openTab(/^Questions/);
+  expect(await screen.findByText("Question one?")).toBeTruthy();
+  expect(screen.queryByRole("list", { name: "Scores of this run" })).toBeNull();
+});
+
+it("goes from tab to tab with the arrow keys", async () => {
+  await open();
+  const first = await screen.findByRole("tab", { name: "Scores" });
+  first.focus();
+  fireEvent.keyDown(first, { key: "ArrowLeft" });
+
+  expect(document.activeElement).toBe(screen.getByRole("tab", { name: "All runs" }));
+  expect(screen.getByRole("tab", { name: "All runs" }).getAttribute("aria-selected")).toBe("true");
+});
+
+it("lists the runs with the main scores, opens the others, and shows the run that is chosen", async () => {
+  const before = { ...RUN, id: "20261227-100000", started: "2026-12-27T10:00:00Z", note: "older one", means: { ...RUN.means, faithfulness: { mean: 0.55, scored: 2 } } };
+  runs = [RUN, before];
+  await open();
+  await openTab(/^All runs/);
+  const table = within(screen.getByRole("group", { name: "All runs" }));
+
+  expect(table.getByRole("columnheader", { name: "Faithfulness" })).toBeTruthy();
+  expect(table.queryByText("Noise, useful passages")).toBeNull();
+  fireEvent.click(table.getAllByRole("button", { name: /^Show the other scores/ })[1]);
+  expect(table.getByText("Noise, useful passages")).toBeTruthy();
+
+  fireEvent.click(within(table.getByText("older one").closest("tr")!).getAllByRole("button")[0]);
+  expect(within(await screen.findByRole("list", { name: "Scores of this run" })).getByText("0.55")).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Scores" }));
 });

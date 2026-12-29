@@ -65,7 +65,8 @@ ENV HF_HUB_OFFLINE=1 \
     CHAT_DB_PATH=/data/chat.db \
     INGEST_DB_PATH=/data/ingest.db \
     RECORDS_DB_PATH=/data/records.db \
-    INGEST_UPLOAD_DIR=/data/uploads
+    INGEST_UPLOAD_DIR=/data/uploads \
+    ORIGINALS_DIR=/data/originals
 
 EXPOSE 8000
 

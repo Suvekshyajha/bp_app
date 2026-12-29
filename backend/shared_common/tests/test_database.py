@@ -2,6 +2,10 @@
 in production, where SQLite would lose all data at the next restart."""
 
 import logging
+import os
+import subprocess
+import sys
+import time
 
 import pytest
 
@@ -216,3 +220,38 @@ def test_production_names_the_setting_that_is_missing(tmp_path, monkeypatch):
 
     with pytest.raises(RuntimeError, match="RECORDS_DATABASE_URL"):
         make_engine(tmp_path / "records.db", url_var="RECORDS_DATABASE_URL")
+
+
+# ---------- several processes that start at once with a new SQLite file ----------
+
+_FIRST_START = """
+import sys, time
+from pathlib import Path
+from sqlalchemy import Column, Index, Integer, MetaData, Table
+from common.database import create_schema, make_engine
+
+metadata = MetaData()
+for n in range(25):
+    table = Table(f"t{n}", metadata, Column("id", Integer, primary_key=True), Column("a", Integer))
+    Index(f"i{n}", table.c.a)
+engine = make_engine(Path(sys.argv[1]), busy_timeout_ms=5000)
+time.sleep(max(0, float(sys.argv[2]) - time.time()))
+create_schema(engine, metadata)
+"""
+
+
+def test_processes_that_start_together_do_not_create_a_table_twice(tmp_path):
+    """The ingestion API and its worker do: one of them ended with "table documents already exists"."""
+
+    environment = {key: value for key, value in os.environ.items() if key not in ("DATABASE_URL", "APP_ENV")}
+
+    for attempt in range(3):
+        start = str(time.time() + 3)
+        processes = [
+            subprocess.Popen([sys.executable, "-c", _FIRST_START, str(tmp_path / f"new{attempt}.db"), start],
+                             env=environment, stderr=subprocess.PIPE, text=True)
+            for _ in range(4)
+        ]
+        errors = [process.communicate(timeout=60)[1] for process in processes]
+
+        assert [process.returncode for process in processes] == [0] * 4, "\n".join(error[-300:] for error in errors)

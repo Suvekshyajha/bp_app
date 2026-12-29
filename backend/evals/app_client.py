@@ -15,11 +15,18 @@ from websockets.asyncio.client import connect
 
 ANSWER_SECONDS = 180
 READY_SECONDS = 180
+BUSY = "The assistant is busy right now. Please try again in a moment."  # its words for a limit of the model
+BUSY_WAIT = 65  # a limit of a minute is over then
+BUSY_TRIES = 6
 MAX_WAIT = 120  # a longer limit is the day's, and not worth waiting for
 
 
 class AppError(Exception):
     """The app did not do what was asked. The text can be shown."""
+
+
+class Busy(AppError):
+    """A limit of the app's own model: of a minute, or of the day."""
 
 
 @dataclass
@@ -117,14 +124,23 @@ class AppClient:
     async def ask(self, question: str, document_ids: list[str]) -> Answer:
         """One question in a new chat, which is deleted afterwards, so no answer can lean on an earlier one."""
 
-        chat = str(uuid.uuid4())
+        for tries_left in reversed(range(BUSY_TRIES)):
+            chat = str(uuid.uuid4())
 
-        try:
-            return await asyncio.wait_for(self._ask(chat, question, document_ids), ANSWER_SECONDS + MAX_WAIT)
-        except TimeoutError:
-            raise AppError("The app took too long to answer.") from None
-        finally:
-            await self._forget(chat)
+            try:
+                return await asyncio.wait_for(self._ask(chat, question, document_ids), ANSWER_SECONDS + MAX_WAIT)
+            except TimeoutError:
+                raise AppError("The app took too long to answer.") from None
+            except Busy:
+                if not tries_left:
+                    raise AppError("The app's model stayed busy: its limit of the day is probably used up.") from None
+            finally:
+                await self._forget(chat)
+
+            print(f"    the model is busy: asking again in {BUSY_WAIT} seconds", flush=True)
+            await asyncio.sleep(BUSY_WAIT)
+
+        raise AssertionError("not reached")
 
     async def _forget(self, chat: str) -> None:
         """Never an error: the answer is there, and a chat left behind harms no later question."""
@@ -153,6 +169,9 @@ class AppClient:
                         return Answer(event["answer"], passages(event["results"]))
 
                     if "error" in event:
+                        if event["error"] == BUSY:
+                            raise Busy(BUSY)
+
                         wait = event.get("retry_after")
 
                         if waited or not wait or wait > MAX_WAIT:

@@ -3,11 +3,12 @@
 
 name: CI
 
-# When to run: on every pull request, and on every push to dev or main.
+# When to run: on every pull request, and on every push to any branch. A Dependabot branch always has a
+# pull request, which runs it already.
 on:
   pull_request:
   push:
-    branches: [dev, main, langraph-implement]
+    branches-ignore: ["dependabot/**", "quality-baseline"]
 
 # Cancel an older run of the same branch when a new push arrives.
 concurrency:
@@ -95,7 +96,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install the packages the tests need
-        run: grep -E "^(httpx|websockets|python-dotenv|pytest)==" requirements.txt | pip install -r /dev/stdin
+        run: grep -E "^(httpx|websockets|python-dotenv|reportlab|pytest|pypdf)==" requirements.txt | pip install -r /dev/stdin
 
       - name: Test
         run: python -m pytest
@@ -277,3 +278,160 @@ jobs:
           echo "$SHA256  /tmp/gitleaks.tar.gz" | sha256sum --check
           tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
           /tmp/gitleaks git . --redact=100 --no-banner
+
+  # The answers about documents, scored with Ragas and compared with those of main: only for a pull request into
+  # main, and only after every other check, so a broken test costs no model call. Red means more than 20% worse, or
+  # that it could not be measured (the summary says which). The README explains both.
+  # Never change the trigger to pull_request_target: it would hand the keys to the code of a stranger.
+  ragas:
+    name: Answer quality (Ragas)
+    needs: [frontend, common, evals, backend, audit, secrets]
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    environment: ragas
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check that the keys are there
+        env:
+          GROQ: ${{ secrets.GROQ_API_KEY != '' }}
+          GEMINI: ${{ secrets.GEMINI_API_KEY != '' }}
+        run: |
+          if [ "$GROQ" != true ] || [ "$GEMINI" != true ]; then
+            echo "::error::GROQ_API_KEY or GEMINI_API_KEY is missing in the environment 'ragas'. GitHub gives no keys to forks or Dependabot: the owner has to open the pull request."
+            exit 1
+          fi
+
+      - name: Check out code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the evaluation
+        working-directory: backend/evals
+        run: |
+          pip install --only-binary=:all: -r requirements.txt
+
+      # The scores of main. No branch yet means no scores yet
+      - name: Read the scores of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          code=$(curl -sS -o baseline.json -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/contents/baseline.json?ref=quality-baseline")
+          case "$code" in
+            200) echo "Found." ;;
+            404) rm baseline.json; echo "There are no scores of main yet." ;;
+            *) echo "::error::The scores of main could not be read (HTTP $code)."; exit 1 ;;
+          esac
+
+      # "Re-run failed jobs" goes on with the answers and scores that are there
+      - name: Take over what an earlier attempt measured
+        if: github.run_attempt > 1
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: ragas-progress
+          path: backend/evals
+
+      - name: Start the app
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          docker build -q -f backend/render/Dockerfile -t infomate-ci .
+          bash backend/evals/ci_app.sh > app.env
+          sed -n 's/^EVAL_PASSWORD=/::add-mask::/p' app.env
+          cat app.env >> "$GITHUB_ENV"
+
+      # It is loaded at the start. Without it the search works, only worse
+      - name: Check that the search is complete
+        run: |
+          if docker logs infomate-ci-app 2>&1 | grep -q "Reranker could not be loaded"; then
+            echo "::error::The reranking model could not be loaded: the scores would be those of another app."
+            exit 1
+          fi
+
+      - name: Measure and compare with main
+        working-directory: backend/evals
+        env:
+          PYTHONUNBUFFERED: "1" # each line shows at once, not all of them at the end
+          EVAL_JUDGE_MODEL: gemini-3.5-flash-lite
+          EVAL_ANSWER_MODEL: openai/gpt-oss-120b
+          EVAL_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          EVAL_DISCORD_WEBHOOK: ${{ secrets.EVAL_DISCORD_WEBHOOK }}
+        run: python ci_run.py --baseline "$GITHUB_WORKSPACE/baseline.json" --accepted "$GITHUB_WORKSPACE/accepted.json"
+
+      # Invented questions only, but the log could still hold more than is needed: shown only after a failure
+      - name: The app's log
+        if: failure()
+        run: docker logs --tail 150 infomate-ci-app 2>&1 || true
+
+      - name: Keep what was measured
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: ragas-progress
+          path: |
+            backend/evals/runs
+            backend/evals/cache
+          overwrite: true
+          if-no-files-found: ignore
+
+      # Named by the exact content of the code, so that main takes over only scores of what was merged
+      - name: Name the scores
+        if: always()
+        id: tree
+        run: echo "id=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the scores for main
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: ragas-${{ steps.tree.outputs.id }}
+          path: accepted.json
+          overwrite: true
+          if-no-files-found: ignore
+
+  # After a merge the scores of its pull request become those of main, on a branch of their own. Nothing is measured.
+  baseline:
+    name: Scores of main
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Check out code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Take over the scores of the merged code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="ragas-$(git rev-parse 'HEAD^{tree}')"
+          # Only from a run of this repository: a fork may give its files any name
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name" \
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].id // empty')
+          if [ -z "$id" ]; then
+            echo "::warning::There are no scores of exactly this code, so main keeps the older ones."
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > scores.zip
+          mkdir scores && unzip -q scores.zip accepted.json -d scores
+          python3 -c "import json; assert json.load(open('scores/accepted.json'))['finished']"
+          mv scores/accepted.json scores/baseline.json
+          cd scores
+          git init -q -b quality-baseline
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add baseline.json
+          git commit -q -m "Scores of $GITHUB_SHA"
+          git push -q --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" quality-baseline

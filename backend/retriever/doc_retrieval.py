@@ -196,11 +196,12 @@ def _dense_vector_of(point) -> list[float] | None:
 
 def _openings(user_id: str, points: list) -> dict[str, str]:
     """How each of these chunks' documents begins: usually its title and what
-    it is about. For the ranking only, so a failure just means "unknown"."""
+    it is about. For the ranking and for the model that answers; a failure
+    just means "unknown"."""
 
     documents = sorted({(point.payload or {}).get("document_id") or "" for point in points} - {""})
 
-    if not documents or not rerank.RERANK_ENABLED:
+    if not documents:
         return {}
 
     query_filter = build_filter(user_id, documents, ready_only=True)
@@ -536,6 +537,8 @@ def retrieve_document_chunks(
 
     # Second stage: a cross-encoder re-orders the candidates the bi-encoder
     # search found, before the best `limit` are chosen
+    openings: dict[str, str] = {}
+
     if query:
         openings = _openings(user_id, [point for point, _similarity in ranked])
 
@@ -573,6 +576,10 @@ def retrieve_document_chunks(
             extra.append(_result_item(neighbour, similarity))
     except Exception:
         logger.exception("Neighbouring chunks could not be read; continuing without them")
+
+    for item in kept + extra:
+        if item["payload"]["chunk_index"]:
+            item["payload"]["opening"] = openings.get(item["payload"]["document_id"], "")
 
     logger.info(
         "Document retrieval (%s): kept %d + %d neighbours from %d document(s), "

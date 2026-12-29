@@ -26,6 +26,7 @@ os.environ["DATABASE_URL"] = ""
 
 # Signup is open in tests, even when a .env file names an invite code
 os.environ["SIGNUP_CODE"] = ""
+os.environ["SIGNUP_INVITE_ONLY"] = "false"
 
 # Nobody has to confirm an address, and no mail is sent, whatever a .env file says
 os.environ["EMAIL_VERIFICATION"] = "false"

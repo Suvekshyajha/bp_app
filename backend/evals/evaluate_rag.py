@@ -109,6 +109,7 @@ async def evaluate(options, app, judge, login=None) -> int:
                 await login()
 
             documents = await app.ensure_documents(runs_io.corpus())
+            await asyncio.sleep(options.delay)  # a new document costs model calls too
 
             for number, question in enumerate(missing, start=1):
                 print(f"asking {number}/{len(missing)}: {question['id']}")
