@@ -59,7 +59,7 @@ it("shows the question, both answers, every score, the passages and how it was t
   expect(within(answers).queryByText("Says there is no answer")).toBeNull(); // not for this kind of question
 
   fireEvent.click(screen.getByRole("button", { name: "Close the report" }));
-  expect(screen.getByRole("heading", { name: "You and the AI judge" })).toBeTruthy();
+  expect(screen.getByRole("list", { name: "Scores of this run" })).toBeTruthy();
 });
 
 it("shows an older run with the scores it has and no kinds", async () => {

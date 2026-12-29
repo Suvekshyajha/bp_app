@@ -1,10 +1,11 @@
 /* The administrator's Quality page. Boxes, tables and quiet text are those of system.css. One neutral colour for every
    score: only a change is called better or worse, always in words. */
-.quality-tiles { display: grid; overflow: hidden; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 12px 0 0; padding: 0; border: 1px solid var(--border-soft); border-radius: var(--radius-lg); background: var(--border-soft); list-style: none; }
-.quality-tiles li { display: grid; align-content: start; gap: 6px; padding: 18px; background: var(--surface); }
+.quality-tiles { display: grid; overflow: hidden; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 0; padding: 0; border: 1px solid var(--border-soft); border-radius: var(--radius-lg); background: var(--border-soft); list-style: none; }
+.quality-tiles li { display: grid; align-content: start; gap: 6px; padding: 14px 16px; background: var(--surface); }
 .quality-tiles strong { font-size: var(--text-lg); font-weight: 600; }
 .quality-score { font-size: var(--text-3xl); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .quality-score.is-missing { color: var(--text-muted); font-size: var(--text-lg); font-weight: 400; }
+.quality-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .quality-meter { display: block; overflow: hidden; height: 8px; border-radius: 0 4px 4px 0; background: var(--border-soft); box-shadow: inset 0 0 0 1px var(--control-border); }
 .quality-meter i { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--primary); }
 .quality-change { font-size: var(--text-base); font-weight: 600; }
@@ -12,6 +13,11 @@
 .quality-change.is-worse { color: var(--error-ink); }
 .quality-change.is-same { color: var(--text-muted); font-weight: 400; }
 
+.quality-main { gap: 0; }
+.quality-main .study-tabs { margin: 10px -22px 16px; padding: 0 8px; }
+.quality-panel { display: grid; gap: 14px; }
+.quality-panel > * { min-width: 0; }
+.quality-page .quality-others { display: table-cell; padding-top: 0; }
 .quality-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
 .quality-row > p { flex: 1 1 260px; }
 .quality-row.is-start { justify-content: flex-start; }
@@ -24,12 +30,13 @@
 .quality-answer .markdown-content { font-size: var(--text-base); overflow-wrap: anywhere; }
 .quality-page td.is-weak { font-weight: 700; }
 .quality-page td.is-weak small { margin-left: 4px; }
-@media (min-width: 901px) { .quality-tiles li:last-child:nth-child(3n + 1) { grid-column: 1 / -1; } }
+@media (min-width: 1101px) { .quality-tiles.is-five { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@media (min-width: 901px) and (max-width: 1100px) { .quality-tiles li:last-child:nth-child(3n + 1) { grid-column: 1 / -1; } }
 .quality-page .quality-overview th { white-space: normal; }
 .quality-overview tbody a { color: var(--primary); font-weight: 600; text-decoration: none; }
 .quality-overview tbody a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .quality-page :is(h2, h3)[tabindex]:focus-visible { outline: none; }
-/* Ten scores side by side: the headings wrap between words, and the run keeps its width instead of breaking letter by letter */
+/* The headings wrap between words, and the run keeps its width instead of breaking letter by letter */
 @media (min-width: 761px) {
   .quality-page .quality-all thead th { min-width: 78px; white-space: normal; vertical-align: bottom; }
   .quality-page .quality-all th:first-child { min-width: 190px; overflow-wrap: break-word; }
@@ -72,9 +79,10 @@
 .quality-pick { min-height: 32px; padding: 0; border: 0; background: none; color: var(--primary); font: inherit; text-align: left; cursor: pointer; }
 .quality-pick:hover { text-decoration: underline; text-underline-offset: 3px; }
 .quality-pick[aria-pressed="true"] { color: var(--text); font-weight: 700; }
-.quality-pick[aria-pressed="true"]::after { content: " (shown above)"; color: var(--text-muted); font-size: var(--text-md); font-weight: 400; }
+.quality-pick[aria-pressed="true"]::after { content: " (shown now)"; color: var(--text-muted); font-size: var(--text-md); font-weight: 400; }
 
 @media (max-width: 900px) { .quality-tiles, .quality-lines { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .quality-pair, .quality-choices, .quality-asks { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 480px) { .quality-tiles, .quality-lines { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) { .quality-lines { grid-template-columns: minmax(0, 1fr); } .quality-tiles li { padding: 12px; } }
 @media (pointer: coarse) { .quality-pick { min-height: 44px; } }
+@media (max-width: 760px) { .quality-page .quality-others { display: block; } .quality-page .quality-others::before { content: none; } .quality-page .quality-others small { grid-column: auto; } }
