@@ -18,8 +18,15 @@ describe("the website's security headers", () => {
     expect(directive("default-src")).toBe("default-src 'self'");
   });
 
-  it("still allow what the app uses: the API, the chat connection and pictures made in the page", () => {
-    expect(directive("connect-src")).toBe("connect-src 'self' https: wss:");
+  it("let the page talk to its own backend and to nobody else", () => {
+    const [name, self, api, socket, ...more] = directive("connect-src")!.split(" ");
+
+    expect([name, self, more]).toEqual(["connect-src", "'self'", []]);
+    expect(api).toMatch(/^https:\/\/[a-z0-9.-]+$/);
+    expect(socket).toBe(api.replace("https:", "wss:"));
+  });
+
+  it("still allow pictures made in the page", () => {
     expect(directive("img-src")).toContain("blob:");
   });
 });

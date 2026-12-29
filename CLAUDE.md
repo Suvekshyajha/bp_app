@@ -142,4 +142,4 @@ check_input -> check_replay -> cut_old -> read_tracker -> load_history -> rewrit
 
 ## Deployment
 
-The frontend is on Vercel (`vercel.json`). The whole backend runs as one Render container (`render.yaml`, `backend/render/`), which generates its own service tokens at start. `deploy/codespaces/` is a separate setup.
+The frontend is on Vercel (`vercel.json`; `connect-src` there and in `frontend/vercel.json` names the backend, so change both when its address changes). The whole backend runs as one Render container (`render.yaml`, `backend/render/`), which generates its own service tokens at start. `deploy/codespaces/` is a separate setup.

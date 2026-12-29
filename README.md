@@ -739,7 +739,7 @@ The frontend runs on Vercel. The whole backend runs as **one** Render web servic
 2. Push the code to GitHub. In Render choose **New > Blueprint** and pick the repository and branch (`render.yaml`).
 3. Enter `GEMINI_API_KEY`, `GROQ_API_KEY`, `QDRANT_URL` and `QDRANT_API_KEY`. `QDRANT_URL` must be the `https://` address from Qdrant Cloud: with `APP_ENV=production` an `http://` address to another machine stops the backend, because the API key and all data would travel unencrypted. The service tokens and the TLS certificate between the services are made at every start, and `CHAT_ENCRYPTION_KEYS` is made once by Render: copy it somewhere safe.
 4. If your Vercel address is not the one in `render.yaml`, change `CORS_ORIGINS`.
-5. In Vercel set `VITE_API_BASE_URL=https://<service>.onrender.com` and `VITE_WS_URL=wss://<service>.onrender.com/ws/chat`, then redeploy.
+5. In Vercel set `VITE_API_BASE_URL=https://<service>.onrender.com` and `VITE_WS_URL=wss://<service>.onrender.com/ws/chat`, put the same address (`https://` and `wss://`) in `connect-src` in both `vercel.json` and `frontend/vercel.json`, then redeploy. The browser refuses any other address.
 
 **Deleting a document** also removes its excerpts and file name from the sources saved with earlier answers (the place stays, shown as "Deleted document"). The text of those answers, chat summaries and facts you approved are not rewritten.
 
