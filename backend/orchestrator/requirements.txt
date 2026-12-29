@@ -31,7 +31,7 @@ redis==8.2.1
 reportlab==5.2.0
 setuptools==84.2.1
 SQLAlchemy==2.1.9
-psycopg[binary]==3.3.9
+psycopg[binary]==3.3.11
 starlette==1.10.0
 typing-inspection==0.4.5
 typing_extensions==4.16.0
