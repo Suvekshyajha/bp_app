@@ -1300,6 +1300,8 @@ Then, with the app running (`--resume` and `--again` do not need it once every a
 
 - **Answer quality:** the plain tests of `backend/evals` (no Ragas, no key, no scoring).
 
+- **Answer quality (Ragas), only for a pull request into `main`:** after all other checks, `backend/evals/ci_app.sh` starts the whole app empty in Docker with made-up secrets, and `ci_run.py` asks the 24 questions, scores them and compares them with the scores of `main` (`gate.py`). It is red when a score is **more than 20% worse** (measured a second time first, and judged on the mean of both), when at least 2 more questions without an answer get an invented one, or when it **could not be measured**, which the summary says. After a used-up limit choose **Re-run failed jobs**: it goes on where it stopped. After the merge the job **Scores of main** puts the scores on the branch `quality-baseline`. With other questions, documents or another judge there is nothing to compare with, so that pull request passes and sets the new scores. It needs the environment `ragas` with the secrets `GROQ_API_KEY`, `GEMINI_API_KEY` and `EVAL_DISCORD_WEBHOOK`. A red check only stops a merge once `main` has a ruleset that requires it.
+
 - **Shared package:** runs the `shared_common` tests.
 
 - **Backend (orchestrator, retriever, ingestion):** installs `requirements-dev.txt`, generates the gRPC Python files from `backend/proto` (they are not stored in git), then runs `python -m pytest` (Python 3.12).
