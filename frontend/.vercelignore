@@ -3,3 +3,6 @@ node_modules
 dist
 .env
 .env.*
+# Tests run on our side and in CI; one of them reads a file outside this folder
+*.test.ts
+*.test.tsx
