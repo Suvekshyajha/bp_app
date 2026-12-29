@@ -17,11 +17,10 @@ from sqlalchemy.orm import Session
 
 import chat_client
 import ingest_client
+import live
 import login_cache
 import records_client
 import records_pb2
-import tickets
-import websocket
 from auth import DUMMY_PASSWORD_HASH, _now
 from database import Base, SessionLocal
 from models import AccountDeletion, AdminUser, User
@@ -76,8 +75,7 @@ def begin(db: Session, user: User) -> None:
 def stop_running(user_id: str) -> None:
     """End what the user still has going on. On the event loop."""
 
-    websocket.stop_answers(user_id)
-    tickets.drop_user(user_id)
+    live.tell(user_id, live.STOP)
     _wake.set()
 
 

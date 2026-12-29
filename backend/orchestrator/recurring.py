@@ -8,9 +8,9 @@ import grpc
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, StringConstraints
 
+import live
 import records_client
 import records_pb2
-import websocket
 from auth import get_current_user
 from models import User
 from rate_limit import recurring_limiter, too_many
@@ -112,6 +112,6 @@ async def add_due() -> int:
     changed = (await records_client.ask("AddDueRecurring", records_pb2.ClaimDueRequest(), "")).user_ids
 
     for user_id in changed:
-        websocket.tell_user(user_id, {"type": "tracker_changed"})
+        live.tell(user_id, "tracker_changed")
 
     return len(changed)

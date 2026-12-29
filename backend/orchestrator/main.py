@@ -20,6 +20,7 @@ import chat_client
 import documents
 import ingest_client
 import journal
+import live
 import budgets
 import spaces
 import study
@@ -57,11 +58,14 @@ async def lifespan(app: FastAPI):
     account_delete.start()
     # Reminders that are due, each minute
     timed_work.start()
+    # What other orchestrators have to tell the pages connected here (only with REDIS_URL)
+    live.start()
     # Counts and times only (port 9105, METRICS_PORT=0 turns it off): shows the calls it makes to the records service
     metrics_server = metrics.start(9105, "orchestrator")
 
     yield
     await timed_work.stop()
+    await live.stop()
     await account_delete.stop()
     await relay_worker.stop()
 

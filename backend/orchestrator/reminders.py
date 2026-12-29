@@ -16,10 +16,10 @@ from sqlalchemy.orm import Session
 
 import database
 import email_checks
+import live
 import mailer
 import records_client
 import records_pb2
-import websocket
 from auth import get_current_user, is_blocked
 from database import get_db
 from models import User
@@ -128,7 +128,7 @@ async def save_reminder(
         id=str(reminder_id), text=body.text, day=body.day.isoformat(), time=body.time, zone=body.zone,
         repeat=body.repeat, email=body.email,
     ), user.id)
-    websocket.tell_user(user.id, {"type": "reminders_changed"})
+    live.tell(user.id, "reminders_changed")
 
     return _reminder(saved)
 
@@ -138,7 +138,7 @@ async def delete_reminder(reminder_id: uuid.UUID, user: User = Depends(reminders
     if not (await _ask("DeleteReminder", records_pb2.RecordIdRequest(id=str(reminder_id)), user.id)).deleted:
         raise HTTPException(status_code=404, detail=NOT_FOUND)
 
-    websocket.tell_user(user.id, {"type": "reminders_changed"})
+    live.tell(user.id, "reminders_changed")
 
     return Response(status_code=204)
 
@@ -149,7 +149,7 @@ async def see_reminder(reminder_id: uuid.UUID, body: SeenBody, user: User = Depe
     # A time with no zone would be read as this computer's
     message.due_at.FromDatetime(body.due_at if body.due_at.tzinfo else body.due_at.replace(tzinfo=timezone.utc))
     await _ask("SeeReminder", message, user.id)
-    websocket.tell_user(user.id, {"type": "reminders_changed"})
+    live.tell(user.id, "reminders_changed")
 
     return Response(status_code=204)
 
@@ -194,7 +194,7 @@ async def send_due() -> int:
 async def _tell(due) -> None:
     # Without the text: the page reads the list again, over the route that checks who is asking
     for user_id in {item.user_id for item in due}:
-        websocket.tell_user(user_id, {"type": "reminders_changed"})
+        live.tell(user_id, "reminders_changed")
 
     for item in due:
         if item.email and item.text:
