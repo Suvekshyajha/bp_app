@@ -16,7 +16,6 @@ import json
 import os
 import re
 import sys
-import textwrap
 from pathlib import Path
 
 import httpx
@@ -24,7 +23,7 @@ import httpx
 import gate
 import report_pdf
 import runs_io
-from report_words import MEANING, NAMES, low_averages, moved_text, verdict_text, weak_of, weak_questions
+from report_words import MEANING, NAMES, low_averages, moved_text, verdict_text, weak_of
 
 # The scores in the message, three in a row; the PDF has all of them
 KEY = ("faithfulness", "answer_relevancy", "answer_accuracy", "context_precision", "context_recall", "says_not_found")
@@ -54,22 +53,16 @@ def earlier(run: dict, folder: Path | None = None) -> dict | None:
     return None
 
 
-def _plain(text: str) -> str:
-    """Text inside a Discord message: its signs for bold, links, mentions and code are shown as they are."""
-
-    return re.sub(r"([\\`*_~|<>\[\]()#@])", r"\\\1", " ".join(text.split()))
-
-
 def summary(run: dict, before: dict | None, verdict: gate.Verdict | None = None) -> dict:
     """The message itself, short enough to read on a phone."""
 
     verdict = verdict or gate.compare(run, before)
     before = before if gate.comparable(run, before) else None
     now, old = gate.means(run), gate.means(before) if before else {}
-    low, weak = low_averages(run), weak_questions(run)
+    low, weak = low_averages(run), sum(bool(weak_of(one)) for one in run["questions"])
     head, sentence = verdict_text(verdict, low)
     colour = RED if verdict.state == gate.WORSE else AMBER if low or verdict.state == gate.UNMEASURED else GREEN
-    text = [f"**{head}.** {sentence}", f"{len(run['questions']) - len(weak)} of {len(run['questions'])} answers have no weak score."]
+    text = [f"**{head}.** {sentence}", f"{len(run['questions']) - weak} of {len(run['questions'])} answers have no weak score."]
     text.append(f"Compared with the run of {before['started'][:10]}. Scores go from 0 to 1." if before else "Scores go from 0 to 1.")
     fields = []
 
@@ -77,12 +70,6 @@ def summary(run: dict, before: dict | None, verdict: gate.Verdict | None = None)
         if now[key] is not None:
             moved = gate.change(key, now[key], old.get(key))
             fields.append({"name": NAMES[key], "value": f"**{now[key]:.2f}**" + ("" if moved is None else f" ({moved_text(moved)})") + f"\n{MEANING[key]}", "inline": True})
-
-    if weak:
-        shown = [f"{number}. {textwrap.shorten(_plain(one['question']), 110, placeholder=' …')}\n{', '.join(f'{NAMES[key]} {one['scores'][key]:.2f}' for key in weak_of(one)[:2])}"
-                 for number, one in enumerate(weak[:3], start=1)]
-        more = f"\nAnd {len(weak) - 3} more in the report." if len(weak) > 3 else ""
-        fields.append({"name": "Answers to read first", "value": "\n".join(shown) + more})
 
     request = pull_request()
 

@@ -97,7 +97,7 @@ def test_the_scores_arrive_also_when_the_pdf_cannot_be_made(monkeypatch):
 
 def test_the_pdf_holds_the_scores_the_answers_and_every_document():
     text = pages(make(), make(score=0.95))
-    for part in ("1. Average scores", "2. Answers to read first", "3. Scores of every question", "4. Questions and answers", "5. The corpus", "Faithfulness", "3 years [C1]"):
+    for part in ("1. Average scores", "2. Scores of every question", "3. Questions and answers", "4. The corpus", "Faithfulness", "3 years [C1]"):
         assert part in text
     for path in runs_io.corpus():
         assert path.name in text
@@ -127,13 +127,6 @@ def test_a_little_noise_is_not_a_big_change():
     assert gate.change("noise_relevant", 0.09, 0.07) == pytest.approx(-0.0215, abs=0.001)
     assert gate.change("faithfulness", 0.5, 0.0) is None
     assert gate.change("faithfulness", None, 0.5) is None
-
-
-def test_a_made_up_answer_is_named_before_a_badly_ordered_search():
-    run = make()
-    run["questions"][0]["scores"].update(context_precision=0.0, cited=0.0)
-    run["questions"][2].update(question="Made up?", scores={**dict.fromkeys(runs_io.MEASURES), "says_not_found": 0.0})
-    assert field(run, "Answers to read first").startswith("1. Made up?")
 
 
 def test_a_long_run_stays_inside_discords_limits():

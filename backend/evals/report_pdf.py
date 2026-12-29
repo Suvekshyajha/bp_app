@@ -19,25 +19,24 @@ from reportlab.platypus.tableofcontents import TableOfContents
 
 import gate
 import runs_io
-from report_words import MEANING, NAMES, low_averages, moved_text, verdict_text, weak_of, weak_questions
+from report_words import MEANING, NAMES, low_averages, moved_text, verdict_text, weak_of
 
 INK, QUIET, LINE, TINT, BAR, GOOD, FAIR, BAD, PINK = (
     colors.HexColor(one) for one in ("#1f2330", "#5b6172", "#d9dce5", "#f4f5f9", "#4f46a5", "#0f7a5a", "#8a5a00", "#b3261e", "#fbe9e7"))
-SIDE = 18 * mm
+SIDE = 16 * mm
 WIDTH = A4[0] - 2 * SIDE
 
-BODY = ParagraphStyle("body", fontName="Helvetica", fontSize=9.5, leading=14, textColor=INK, spaceAfter=4)
-SMALL = ParagraphStyle("small", parent=BODY, fontSize=8.5, leading=11.5, spaceAfter=0)
+BODY = ParagraphStyle("body", fontName="Helvetica", fontSize=8.5, leading=11.2, textColor=INK, spaceAfter=2.5)
+SMALL = ParagraphStyle("small", parent=BODY, fontSize=8, leading=10.4, spaceAfter=0)
 QUIET_TEXT = ParagraphStyle("quiet", parent=SMALL, textColor=QUIET)
 STRONG = ParagraphStyle("strong", parent=SMALL, fontName="Helvetica-Bold")
-TINY = ParagraphStyle("tiny", parent=SMALL, fontSize=7.5, leading=9.5)
-TINY_HEAD = ParagraphStyle("tinyhead", parent=TINY, fontName="Helvetica-Bold", fontSize=6.2, leading=8)
+TINY = ParagraphStyle("tiny", parent=SMALL, fontSize=7, leading=8.4)
+TINY_HEAD = ParagraphStyle("tinyhead", parent=TINY, fontName="Helvetica-Bold", fontSize=5.8, leading=7)
 TITLE = ParagraphStyle("title", parent=BODY, fontName="Helvetica-Bold", fontSize=21, leading=26, spaceAfter=2)
-CHAPTER = ParagraphStyle("chapter", parent=BODY, fontName="Helvetica-Bold", fontSize=14, leading=19, spaceBefore=14, spaceAfter=6, keepWithNext=1)
-PART = ParagraphStyle("part", parent=CHAPTER, fontSize=11, leading=15, spaceBefore=10, spaceAfter=3)
-SECTION = ParagraphStyle("section", parent=PART, fontSize=9.5, leading=13, spaceBefore=6)
-LABEL = ParagraphStyle("label", parent=STRONG, textColor=QUIET, spaceBefore=6, spaceAfter=2, keepWithNext=1)
-BULLET = ParagraphStyle("bullet", parent=BODY, leftIndent=12, bulletIndent=2)
+CHAPTER = ParagraphStyle("chapter", parent=BODY, fontName="Helvetica-Bold", fontSize=13, leading=17, spaceBefore=12, spaceAfter=5, keepWithNext=1)
+PART = ParagraphStyle("part", parent=CHAPTER, fontSize=9.5, leading=12.5, spaceBefore=7, spaceAfter=2)
+SECTION = ParagraphStyle("section", parent=PART, fontSize=8.5, leading=11, spaceBefore=3, spaceAfter=1)
+BULLET = ParagraphStyle("bullet", parent=BODY, leftIndent=12, bulletIndent=2, bulletFontSize=8.5)
 
 # The names over narrow columns
 SHORT = {
@@ -59,10 +58,10 @@ def _rich(text: str) -> str:
     return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", _safe(text))
 
 
-def _table(rows: list[list], widths: list[float], marked: list[tuple[int, int]] = (), side: float = 5) -> Table:
+def _table(rows: list[list], widths: list[float], marked: list[tuple[int, int]] = (), side: float = 5, high: float = 3) -> Table:
     style = [
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LINEBELOW", (0, 0), (-1, -1), 0.5, LINE), ("BACKGROUND", (0, 0), (-1, 0), TINT),
-        ("LEFTPADDING", (0, 0), (-1, -1), side), ("RIGHTPADDING", (0, 0), (-1, -1), side), ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("LEFTPADDING", (0, 0), (-1, -1), side), ("RIGHTPADDING", (0, 0), (-1, -1), side), ("TOPPADDING", (0, 0), (-1, -1), high), ("BOTTOMPADDING", (0, 0), (-1, -1), high + 1),
     ]
     style += [("BACKGROUND", cell, cell, PINK) for cell in marked]
 
@@ -78,7 +77,9 @@ def _markdown(text: str) -> list[Flowable]:
         if rows:
             columns = max(map(len, rows))
             cells = [[Paragraph(_rich(one), STRONG if at == 0 else SMALL) for one in row + [""] * (columns - len(row))] for at, row in enumerate(rows)]
-            found.extend([Spacer(1, 3), _table(cells, [WIDTH / columns] * columns), Spacer(1, 6)])
+            table = _table(cells, [WIDTH / columns] * columns)
+            table.spaceBefore, table.spaceAfter = 3, 6  # no Spacer before it: the heading above would stay behind on its page
+            found.append(table)
             rows.clear()
 
     for line in text.splitlines():
@@ -125,8 +126,8 @@ class _Report(BaseDocTemplate):
     """Puts the chapters into the table of contents and into the reader's side bar."""
 
     def __init__(self, target, **about):
-        super().__init__(target, pagesize=A4, leftMargin=SIDE, rightMargin=SIDE, topMargin=16 * mm, bottomMargin=18 * mm, **about)
-        frame = Frame(SIDE, 18 * mm, WIDTH, A4[1] - 34 * mm, leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
+        super().__init__(target, pagesize=A4, leftMargin=SIDE, rightMargin=SIDE, topMargin=14 * mm, bottomMargin=16 * mm, **about)
+        frame = Frame(SIDE, 16 * mm, WIDTH, A4[1] - 30 * mm, leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
         self.addPageTemplates(PageTemplate(frames=[frame], onPage=self._footer))
 
     def _footer(self, canvas, _document):
@@ -158,7 +159,7 @@ def _result(run: dict, before: dict | None, verdict: gate.Verdict) -> list:
     box = Table([[Paragraph(head, ParagraphStyle("result", parent=PART, textColor=colour, spaceBefore=0)), Paragraph(_safe(text), BODY)]], colWidths=[48 * mm, WIDTH - 48 * mm])
     box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), TINT), ("LINEBEFORE", (0, 0), (0, -1), 3, colour), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                              ("LEFTPADDING", (0, 0), (-1, -1), 10), ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
-    weak = weak_questions(run)
+    weak = [one for one in run["questions"] if weak_of(one)]
     facts = [("Questions", f"{len(run['questions'])}, of which {len(run['questions']) - len(weak)} have no weak score"), ("AI judge", run["judge"] or "none"),
              ("Compared with", f"the run of {before['started'][:10]} ({before['id']})" if before else "no earlier run"), ("Run", run["id"])]
 
@@ -202,7 +203,7 @@ def _overview(run: dict) -> Table:
 
         rows.append([Paragraph(str(at), TINY), Paragraph(_safe(one["question"]), TINY), *cells])
 
-    return _table(rows, [6 * mm, WIDTH - (6 + 12.4 * len(keys)) * mm, *[12.4 * mm] * len(keys)], marked, side=2.5)
+    return _table(rows, [6 * mm, WIDTH - (6 + 11 * len(keys)) * mm, *[11 * mm] * len(keys)], marked, side=2, high=2)
 
 
 def _scores_line(one: dict) -> str:
@@ -215,10 +216,10 @@ def _scores_line(one: dict) -> str:
 def _question(at: int, one: dict) -> list:
     answer = _markdown(one["answer"]) or [Paragraph("No answer.", BODY)]
     found = ", ".join(dict.fromkeys(part["document"] for part in one["contexts"])) or "The search found nothing."
-    head = [Paragraph(f"{at}. {_safe(one['question'])}", PART), Paragraph(_safe(one["kind"]), QUIET_TEXT), Paragraph("The right answer", LABEL), Paragraph(_safe(one["reference"]), BODY)]
+    head = [Paragraph(f"{at}. {_safe(one['question'])}", PART), Paragraph(f"<b>Right answer:</b> {_safe(one['reference'])}", BODY), Paragraph("<b>InfoMate's answer:</b>", BODY)]
 
-    return [KeepTogether([*head, Paragraph("InfoMate's answer", LABEL), answer[0]]), *answer[1:], Paragraph("Scores", LABEL), Paragraph(_scores_line(one), SMALL),
-            Paragraph("Documents the search found", LABEL), Paragraph(_safe(found), SMALL), Spacer(1, 8)]
+    return [KeepTogether([*head, answer[0]]), *answer[1:], Paragraph(f"<b>Scores:</b> {_scores_line(one)}", QUIET_TEXT),
+            Paragraph(f"<b>Kind:</b> {_safe(one['kind'])} &nbsp;|&nbsp; <b>Documents found:</b> {_safe(found)}", QUIET_TEXT), Spacer(1, 5)]
 
 
 def _corpus(run: dict, corpus: list[Path]) -> list:
@@ -229,7 +230,7 @@ def _corpus(run: dict, corpus: list[Path]) -> list:
     story = [Paragraph(f"The {len(corpus)} documents the questions were asked about. All of them are invented for this test.", BODY)]
 
     for path in corpus:
-        story += [Paragraph(_safe(path.name), PART), *_markdown(path.read_text(encoding="utf-8")), Spacer(1, 10)]
+        story += [Paragraph(_safe(path.name), PART), *_markdown(path.read_text(encoding="utf-8"))]
 
     return story
 
@@ -237,9 +238,7 @@ def _corpus(run: dict, corpus: list[Path]) -> list:
 def make(run: dict, before: dict | None, verdict: gate.Verdict, corpus: list[Path], request: str | None = None) -> bytes:
     started = datetime.fromisoformat(run["started"])
     about = f"Test of {started.day} {started:%B %Y, %H:%M} UTC"
-    contents = TableOfContents(levelStyles=[ParagraphStyle("contents", parent=BODY, spaceAfter=0, leading=16)], dotsMinLevel=0)
-    weak = weak_questions(run)
-    number = {one["id"]: at for at, one in enumerate(run["questions"], start=1)}
+    contents = TableOfContents(levelStyles=[ParagraphStyle("contents", parent=BODY, spaceAfter=0, leading=12)], dotsMinLevel=0)
 
     story = [
         Paragraph("Answer quality report", TITLE), Paragraph("How well InfoMate answers questions about documents, scored with Ragas", BODY),
@@ -247,27 +246,15 @@ def make(run: dict, before: dict | None, verdict: gate.Verdict, corpus: list[Pat
         Paragraph("Contents", SECTION), contents,
         Paragraph("1. Average scores", CHAPTER), _averages(run, before),
         Spacer(1, 3), Paragraph("Every score goes from 0 to 1. A change of + is better and - is worse, also for noise, where a lower score is better.", QUIET_TEXT),
-        PageBreak(), Paragraph("2. Answers to read first", CHAPTER),
-    ]
-
-    if weak:
-        rows = [[Paragraph(one, STRONG) for one in ("No.", "Question", "Weak scores")]]
-        rows += [[Paragraph(str(number[one["id"]]), SMALL), Paragraph(_safe(one["question"]), SMALL),
-                  Paragraph("<br/>".join(f"{NAMES[key]} <b>{one['scores'][key]:.2f}</b>" for key in weak_of(one)), SMALL)] for one in weak]
-        story += [Paragraph("Every answer with a weak score, wrong or invented answers first. Chapter 4 has the full answers under the same numbers.", BODY), _table(rows, [12 * mm, WIDTH - 72 * mm, 60 * mm])]
-    else:
-        story.append(Paragraph("No answer has a weak score.", BODY))
-
-    story += [
-        PageBreak(), Paragraph("3. Scores of every question", CHAPTER), _overview(run), Spacer(1, 3),
+        PageBreak(), Paragraph("2. Scores of every question", CHAPTER), _overview(run), Spacer(1, 3),
         Paragraph("* a weak score: below 0.5, or above 0.5 for noise. A dash means that the score does not fit this kind of question or is missing.", QUIET_TEXT),
-        PageBreak(), Paragraph("4. Questions and answers", CHAPTER),
+        PageBreak(), Paragraph("3. Questions and answers", CHAPTER),
     ]
 
     for at, one in enumerate(run["questions"], start=1):
         story += _question(at, one)
 
-    story += [PageBreak(), Paragraph("5. The corpus", CHAPTER), *_corpus(run, corpus)]
+    story += [Paragraph("4. The corpus", CHAPTER), *_corpus(run, corpus)]
     made = io.BytesIO()
     _Report(made, title="InfoMate: answer quality report", author="InfoMate", subject=about, lang="en").multiBuild(story)
 

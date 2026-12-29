@@ -40,18 +40,6 @@ def weak_of(one: dict) -> list[str]:
     return [key for key in runs_io.MEASURES if one["scores"].get(key) is not None and gate.good(key, one["scores"][key]) < gate.WEAK]
 
 
-def _worst_first(one: dict) -> tuple:
-    """A wrong or made-up answer comes before a search that only put its passages in a bad order."""
-
-    said = [one["scores"][key] for key in ("answer_accuracy", "says_not_found", "faithfulness") if one["scores"].get(key) is not None]
-
-    return min(said, default=1.0), -len(weak_of(one))
-
-
-def weak_questions(run: dict) -> list[dict]:
-    return sorted((one for one in run["questions"] if weak_of(one)), key=_worst_first)
-
-
 def low_averages(run: dict) -> list[str]:
     return [key for key, mean in gate.means(run).items() if mean is not None and gate.good(key, mean) < gate.WEAK]
 
